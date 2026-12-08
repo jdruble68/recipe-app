@@ -32,6 +32,7 @@ const DEFAULT_DAWN_PROFILE = {
     seafoodSwapBar: true,
     dislikes: "sour cream, cream cheese"
   },
+  stores: ["Aldi", "Publix", "Walmart", "Food Lion"],
   isDefault: true
 };
 
@@ -78,6 +79,12 @@ function getActiveDietary() {
   return (getActiveProfile() && getActiveProfile().dietary) || DEFAULT_DAWN_PROFILE.dietary;
 }
 
+function getActiveStores() {
+  const p = getActiveProfile();
+  if (p && Array.isArray(p.stores) && p.stores.length) return p.stores;
+  return ["Aldi", "Publix", "Walmart", "Food Lion"];
+}
+
 function getFreshStateForProfile(profile) {
   const dietary = (profile && profile.dietary) || DEFAULT_DAWN_PROFILE.dietary;
   const isDawn = !profile || profile.id === "dawn";
@@ -104,6 +111,8 @@ function getFreshStateForProfile(profile) {
     customGroceries: isDawn ? [
       { id: "c1", item: "Country Crock Plant Butter (Sticks with Olive/Avocado Oil)", amount: "2 packs", aisle: "Dairy & Plant Alternatives", note: "100% DF/GF staple for Dawn's recipes" }
     ] : [],
+    groceryViewMode: "aisle",
+    storeOverrides: {},
     checkedHelpers: {},
     recipeFilter: "all",
     categoryFilter: "all",
@@ -426,6 +435,7 @@ function saveState() {
         weeklyPlan: state.weeklyPlan,
         checkedGroceries: state.checkedGroceries,
         customGroceries: state.customGroceries,
+        storeOverrides: state.storeOverrides,
         checkedHelpers: state.checkedHelpers,
         deletedRecipeIds: state.deletedRecipeIds,
         editedRecipes: state.editedRecipes
@@ -504,6 +514,10 @@ async function saveProfileFromForm(e) {
       emoji: form.profileEmoji.value.trim() || "🍽️",
       members: form.profileMembers.value.trim(),
       subtitle: form.profileSubtitle.value.trim(),
+      stores: (form.profileStores ? form.profileStores.value : "")
+        .split(",")
+        .map(s => s.trim())
+        .filter(Boolean),
       dietary: {
         glutenFree: form.dietGlutenFree.checked,
         dairyFree: form.dietDairyFree.checked,
@@ -1285,6 +1299,84 @@ function showToast(msg) {
   }, 4000);
 }
 
+function suggestStoreForItem(itemName, aisle, stores) {
+  if (!stores || !stores.length) return "General";
+  const t = (itemName || "").toLowerCase();
+  const findStore = pattern => stores.find(s => pattern.test(s.toLowerCase()));
+
+  const publix = findStore(/publix|harris teeter|whole foods|fresh market|wegmans/);
+  const walmart = findStore(/walmart|target|meijer|kroger|heb/);
+  const club = findStore(/costco|sam'?s|bj'?s/);
+  const aldi = findStore(/aldi|lidl|trader joe/);
+
+  if (publix && (/salmon|shrimp|cod|tilapia|fish|seafood|scallop|crab|jovial|violife|miyoko|tamari|kite hill|siete/.test(t) || aisle === "Seafood")) {
+    return publix;
+  }
+  if (walmart && /country crock|bob'?s red mill|4c|snyder|gf flour|gluten-free flour/.test(t)) {
+    return walmart;
+  }
+  if (club && (aisle === "Meat & Poultry" || /paper|bulk|pack|lbs|2 lb|3 lb/.test(t))) {
+    return club;
+  }
+  if (aldi) return aldi;
+  return stores[0];
+}
+
+function getStoreForGroceryItem(itemName, aisle) {
+  const stores = getActiveStores();
+  const norm = (itemName || "").toLowerCase().trim();
+  const override = state.storeOverrides && state.storeOverrides[norm];
+  if (override && stores.includes(override)) return override;
+  return suggestStoreForItem(itemName, aisle, stores);
+}
+
+function setItemStoreOverride(itemName, storeName) {
+  if (!state.storeOverrides) state.storeOverrides = {};
+  state.storeOverrides[(itemName || "").toLowerCase().trim()] = storeName;
+  saveState();
+  renderApp();
+  showToast(`Moved "${itemName}" to ${storeName} (saved for future lists!)`);
+}
+
+function setGroceryViewMode(mode) {
+  state.groceryViewMode = mode;
+  renderApp();
+}
+
+function buildGroceryByStore() {
+  const aisleGroups = buildGroceryGroups();
+  const storeGroups = {};
+  const stores = getActiveStores();
+  stores.forEach(s => { storeGroups[s] = []; });
+
+  Object.entries(aisleGroups).forEach(([aisle, items]) => {
+    items.forEach(g => {
+      const store = getStoreForGroceryItem(g.item, aisle);
+      if (!storeGroups[store]) storeGroups[store] = [];
+      storeGroups[store].push({ ...g, aisle });
+    });
+  });
+
+  Object.keys(storeGroups).forEach(s => {
+    if (storeGroups[s].length === 0) delete storeGroups[s];
+  });
+  return storeGroups;
+}
+
+function copyStoreListToClipboard(storeName) {
+  const storeGroups = buildGroceryByStore();
+  const items = storeGroups[storeName] || [];
+  const profile = getActiveProfile();
+  let lines = [`🏪 ${storeName.toUpperCase()} LIST — ${profile.name}`, "=========================================="];
+  items.forEach(g => {
+    const check = state.checkedGroceries[g.key] ? "[x]" : "[ ]";
+    lines.push(`${check} ${g.item} — ${g.amounts.join(" + ")} [${g.aisle}]`);
+  });
+  navigator.clipboard.writeText(lines.join("\n")).then(() => {
+    showToast(`📋 Copied ${storeName} list (${items.length} items)!`);
+  });
+}
+
 function copyGroceryListToClipboard() {
   const groups = buildGroceryGroups();
   let lines = ["🛒 MOM'S GF/DF FAMILY GROCERY LIST (Dawn, Husband, Grace & Mom)", "=================================================================="];
@@ -1679,8 +1771,12 @@ function renderPlannerView() {
 function renderGroceryView() {
   const profile = getActiveProfile();
   const isDawn = profile.id === "dawn";
-  const groups = buildGroceryGroups();
-  const aisles = Object.keys(groups).sort();
+  const stores = getActiveStores();
+  const viewMode = state.groceryViewMode || "aisle";
+  const groups = viewMode === "store" ? buildGroceryByStore() : buildGroceryGroups();
+  const groupKeys = viewMode === "store"
+    ? stores.filter(s => groups[s] && groups[s].length).concat(Object.keys(groups).filter(k => !stores.includes(k)))
+    : Object.keys(groups).sort();
 
   const safetyTips = [];
   Object.entries(state.weeklyPlan).forEach(([day, rId]) => {
@@ -1690,28 +1786,34 @@ function renderGroceryView() {
     }
   });
 
-  const aisleCardsHtml = aisles.map(aisle => {
-    const items = groups[aisle];
+  const aisleCardsHtml = groupKeys.map(groupName => {
+    const items = groups[groupName];
     return `
       <div class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
-        <div class="flex items-center justify-between pb-3 mb-3 border-b border-stone-100">
+        <div class="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-stone-100">
           <h3 class="font-bold text-stone-900 text-base flex items-center gap-2">
             <span class="w-2.5 h-2.5 rounded-full bg-[#B85028]"></span>
-            ${aisle}
+            ${viewMode === "store" ? `🏪 ${groupName}` : groupName}
           </h3>
-          <span class="text-xs font-semibold text-stone-500 bg-stone-100 px-2.5 py-0.5 rounded-full">${items.length} items</span>
+          <div class="flex items-center gap-1.5">
+            ${viewMode === "store" ? `<button onclick="copyStoreListToClipboard('${groupName.replace(/'/g, "\\'")}')" class="text-[11px] font-bold bg-[#fdf4f0] hover:bg-slate-200 text-[#33415C] px-2 py-0.5 rounded-full">📋 Copy</button>` : ""}
+            <span class="text-xs font-semibold text-stone-500 bg-stone-100 px-2.5 py-0.5 rounded-full">${items.length} items</span>
+          </div>
         </div>
         <ul class="space-y-2.5">
           ${items.map(g => {
             const checked = !!state.checkedGroceries[g.key];
+            const itemAisle = g.aisle || groupName;
+            const assignedStore = getStoreForGroceryItem(g.item, itemAisle);
             return `
               <li class="flex items-start justify-between gap-2 p-2 rounded-xl hover:bg-stone-50 transition ${checked ? "opacity-50 bg-stone-50" : ""}">
-                <label class="flex items-start gap-3 cursor-pointer flex-1">
+                <label class="flex items-start gap-3 cursor-pointer flex-1 min-w-0">
                   <input type="checkbox" ${checked ? "checked" : ""} onchange="toggleGroceryCheck('${g.key.replace(/'/g, "\\'")}')" class="mt-1 w-4 h-4 rounded text-[#B85028] focus:ring-[#B85028]" />
-                  <div class="text-sm">
+                  <div class="text-sm min-w-0 flex-1">
                     <div class="font-semibold text-stone-900 ${checked ? "line-through" : ""}">${g.item}</div>
                     <div class="text-xs text-stone-500 mt-0.5">
                       Need: <strong class="text-stone-700">${g.amounts.join(" + ")}</strong>
+                      ${viewMode === "store" ? ` <span class="text-[11px] text-stone-400">• ${itemAisle}</span>` : ""}
                     </div>
                     ${g.notes.length ? `
                       <div class="inline-block mt-1 px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-[11px] font-medium text-[#33415C]">
@@ -1720,9 +1822,14 @@ function renderGroceryView() {
                     ` : ""}
                   </div>
                 </label>
-                ${g.isCustom ? `
-                  <button onclick="removeCustomGrocery('${g.customId}')" class="text-xs text-stone-400 hover:text-red-600 px-1.5 py-0.5">✕</button>
-                ` : ""}
+                <div class="flex items-center gap-1 shrink-0">
+                  <select onchange="setItemStoreOverride('${g.item.replace(/'/g, "\\'")}', this.value)" title="Assign preferred store" class="text-[11px] font-semibold rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[#33415C] px-1.5 py-1 cursor-pointer">
+                    ${stores.map(s => `<option value="${s}" ${assignedStore === s ? "selected" : ""}>${s}</option>`).join("")}
+                  </select>
+                  ${g.isCustom ? `
+                    <button onclick="removeCustomGrocery('${g.customId}')" class="text-xs text-stone-400 hover:text-red-600 px-1 py-0.5">✕</button>
+                  ` : ""}
+                </div>
               </li>
             `;
           }).join("")}
@@ -1735,24 +1842,28 @@ function renderGroceryView() {
     ${renderFamilyConfigBar()}
 
     <div class="bg-white rounded-3xl border border-stone-200 p-6 mb-6 shadow-sm">
-      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <span class="text-xs font-bold uppercase tracking-wider text-[#B85028] bg-[#fdf4f0] px-3 py-1 rounded-full">
-            ${isDawn ? "🛒 Tailored for Mom (Primary Shopper)" : "🛒 Auto-Sorted by Store Aisle"}
+            ${isDawn ? "🛒 Tailored for Mom (Primary Shopper)" : "🛒 Smart Aisle & Store Routing"}
           </span>
           <h2 class="text-2xl font-extrabold text-stone-900 mt-2">
             ${isDawn ? "Mom's Aisle-Grouped GF/DF Grocery List" : `${profile.name} Grocery List`}
           </h2>
           <p class="text-sm text-stone-600 mt-1">
             ${isDawn
-              ? `Automatically combines every ingredient from Dawn's planned & custom dinners—including <strong>Sweet Potatoes for Dawn & Mom</strong>, <strong>Regular Potatoes for Husband & Grace</strong>, and <strong>Grace's configured swap protein (${getGraceSwapConfig().label})</strong>!`
-              : `Automatically combines every ingredient from ${profile.name}'s planned & custom dinners with your active dietary swaps applied.`
+              ? `Combines every ingredient from Dawn's planned & custom dinners—plus smart routing for <strong>${stores.join(", ")}</strong>.`
+              : `Combines every ingredient from ${profile.name}'s planned & custom dinners—routed across <strong>${stores.join(", ")}</strong>.`
             }
           </p>
         </div>
-        <div class="flex flex-wrap gap-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+            <button onclick="setGroceryViewMode('aisle')" class="text-xs font-bold px-3 py-1.5 rounded-lg transition ${viewMode === 'aisle' ? 'bg-[#33415C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">📍 By Aisle</button>
+            <button onclick="setGroceryViewMode('store')" class="text-xs font-bold px-3 py-1.5 rounded-lg transition ${viewMode === 'store' ? 'bg-[#33415C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">🏪 By Store</button>
+          </div>
           <button onclick="copyGroceryListToClipboard()" class="bg-[#B85028] hover:bg-[#33415C] text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-sm transition">
-            📋 ${isDawn ? "Copy / Text List to Mom" : "Copy / Text Grocery List"}
+            📋 ${isDawn ? "Copy / Text List to Mom" : "Copy Full List"}
           </button>
           <button onclick="window.print()" class="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-sm px-4 py-2.5 rounded-xl transition">
             🖨️ Print List
@@ -2289,9 +2400,15 @@ function renderProfileManagerModal() {
           <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietSeafoodSwapBar" ${editing.dietary?.seafoodSwapBar ? "checked" : ""} /> Seafood Swap Bar</label>
         </div>
       </div>
-      <div>
-        <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Dislikes / Ingredients to Flag (comma-separated)</label>
-        <input name="dietDislikes" value="${(editing.dietary?.dislikes || "").replace(/"/g, "&quot;")}" placeholder="e.g. mushrooms, olives, cilantro" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Dislikes / Ingredients to Flag (comma-separated)</label>
+          <input name="dietDislikes" value="${(editing.dietary?.dislikes || "").replace(/"/g, "&quot;")}" placeholder="e.g. mushrooms, olives, cilantro" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Preferred Grocery Stores (comma-separated)</label>
+          <input name="profileStores" value="${((editing.stores && editing.stores.length ? editing.stores : ["Aldi", "Publix", "Walmart", "Food Lion"]).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. Costco, Sam's Club, Trader Joe's, Publix" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+        </div>
       </div>
       ${profileStore.hasPin ? `
         <div>

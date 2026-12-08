@@ -32,6 +32,7 @@ const DEFAULT_DAWN_PROFILE = {
     seafoodSwapBar: true,
     dislikes: "sour cream, cream cheese"
   },
+  stores: ["Aldi", "Publix", "Walmart", "Food Lion"],
   isDefault: true
 };
 
@@ -698,6 +699,11 @@ const server = http.createServer(async (req, res) => {
             seafoodSwapBar: Boolean(incoming.dietary && incoming.dietary.seafoodSwapBar),
             dislikes: String((incoming.dietary && incoming.dietary.dislikes) || "").trim()
           },
+          stores: Array.isArray(incoming.stores) && incoming.stores.length
+            ? incoming.stores.map(s => String(s).trim()).filter(Boolean)
+            : (typeof incoming.stores === "string" && incoming.stores.trim()
+                ? incoming.stores.split(",").map(s => s.trim()).filter(Boolean)
+                : ["Aldi", "Publix", "Walmart", "Food Lion"]),
           isDefault: id === "dawn"
         };
 
