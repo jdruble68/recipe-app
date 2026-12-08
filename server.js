@@ -14,6 +14,78 @@ const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : (fs.existsSync("/data") ? "/data" : ROOT_DIR);
 const PROFILES_FILE = path.join(DATA_DIR, "profiles.json");
+const DATABASE_URL = process.env.DATABASE_URL || "";
+
+let dbPool = null;
+let dbReadyPromise = null;
+
+function initDatabase() {
+  if (!DATABASE_URL) return Promise.resolve(false);
+  if (dbReadyPromise) return dbReadyPromise;
+
+  dbReadyPromise = (async () => {
+    try {
+      const { Pool } = require("pg");
+      const isInternal = /localhost|127\.0\.0\.1|\.internal/i.test(DATABASE_URL);
+      dbPool = new Pool({
+        connectionString: DATABASE_URL,
+        ssl: isInternal ? false : { rejectUnauthorized: false },
+        max: 10,
+        idleTimeoutMillis: 30000
+      });
+
+      await dbPool.query(`
+        CREATE TABLE IF NOT EXISTS app_settings (
+          key TEXT PRIMARY KEY,
+          value JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+
+      await dbPool.query(`
+        CREATE TABLE IF NOT EXISTS profile_states (
+          profile_id TEXT PRIMARY KEY,
+          state JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+
+      // One-time migration from local JSON files if Postgres tables are empty
+      const existingSettings = await dbPool.query("SELECT value FROM app_settings WHERE key = 'profiles_store'");
+      if (existingSettings.rows.length === 0) {
+        const localStore = loadProfilesStoreFromFile();
+        await dbPool.query(
+          "INSERT INTO app_settings (key, value) VALUES ('profiles_store', $1::jsonb) ON CONFLICT (key) DO NOTHING",
+          [JSON.stringify(localStore)]
+        );
+        for (const p of localStore.profiles) {
+          const stateFile = getStateFileForProfile(p.id);
+          if (fs.existsSync(stateFile)) {
+            try {
+              const raw = JSON.parse(fs.readFileSync(stateFile, "utf-8"));
+              const stateObj = raw && raw.state !== undefined ? raw.state : raw;
+              if (stateObj) {
+                await dbPool.query(
+                  "INSERT INTO profile_states (profile_id, state) VALUES ($1, $2::jsonb) ON CONFLICT (profile_id) DO NOTHING",
+                  [sanitizeProfileId(p.id), JSON.stringify(stateObj)]
+                );
+              }
+            } catch (_) {}
+          }
+        }
+      }
+
+      console.log("🐘 Connected to PostgreSQL database successfully");
+      return true;
+    } catch (err) {
+      console.error("⚠️ PostgreSQL init failed, falling back to JSON files:", err.message);
+      dbPool = null;
+      return false;
+    }
+  })();
+
+  return dbReadyPromise;
+}
 
 const DEFAULT_DAWN_PROFILE = {
   id: "dawn",
@@ -62,7 +134,7 @@ function hashPin(pin) {
   return crypto.createHash("sha256").update(`recipeapp:${String(pin)}`).digest("hex");
 }
 
-function loadProfilesStore() {
+function loadProfilesStoreFromFile() {
   try {
     if (fs.existsSync(PROFILES_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(PROFILES_FILE, "utf-8"));
@@ -82,11 +154,89 @@ function loadProfilesStore() {
   };
 }
 
-function saveProfilesStore(store) {
+async function loadProfilesStore() {
+  await initDatabase();
+  if (dbPool) {
+    try {
+      const res = await dbPool.query("SELECT value FROM app_settings WHERE key = 'profiles_store'");
+      if (res.rows.length > 0 && res.rows[0].value && Array.isArray(res.rows[0].value.profiles)) {
+        return {
+          adminPinHash: res.rows[0].value.adminPinHash || null,
+          profiles: res.rows[0].value.profiles
+        };
+      }
+    } catch (err) {
+      console.warn("PostgreSQL loadProfilesStore error:", err.message);
+    }
+  }
+  return loadProfilesStoreFromFile();
+}
+
+async function saveProfilesStore(store) {
+  await initDatabase();
+  if (dbPool) {
+    await dbPool.query(
+      `INSERT INTO app_settings (key, value, updated_at)
+       VALUES ('profiles_store', $1::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+      [JSON.stringify(store)]
+    );
+    return;
+  }
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
   fs.writeFileSync(PROFILES_FILE, JSON.stringify(store, null, 2), "utf-8");
+}
+
+async function loadProfileState(profileId) {
+  const safeId = sanitizeProfileId(profileId);
+  await initDatabase();
+  if (dbPool) {
+    const res = await dbPool.query("SELECT state FROM profile_states WHERE profile_id = $1", [safeId]);
+    if (res.rows.length > 0) {
+      return { ok: true, state: res.rows[0].state };
+    }
+    return { ok: true, state: null };
+  }
+  const stateFile = getStateFileForProfile(safeId);
+  if (fs.existsSync(stateFile)) {
+    const raw = fs.readFileSync(stateFile, "utf-8");
+    return JSON.parse(raw);
+  }
+  return { ok: true, state: null };
+}
+
+async function saveProfileState(profileId, stateObj) {
+  const safeId = sanitizeProfileId(profileId);
+  await initDatabase();
+  if (dbPool) {
+    await dbPool.query(
+      `INSERT INTO profile_states (profile_id, state, updated_at)
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (profile_id) DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
+      [safeId, JSON.stringify(stateObj)]
+    );
+    return;
+  }
+  const stateFile = getStateFileForProfile(safeId);
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  fs.writeFileSync(stateFile, JSON.stringify({ ok: true, state: stateObj }, null, 2), "utf-8");
+}
+
+async function deleteProfileState(profileId) {
+  const safeId = sanitizeProfileId(profileId);
+  await initDatabase();
+  if (dbPool) {
+    await dbPool.query("DELETE FROM profile_states WHERE profile_id = $1", [safeId]);
+    return;
+  }
+  const stateFile = getStateFileForProfile(safeId);
+  if (fs.existsSync(stateFile)) {
+    try { fs.unlinkSync(stateFile); } catch (_) {}
+  }
 }
 
 function readJsonBody(req) {
@@ -641,10 +791,18 @@ const server = http.createServer(async (req, res) => {
 
   const parsedUrl = new URL(req.url, `http://localhost:${PORT}`);
 
+  // Health check endpoint (shows whether PostgreSQL or local JSON is active)
+  if (parsedUrl.pathname === "/api/health" && req.method === "GET") {
+    await initDatabase();
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true, storage: dbPool ? "postgresql" : "json-file" }));
+    return;
+  }
+
   // API: Profile Registry & Admin PIN
   if (parsedUrl.pathname === "/api/profiles") {
     if (req.method === "GET") {
-      const store = loadProfilesStore();
+      const store = await loadProfilesStore();
       const providedPin = req.headers["x-admin-pin"] || "";
       const isAdminUnlocked = !store.adminPinHash || (Boolean(providedPin) && hashPin(providedPin) === store.adminPinHash);
       const requestedId = sanitizeProfileId(parsedUrl.searchParams.get("profile") || "dawn");
@@ -664,7 +822,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST") {
       try {
         const body = await readJsonBody(req);
-        const store = loadProfilesStore();
+        const store = await loadProfilesStore();
         const providedPin = req.headers["x-admin-pin"] || body.adminPin || "";
         if (store.adminPinHash && hashPin(providedPin) !== store.adminPinHash) {
           res.writeHead(403, { "Content-Type": "application/json" });
@@ -712,7 +870,7 @@ const server = http.createServer(async (req, res) => {
         } else {
           store.profiles.push(cleanProfile);
         }
-        saveProfilesStore(store);
+        await saveProfilesStore(store);
 
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true, profile: cleanProfile, profiles: store.profiles }));
@@ -725,7 +883,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "DELETE") {
       const targetId = sanitizeProfileId(parsedUrl.searchParams.get("id"));
-      const store = loadProfilesStore();
+      const store = await loadProfilesStore();
       const providedPin = req.headers["x-admin-pin"] || "";
       if (store.adminPinHash && hashPin(providedPin) !== store.adminPinHash) {
         res.writeHead(403, { "Content-Type": "application/json" });
@@ -738,12 +896,8 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       store.profiles = store.profiles.filter(p => p.id !== targetId);
-      saveProfilesStore(store);
-
-      const stateFile = getStateFileForProfile(targetId);
-      if (fs.existsSync(stateFile)) {
-        try { fs.unlinkSync(stateFile); } catch (_) {}
-      }
+      await saveProfilesStore(store);
+      await deleteProfileState(targetId);
 
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: true, profiles: store.profiles }));
@@ -755,7 +909,7 @@ const server = http.createServer(async (req, res) => {
   if (parsedUrl.pathname === "/api/admin/verify" && req.method === "POST") {
     try {
       const body = await readJsonBody(req);
-      const store = loadProfilesStore();
+      const store = await loadProfilesStore();
       const pin = req.headers["x-admin-pin"] || body.pin || "";
       const valid = !store.adminPinHash || (Boolean(pin) && hashPin(pin) === store.adminPinHash);
       if (!valid) {
@@ -776,7 +930,7 @@ const server = http.createServer(async (req, res) => {
   if (parsedUrl.pathname === "/api/admin/pin" && req.method === "POST") {
     try {
       const body = await readJsonBody(req);
-      const store = loadProfilesStore();
+      const store = await loadProfilesStore();
       const currentPin = req.headers["x-admin-pin"] || body.currentPin || "";
       if (store.adminPinHash && hashPin(currentPin) !== store.adminPinHash) {
         res.writeHead(403, { "Content-Type": "application/json" });
@@ -785,7 +939,7 @@ const server = http.createServer(async (req, res) => {
       }
       const newPin = String(body.newPin || "").trim();
       store.adminPinHash = newPin ? hashPin(newPin) : null;
-      saveProfilesStore(store);
+      await saveProfilesStore(store);
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: true, hasPin: Boolean(store.adminPinHash) }));
     } catch (err) {
@@ -798,17 +952,11 @@ const server = http.createServer(async (req, res) => {
   // API 0: Shared Family Cloud State (per-profile isolation!)
   if (parsedUrl.pathname === "/api/state") {
     const profileId = sanitizeProfileId(parsedUrl.searchParams.get("profile") || "dawn");
-    const stateFile = getStateFileForProfile(profileId);
     if (req.method === "GET") {
       try {
-        if (fs.existsSync(stateFile)) {
-          const raw = fs.readFileSync(stateFile, "utf-8");
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(raw);
-        } else {
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ ok: true, state: null }));
-        }
+        const result = await loadProfileState(profileId);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(result));
       } catch (err) {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: false, state: null }));
@@ -818,10 +966,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST") {
       try {
         const parsed = await readJsonBody(req);
-        if (!fs.existsSync(DATA_DIR)) {
-          fs.mkdirSync(DATA_DIR, { recursive: true });
-        }
-        fs.writeFileSync(stateFile, JSON.stringify({ ok: true, state: parsed }, null, 2), "utf-8");
+        await saveProfileState(profileId, parsed);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true }));
       } catch (err) {
@@ -884,4 +1029,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`🤠 Dawn's Family Recipe App running on port ${PORT}`);
+  initDatabase();
 });
