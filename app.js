@@ -2553,19 +2553,19 @@ function renderApp() {
   renderHeaderForProfile();
   const isDawn = getActiveProfile().id === "dawn";
   const navTabs = [
-    { id: "planner", label: isDawn ? "📅 Dawn's Weekly Plan" : "📅 Weekly Plan" },
-    { id: "grocery", label: isDawn ? "🛒 Mom's Grocery List" : "🛒 Grocery List" },
-    { id: "helpers", label: "🤝 Family Prep Tasks" },
-    { id: "converter", label: "🌐 Pull Online Recipe & Custom Creator" }
+    { id: "planner", label: isDawn ? "📅 Dawn's Plan" : "📅 Weekly Plan" },
+    { id: "grocery", label: isDawn ? "🛒 Mom's List" : "🛒 Grocery List" },
+    { id: "helpers", label: "🤝 Prep Tasks" },
+    { id: "converter", label: "🌐 Recipes & Search" }
   ];
 
   const navEl = document.getElementById("nav-tabs");
   if (navEl) {
     navEl.innerHTML = navTabs.map(t => `
-      <button onclick="switchTab('${t.id}')" class="px-4 py-2.5 rounded-xl font-bold text-sm transition whitespace-nowrap ${
+      <button onclick="switchTab('${t.id}')" class="px-3.5 py-2 rounded-xl font-bold text-xs sm:text-sm transition whitespace-nowrap ${
         state.activeTab === t.id
           ? "bg-amber-900 text-white shadow-sm"
-          : "bg-white text-stone-700 hover:bg-stone-100 border border-stone-200"
+          : "bg-stone-50 text-stone-700 hover:bg-stone-100 border border-stone-200"
       }">
         ${t.label}
       </button>
