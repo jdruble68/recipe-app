@@ -1931,24 +1931,22 @@ function renderConverterAndLibraryView() {
   `).join("");
 
   return `
-    <!-- TOP ROW: 1) Pull Any Online Recipe / Search Any Chef  +  2) Dawn's Custom Recipe Creator -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8">
+    <!-- Section 1: Full-Width Online Chef Search & URL Puller -->
+    <div class="bg-white rounded-3xl border-2 border-amber-300 p-6 shadow-sm mb-8">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs font-extrabold uppercase tracking-wider text-amber-900 bg-amber-100 px-3 py-1 rounded-full">
+          🌐 Pull Any Recipe Online
+        </span>
+        <span class="text-xs text-emerald-700 font-bold">✓ Auto-Converts for ${profile.name}</span>
+      </div>
+      <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Search Any Chef or Paste Any Recipe Link</h2>
+      <p class="text-xs text-stone-600 mt-1 mb-4">
+        Paste a link from <strong>ThePioneerWoman.com</strong>, <strong>HowSweetEats.com</strong>, <strong>Food Network</strong>, <strong>AllRecipes</strong>, <strong>Skinnytaste</strong>, <strong>The Defined Dish</strong>, or <strong>Pinterest</strong>—or search by dish name below!
+      </p>
 
-      <!-- Left Column (7 cols): Live Online Chef Search & URL Puller -->
-      <div class="lg:col-span-7 bg-white rounded-3xl border-2 border-amber-300 p-6 shadow-sm">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-extrabold uppercase tracking-wider text-amber-900 bg-amber-100 px-3 py-1 rounded-full">
-            🌐 Pull Any Pioneer Woman or Famous Chef Recipe Online
-          </span>
-          <span class="text-xs text-emerald-700 font-bold">✓ Auto-Converts to GF/DF & Mom's Shopping List</span>
-        </div>
-        <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Search Any Chef or Paste Any Recipe Link</h2>
-        <p class="text-xs text-stone-600 mt-1 mb-4">
-          Dawn can paste a link from <strong>ThePioneerWoman.com</strong>, <strong>HowSweetEats.com</strong>, <strong>Food Network</strong>, <strong>AllRecipes</strong>, <strong>Skinnytaste</strong>, <strong>The Defined Dish</strong>, or <strong>Pinterest</strong>—or search by dish name below!
-        </p>
-
-        <!-- Option A: Paste Any Recipe URL -->
-        <form onsubmit="handleImportFromUrl(event)" class="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 mb-5">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
+        <!-- Option 1: Paste Any Recipe URL -->
+        <form onsubmit="handleImportFromUrl(event)" class="bg-amber-50/90 border border-amber-200 rounded-2xl p-4">
           <label class="block text-xs font-extrabold text-amber-950 uppercase tracking-wider mb-1.5">
             🔗 Option 1: Paste Any Recipe Website or Pinterest URL
           </label>
@@ -1958,102 +1956,36 @@ function renderConverterAndLibraryView() {
               ${dayOptionsHtml}
             </select>
             <button type="submit" class="bg-amber-800 hover:bg-amber-900 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-xs shrink-0 transition">
-              🌐 Pull Recipe & Build Shopping List
+              🌐 Pull Recipe
             </button>
           </div>
         </form>
 
-        <!-- Option B: Search Any Chef or Dish Name -->
-        <form onsubmit="handleSearchOnlineChefRecipes(event)" class="mb-4">
+        <!-- Option 2: Search Any Chef or Dish Name -->
+        <form onsubmit="handleSearchOnlineChefRecipes(event)" class="bg-stone-50 border border-stone-200 rounded-2xl p-4">
           <label class="block text-xs font-extrabold text-stone-700 uppercase tracking-wider mb-1.5">
-            🔍 Option 2: Search Pioneer Woman, How Sweet Eats, Ina Garten, Skinnytaste, or Any Dish
+            🔍 Option 2: Search Online by Chef or Dish Name
           </label>
           <div class="flex gap-2">
-            <input id="online-search-input" type="text" placeholder="Try: Pioneer Woman Salisbury Steak, Chicken Tortilla Soup, Firecracker Meatballs, Lemon Chicken..." class="flex-1 rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-600" />
+            <input id="online-search-input" type="text" placeholder="Try: Salisbury Steak, Chicken Tortilla Soup, Lemon Chicken..." class="flex-1 rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-600" />
             <button type="submit" class="bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs px-4 py-2.5 rounded-xl shrink-0">
-              ${state.isSearchingOnline ? "Searching..." : "🔍 Search Recipes"}
+              ${state.isSearchingOnline ? "Searching..." : "🔍 Search"}
             </button>
           </div>
           <div class="flex flex-wrap gap-1.5 mt-2">
             <span class="text-[11px] text-stone-500">Quick Search:</span>
-            <button type="button" onclick="document.getElementById('online-search-input').value='Pioneer Woman'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-stone-100 hover:bg-amber-100 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🤠 Pioneer Woman</button>
-            <button type="button" onclick="document.getElementById('online-search-input').value='How Sweet Eats'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-stone-100 hover:bg-rose-100 text-stone-700 px-2 py-0.5 rounded-full font-semibold">✨ How Sweet Eats</button>
-            <button type="button" onclick="document.getElementById('online-search-input').value='Ina Garten'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-stone-100 hover:bg-amber-100 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍋 Ina Garten</button>
-            <button type="button" onclick="document.getElementById('online-search-input').value='Salmon'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-stone-100 hover:bg-sky-100 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🐟 Seasoned Salmon</button>
-            <button type="button" onclick="document.getElementById('online-search-input').value='Shrimp'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-stone-100 hover:bg-sky-100 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍤 Seasoned Shrimp</button>
+            <button type="button" onclick="document.getElementById('online-search-input').value='Pioneer Woman'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-amber-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🤠 Pioneer Woman</button>
+            <button type="button" onclick="document.getElementById('online-search-input').value='How Sweet Eats'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-rose-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">✨ How Sweet Eats</button>
+            <button type="button" onclick="document.getElementById('online-search-input').value='Ina Garten'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-amber-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍋 Ina Garten</button>
+            <button type="button" onclick="document.getElementById('online-search-input').value='Salmon'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-sky-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🐟 Salmon</button>
+            <button type="button" onclick="document.getElementById('online-search-input').value='Shrimp'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-sky-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍤 Shrimp</button>
           </div>
         </form>
-
-        <!-- Search Results Grid -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[420px] overflow-y-auto pr-1">
-          ${searchResultsHtml}
-        </div>
       </div>
 
-      <!-- Right Column (5 cols): Dawn's Custom Recipe Builder -->
-      <div class="lg:col-span-5 bg-amber-950 text-amber-50 rounded-3xl p-6 shadow-md flex flex-col justify-between">
-        <div>
-          <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-800 text-amber-100">
-            👩‍🍳 Dawn's Custom Recipe Studio
-          </span>
-          <h3 class="text-xl font-extrabold mt-2 flex items-center gap-2">
-            ${isDawn ? "Create Dawn's Own Recipe → Shopping List" : `Create ${profile.name} Recipe → Shopping List`}
-          </h3>
-          <p class="text-xs text-amber-200/90 mt-1 mb-4">
-            ${isDawn
-              ? `Dawn can enter her own family creation or type a recipe from one of her cookbooks. Every ingredient is automatically converted to GF/DF (with zero sour cream/cream cheese), sorted into store aisles, and added to <strong>Mom's Grocery List</strong>!`
-              : `Enter your own family recipe or paste ingredients from a cookbook. Every ingredient is automatically checked against <strong>${profile.name}</strong>'s dietary rules, sorted into store aisles, and added to your <strong>Grocery List</strong>!`
-            }
-          </p>
-          <form id="custom-recipe-form" onsubmit="convertCookbookRecipe(event, false)" class="space-y-3">
-            <div>
-              <label class="block text-xs font-semibold text-amber-200 mb-1">Recipe Name</label>
-              <input id="conv-title" type="text" required placeholder="${isDawn ? "e.g., Dawn's Garlic-Herb Chicken or Ree's Goulash" : "e.g., Garlic-Herb Chicken or Classic Chili"}" class="w-full rounded-xl bg-white/10 border border-amber-700 px-3.5 py-2 text-sm text-white placeholder-amber-300/50 focus:outline-none focus:ring-2 focus:ring-amber-400" />
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              <div>
-                <label class="block text-xs font-semibold text-amber-200 mb-1">Collection Tag</label>
-                <select id="conv-author" class="w-full rounded-xl bg-amber-900 border border-amber-700 px-2.5 py-2 text-xs font-bold text-white">
-                  <option value="dawn">👩‍🍳 ${isDawn ? "Dawn's Custom Recipe" : "Family Custom Recipe"}</option>
-                  <option value="pioneer">🤠 Pioneer Woman</option>
-                  <option value="hse">✨ How Sweet Eats</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-amber-200 mb-1">Put on Which Day?</label>
-                <select id="conv-day" class="w-full rounded-xl bg-amber-900 border border-amber-700 px-2.5 py-2 text-xs font-bold text-white">
-                  ${dayOptionsHtml}
-                </select>
-              </div>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-amber-200 mb-1">Ingredients (one per line with quantities — auto-sorts by aisle!)</label>
-              <textarea id="conv-ingredients" rows="5" required placeholder="2 lbs chicken thighs&#10;3 tbsp butter&#10;1 jar marinara sauce&#10;1 bunch fresh asparagus&#10;3 cloves garlic" class="w-full rounded-xl bg-white/10 border border-amber-700 px-3.5 py-2 text-sm text-white placeholder-amber-300/50 focus:outline-none focus:ring-2 focus:ring-amber-400"></textarea>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-amber-200 mb-1">Cooking Steps / Notes for Family Helpers (Optional)</label>
-              <textarea id="conv-steps" rows="2" placeholder="Season and bake at 400°F for 25 mins..." class="w-full rounded-xl bg-white/10 border border-amber-700 px-3.5 py-2 text-sm text-white placeholder-amber-300/50 focus:outline-none focus:ring-2 focus:ring-amber-400"></textarea>
-            </div>
-            <div class="flex flex-col gap-2 pt-1 text-xs text-amber-100 ${isDawn || d.seafoodSwapBar ? "" : "hidden"}">
-              <label class="flex items-center gap-2 cursor-pointer">
-                <input id="conv-potato" type="checkbox" ${isDawn ? "checked" : ""} class="rounded text-amber-500" />
-                <span>🍠 Add Sweet Potato Split (2 Sweet Potatoes for Dawn & Mom + 3 Regular for Husband & Grace)</span>
-              </label>
-              <label class="flex items-center gap-2 cursor-pointer">
-                <input id="conv-fish" type="checkbox" class="rounded text-amber-500" />
-                <span>🍗 This has Salmon/Shrimp — Automatically add Grace's Swap Protein to Shopping List!</span>
-              </label>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
-              <button type="submit" class="w-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs py-3 px-3 rounded-xl shadow transition">
-                ✨ ${isDawn ? "Save to Dawn's Recipes" : "Save to My Recipes"}
-              </button>
-              <button type="button" onclick="convertCookbookRecipe(null, true)" class="w-full bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-xs py-3 px-3 rounded-xl shadow transition">
-                🛒 ${isDawn ? "Save & Open Mom's Shopping List" : "Save & Open Grocery List"}
-              </button>
-            </div>
-          </form>
-        </div>
+      <!-- Search Results Grid -->
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[380px] overflow-y-auto pr-1">
+        ${searchResultsHtml}
       </div>
     </div>
 
@@ -2117,6 +2049,86 @@ function renderConverterAndLibraryView() {
 
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         ${recipeCardsHtml}
+      </div>
+    </div>
+  `;
+}
+
+function renderCustomRecipeStudioView() {
+  const profile = getActiveProfile();
+  const d = getActiveDietary();
+  const isDawn = profile.id === "dawn";
+  const dayOptionsHtml = DAYS_OF_WEEK.map(day => `<option value="${day.key}">${day.key}</option>`).join("");
+
+  return `
+    <div class="max-w-3xl mx-auto">
+      <div class="bg-amber-950 text-amber-50 rounded-3xl p-6 sm:p-8 shadow-md">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-amber-800 text-amber-100">
+            👩‍🍳 ${isDawn ? "Dawn's Custom Recipe Studio" : `${profile.name} Custom Recipe Studio`}
+          </span>
+          <button onclick="switchTab('converter')" class="text-xs font-bold text-amber-200 hover:text-white underline">
+            📚 View Saved Recipe Box →
+          </button>
+        </div>
+        <h2 class="text-2xl font-extrabold mt-3">
+          ${isDawn ? "Create Dawn's Own Recipe → Shopping List" : `Create ${profile.name} Recipe → Shopping List`}
+        </h2>
+        <p class="text-xs sm:text-sm text-amber-200/90 mt-1 mb-6">
+          ${isDawn
+            ? `Enter your own family creation or type a recipe from a cookbook. Every ingredient is automatically converted to GF/DF (with zero sour cream/cream cheese), sorted into store aisles, and added to <strong>Mom's Grocery List</strong>!`
+            : `Enter your own family recipe or paste ingredients from a cookbook. Every ingredient is automatically checked against <strong>${profile.name}</strong>'s dietary rules, sorted into store aisles, and added to your <strong>Grocery List</strong>!`
+          }
+        </p>
+
+        <form id="custom-recipe-form" onsubmit="convertCookbookRecipe(event, false)" class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-amber-200 mb-1">Recipe Name</label>
+            <input id="conv-title" type="text" required placeholder="${isDawn ? "e.g., Dawn's Garlic-Herb Chicken or Ree's Goulash" : "e.g., Garlic-Herb Chicken or Classic Chili"}" class="w-full rounded-xl bg-white/10 border border-amber-700 px-3.5 py-2.5 text-sm text-white placeholder-amber-300/50 focus:outline-none focus:ring-2 focus:ring-amber-400" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-amber-200 mb-1">Collection Tag</label>
+              <select id="conv-author" class="w-full rounded-xl bg-amber-900 border border-amber-700 px-3 py-2.5 text-xs font-bold text-white">
+                <option value="dawn">👩‍🍳 ${isDawn ? "Dawn's Custom Recipe" : "Family Custom Recipe"}</option>
+                <option value="pioneer">🤠 Pioneer Woman</option>
+                <option value="hse">✨ How Sweet Eats</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-amber-200 mb-1">Put on Which Day?</label>
+              <select id="conv-day" class="w-full rounded-xl bg-amber-900 border border-amber-700 px-3 py-2.5 text-xs font-bold text-white">
+                ${dayOptionsHtml}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-amber-200 mb-1">Ingredients (one per line with quantities — auto-sorts by aisle!)</label>
+            <textarea id="conv-ingredients" rows="7" required placeholder="2 lbs chicken thighs&#10;3 tbsp butter&#10;1 jar marinara sauce&#10;1 bunch fresh asparagus&#10;3 cloves garlic" class="w-full rounded-xl bg-white/10 border border-amber-700 px-3.5 py-2.5 text-sm text-white placeholder-amber-300/50 focus:outline-none focus:ring-2 focus:ring-amber-400"></textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-amber-200 mb-1">Cooking Steps / Notes for Family Helpers (Optional)</label>
+            <textarea id="conv-steps" rows="3" placeholder="Season and bake at 400°F for 25 mins..." class="w-full rounded-xl bg-white/10 border border-amber-700 px-3.5 py-2.5 text-sm text-white placeholder-amber-300/50 focus:outline-none focus:ring-2 focus:ring-amber-400"></textarea>
+          </div>
+          <div class="flex flex-col gap-2 pt-1 text-xs text-amber-100 ${isDawn || d.seafoodSwapBar ? "" : "hidden"}">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="conv-potato" type="checkbox" ${isDawn ? "checked" : ""} class="rounded text-amber-500" />
+              <span>🍠 Add Sweet Potato Split (2 Sweet Potatoes for Dawn & Mom + 3 Regular for Husband & Grace)</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="conv-fish" type="checkbox" class="rounded text-amber-500" />
+              <span>🍗 This has Salmon/Shrimp — Automatically add Grace's Swap Protein to Shopping List!</span>
+            </label>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+            <button type="submit" class="w-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-sm py-3 px-4 rounded-xl shadow transition">
+              ✨ ${isDawn ? "Save to Dawn's Recipes" : "Save to My Recipes"}
+            </button>
+            <button type="button" onclick="convertCookbookRecipe(null, true)" class="w-full bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-sm py-3 px-4 rounded-xl shadow transition">
+              🛒 ${isDawn ? "Save & Open Mom's Shopping List" : "Save & Open Grocery List"}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   `;
@@ -2606,7 +2618,8 @@ function renderApp() {
     { id: "planner", label: isDawn ? "📅 Dawn's Plan" : "📅 Weekly Plan" },
     { id: "grocery", label: isDawn ? "🛒 Mom's List" : "🛒 Grocery List" },
     { id: "helpers", label: "🤝 Prep Tasks" },
-    { id: "converter", label: "🌐 Recipes & Search" }
+    { id: "converter", label: "📚 Recipe Box & Search" },
+    { id: "create", label: "✨ Create Recipe" }
   ];
 
   const navEl = document.getElementById("nav-tabs");
@@ -2631,6 +2644,8 @@ function renderApp() {
     mainEl.innerHTML = renderGroceryView();
   } else if (state.activeTab === "helpers") {
     mainEl.innerHTML = renderHelpersView();
+  } else if (state.activeTab === "create") {
+    mainEl.innerHTML = renderCustomRecipeStudioView();
   } else {
     mainEl.innerHTML = renderConverterAndLibraryView();
   }
