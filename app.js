@@ -1869,11 +1869,11 @@ function renderConverterAndLibraryView() {
   const dayOptionsHtml = DAYS_OF_WEEK.map(d => `<option value="${d.key}">${d.key}</option>`).join("");
 
   const searchResultsHtml = state.onlineSearchResults.map((res, idx) => `
-    <div class="bg-stone-50 rounded-2xl p-4 border border-stone-200 flex flex-col justify-between">
+    <div class="bg-white rounded-2xl p-4 border border-stone-300/90 shadow-xs hover:shadow-md hover:border-amber-400 transition flex flex-col justify-between">
       <div>
         <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">${res.chef || "Chef Recipe"}</span>
-          <span class="text-xs text-stone-500">⏱️ ${res.cookTime || "25 min"}</span>
+          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950">${res.chef || "Chef Recipe"}</span>
+          <span class="text-xs font-semibold text-stone-500">⏱️ ${res.cookTime || "25 min"}</span>
         </div>
         <h4 class="font-bold text-stone-900 text-sm mt-1.5">${res.title}</h4>
         <p class="text-xs text-stone-600 mt-1 line-clamp-2">
@@ -1883,7 +1883,7 @@ function renderConverterAndLibraryView() {
       <div class="mt-3 pt-2.5 border-t border-stone-200/80 flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-1.5">
           <span class="text-[11px] font-semibold text-stone-500">Day:</span>
-          <select id="search-day-${idx}" class="text-xs rounded-lg border border-stone-300 bg-white px-2 py-1 font-semibold">
+          <select id="search-day-${idx}" class="text-xs rounded-lg border border-stone-300 bg-stone-50 px-2 py-1 font-semibold">
             ${dayOptionsHtml}
           </select>
         </div>
@@ -1932,65 +1932,76 @@ function renderConverterAndLibraryView() {
 
   return `
     <!-- Section 1: Full-Width Online Chef Search & URL Puller -->
-    <div class="bg-white rounded-3xl border-2 border-amber-300 p-6 shadow-sm mb-8">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-xs font-extrabold uppercase tracking-wider text-amber-900 bg-amber-100 px-3 py-1 rounded-full">
-          🌐 Pull Any Recipe Online
-        </span>
-        <span class="text-xs text-emerald-700 font-bold">✓ Auto-Converts for ${profile.name}</span>
-      </div>
-      <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Search Any Chef or Paste Any Recipe Link</h2>
-      <p class="text-xs text-stone-600 mt-1 mb-4">
-        Paste a link from <strong>ThePioneerWoman.com</strong>, <strong>HowSweetEats.com</strong>, <strong>Food Network</strong>, <strong>AllRecipes</strong>, <strong>Skinnytaste</strong>, <strong>The Defined Dish</strong>, or <strong>Pinterest</strong>—or search by dish name below!
-      </p>
-
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
-        <!-- Option 1: Paste Any Recipe URL -->
-        <form onsubmit="handleImportFromUrl(event)" class="bg-amber-50/90 border border-amber-200 rounded-2xl p-4">
-          <label class="block text-xs font-extrabold text-amber-950 uppercase tracking-wider mb-1.5">
-            🔗 Option 1: Paste Any Recipe Website or Pinterest URL
-          </label>
-          <div class="flex flex-col sm:flex-row gap-2">
-            <input id="import-url-input" type="url" placeholder="https://www.thepioneerwoman.com/food-cooking/recipes/..." class="flex-1 rounded-xl border border-amber-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-600" />
-            <select id="import-url-day" class="rounded-xl border border-amber-300 bg-white px-3 py-2.5 text-xs font-bold text-stone-800">
-              ${dayOptionsHtml}
-            </select>
-            <button type="submit" class="bg-amber-800 hover:bg-amber-900 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-xs shrink-0 transition">
-              🌐 Pull Recipe
-            </button>
-          </div>
-        </form>
-
-        <!-- Option 2: Search Any Chef or Dish Name -->
-        <form onsubmit="handleSearchOnlineChefRecipes(event)" class="bg-stone-50 border border-stone-200 rounded-2xl p-4">
-          <label class="block text-xs font-extrabold text-stone-700 uppercase tracking-wider mb-1.5">
-            🔍 Option 2: Search Online by Chef or Dish Name
-          </label>
-          <div class="flex gap-2">
-            <input id="online-search-input" type="text" placeholder="Try: Salisbury Steak, Chicken Tortilla Soup, Lemon Chicken..." class="flex-1 rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-600" />
-            <button type="submit" class="bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs px-4 py-2.5 rounded-xl shrink-0">
-              ${state.isSearchingOnline ? "Searching..." : "🔍 Search"}
-            </button>
-          </div>
-          <div class="flex flex-wrap gap-1.5 mt-2">
-            <span class="text-[11px] text-stone-500">Quick Search:</span>
-            <button type="button" onclick="document.getElementById('online-search-input').value='Pioneer Woman'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-amber-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🤠 Pioneer Woman</button>
-            <button type="button" onclick="document.getElementById('online-search-input').value='How Sweet Eats'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-rose-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">✨ How Sweet Eats</button>
-            <button type="button" onclick="document.getElementById('online-search-input').value='Ina Garten'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-amber-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍋 Ina Garten</button>
-            <button type="button" onclick="document.getElementById('online-search-input').value='Salmon'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-sky-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🐟 Salmon</button>
-            <button type="button" onclick="document.getElementById('online-search-input').value='Shrimp'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-sky-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍤 Shrimp</button>
-          </div>
-        </form>
+    <div class="bg-white rounded-3xl border border-stone-300/90 shadow-md overflow-hidden mb-7">
+      <div class="bg-gradient-to-r from-amber-100/90 via-amber-50 to-orange-50/80 px-6 py-4 border-b border-amber-200/80">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-extrabold uppercase tracking-wider text-amber-950 bg-white/90 border border-amber-300/70 px-3 py-1 rounded-full shadow-2xs">
+            🌐 Pull Any Recipe Online
+          </span>
+          <span class="text-xs text-emerald-800 bg-emerald-100/80 px-2.5 py-1 rounded-full font-bold">✓ Auto-Converts for ${profile.name}</span>
+        </div>
+        <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Search Any Chef or Paste Any Recipe Link</h2>
+        <p class="text-xs text-stone-700 mt-0.5">
+          Paste a link from <strong>ThePioneerWoman.com</strong>, <strong>HowSweetEats.com</strong>, <strong>Food Network</strong>, <strong>AllRecipes</strong>, <strong>Skinnytaste</strong>, <strong>The Defined Dish</strong>, or <strong>Pinterest</strong>—or search by dish name below!
+        </p>
       </div>
 
-      <!-- Search Results Grid -->
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[380px] overflow-y-auto pr-1">
-        ${searchResultsHtml}
+      <div class="p-5 sm:p-6">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
+          <!-- Option 1: Paste Any Recipe URL -->
+          <form onsubmit="handleImportFromUrl(event)" class="bg-amber-50/90 border border-amber-300/80 rounded-2xl p-4 flex flex-col justify-between">
+            <div>
+              <label class="block text-xs font-extrabold text-amber-950 uppercase tracking-wider mb-1.5">
+                🔗 Option 1: Paste Any Recipe Website or Pinterest URL
+              </label>
+              <div class="flex flex-col sm:flex-row gap-2">
+                <input id="import-url-input" type="url" placeholder="https://www.thepioneerwoman.com/food-cooking/recipes/..." class="flex-1 rounded-xl border border-amber-300 bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-600" />
+                <select id="import-url-day" class="rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-stone-800">
+                  ${dayOptionsHtml}
+                </select>
+                <button type="submit" class="bg-amber-800 hover:bg-amber-900 text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow-xs shrink-0 transition">
+                  🌐 Pull Recipe
+                </button>
+              </div>
+            </div>
+            <p class="text-[11px] text-amber-900/75 mt-2">
+              Automatically extracts ingredients, applies ${profile.name} swaps, and adds to your shopping list.
+            </p>
+          </form>
+
+          <!-- Option 2: Search Any Chef or Dish Name -->
+          <form onsubmit="handleSearchOnlineChefRecipes(event)" class="bg-sky-50/60 border border-sky-200 rounded-2xl p-4">
+            <label class="block text-xs font-extrabold text-sky-950 uppercase tracking-wider mb-1.5">
+              🔍 Option 2: Search Online by Chef or Dish Name
+            </label>
+            <div class="flex gap-2">
+              <input id="online-search-input" type="text" placeholder="Try: Salisbury Steak, Chicken Tortilla Soup, Lemon Chicken..." class="flex-1 rounded-xl border border-sky-200 bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-sky-600" />
+              <button type="submit" class="bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs px-4 py-2 rounded-xl shrink-0">
+                ${state.isSearchingOnline ? "Searching..." : "🔍 Search"}
+              </button>
+            </div>
+            <div class="flex flex-wrap gap-1.5 mt-2">
+              <span class="text-[11px] text-stone-500">Quick Search:</span>
+              <button type="button" onclick="document.getElementById('online-search-input').value='Pioneer Woman'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-amber-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🤠 Pioneer Woman</button>
+              <button type="button" onclick="document.getElementById('online-search-input').value='How Sweet Eats'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-rose-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">✨ How Sweet Eats</button>
+              <button type="button" onclick="document.getElementById('online-search-input').value='Ina Garten'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-amber-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍋 Ina Garten</button>
+              <button type="button" onclick="document.getElementById('online-search-input').value='Salmon'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-sky-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🐟 Salmon</button>
+              <button type="button" onclick="document.getElementById('online-search-input').value='Shrimp'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-sky-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍤 Shrimp</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Search Results Grid -->
+        <div class="bg-stone-100/80 border border-stone-200/90 rounded-2xl p-3">
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[380px] overflow-y-auto pr-1">
+            ${searchResultsHtml}
+          </div>
+        </div>
       </div>
     </div>
 
     <!-- Section 2: Full Recipe Library -->
-    <div class="bg-white rounded-3xl border border-stone-200 p-6 shadow-sm">
+    <div class="bg-white rounded-3xl border border-stone-300/90 p-6 shadow-md">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
         <div>
           <div class="flex items-center gap-3">
