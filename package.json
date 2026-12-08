@@ -1,0 +1,12 @@
+{
+  "name": "dawns-family-table-recipe-app",
+  "version": "1.0.0",
+  "description": "Dawn's 100% Gluten-Free & Dairy-Free Family Dinner Planner, Live Chef Recipe Puller & Mom's Grocery List",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

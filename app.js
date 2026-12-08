@@ -1,0 +1,1940 @@
+// Dawn's Family GF/DF Meal Planner Application Logic
+// Saved at: G:\Shared drives\INFOTECH\GOOGLE\AntiGravity Projects\RecipeApp
+
+const API_BASE = window.location.protocol.startsWith("http")
+  ? ""
+  : "http://localhost:3456";
+
+const DAYS_OF_WEEK = [
+  { key: "Monday", defaultVibe: "low", note: "Busy Work + School Start" },
+  { key: "Tuesday", defaultVibe: "seafood", note: "Seasoned Salmon + Grace's Swap" },
+  { key: "Wednesday", defaultVibe: "low", note: "Midweek Slow Cooker Relief" },
+  { key: "Thursday", defaultVibe: "seafood", note: "Seasoned Shrimp + Grace's Swap" },
+  { key: "Friday", defaultVibe: "pioneer", note: "Pioneer Woman Comfort Night!" },
+  { key: "Saturday", defaultVibe: "hse", note: "How Sweet Eats / Leftovers" },
+  { key: "Sunday", defaultVibe: "pioneer", note: "Sunday Ranch Classic" }
+];
+
+const STORAGE_KEY = "dawn_family_table_gf_df_state_v6";
+
+// Client-side instant fallback catalog in case server.js isn't running
+const OFFLINE_CHEF_CATALOG = [
+  {
+    title: "Pioneer Woman's Salisbury Steak with Onion Gravy",
+    chef: "The Pioneer Woman (Ree Drummond)",
+    sourceUrl: "https://www.thepioneerwoman.com/food-cooking/recipes/a9916/salisbury-steak-recipe/",
+    prepTime: "15 min",
+    cookTime: "25 min",
+    ingredients: [
+      "2 lbs lean ground beef",
+      "1/2 cup seasoned breadcrumbs",
+      "1 large egg",
+      "2 tbsp Worcestershire sauce",
+      "1 tsp dry mustard",
+      "4 tbsp salted butter",
+      "2 large yellow onions, thinly sliced",
+      "1/4 cup all-purpose flour",
+      "3 cups beef broth"
+    ],
+    steps: [
+      "Mix ground beef, GF breadcrumbs, egg, 1 tbsp Worcestershire, dry mustard, salt, and pepper; shape into 6 oval patties.",
+      "Brown patties in a large skillet for 4 minutes per side; transfer to a plate.",
+      "In the same skillet, melt plant butter and caramelize the sliced onions for 10 minutes.",
+      "Sprinkle in GF 1-to-1 flour, cook 1 minute, then whisk in GF beef broth and remaining Worcestershire.",
+      "Return Salisbury steaks to the onion gravy and simmer 10 minutes until cooked through."
+    ]
+  },
+  {
+    title: "Pioneer Woman's Chicken Tortilla Soup",
+    chef: "The Pioneer Woman (Ree Drummond)",
+    sourceUrl: "https://www.thepioneerwoman.com/food-cooking/recipes/a11595/chicken-tortilla-soup/",
+    prepTime: "15 min",
+    cookTime: "30 min",
+    ingredients: [
+      "2 lbs boneless skinless chicken breasts",
+      "1 large onion, diced",
+      "2 bell peppers, diced",
+      "4 cloves garlic, minced",
+      "1 tbsp ground cumin & 1 tbsp chili powder",
+      "6 cups chicken broth",
+      "1 can (14.5 oz) diced tomatoes",
+      "1 can (15 oz) black beans, rinsed",
+      "1 cup frozen corn",
+      "8 corn tortillas, cut into strips",
+      "2 avocados, diced"
+    ],
+    steps: [
+      "Sauté diced onion, bell peppers, and garlic in olive oil with cumin and chili powder for 5 minutes.",
+      "Pour in GF chicken broth, diced tomatoes, black beans, corn, and chicken. Simmer 20 minutes, then shred chicken.",
+      "Crisp the corn tortilla strips at 400°F for 8 minutes and serve on top with diced avocado."
+    ]
+  },
+  {
+    title: "Pioneer Woman's Beef Stroganoff (No Sour Cream Remake!)",
+    chef: "The Pioneer Woman (Ree Drummond)",
+    sourceUrl: "https://www.thepioneerwoman.com/food-cooking/recipes/",
+    prepTime: "15 min",
+    cookTime: "25 min",
+    ingredients: [
+      "2 lbs top sirloin steak, cut into strips",
+      "4 tbsp salted butter",
+      "12 oz sliced cremini mushrooms",
+      "1 medium yellow onion, diced",
+      "3 cloves garlic, minced",
+      "3 tbsp all-purpose flour",
+      "2 cups beef broth",
+      "1 tbsp Worcestershire sauce",
+      "1/2 cup sour cream",
+      "12 oz wide egg noodles"
+    ],
+    steps: [
+      "Sear seasoned sirloin strips quickly in 2 tbsp plant butter; transfer to a plate.",
+      "Sauté mushrooms, onion, and garlic in remaining plant butter for 6 minutes.",
+      "Sprinkle in GF flour, whisk in GF beef broth and the savory oat-milk velouté splash (no sour cream!), and serve over Jovial GF Egg Noodles."
+    ]
+  },
+  {
+    title: "How Sweet Eats: Crispy Firecracker Chicken Meatballs",
+    chef: "Jessica Merchant (How Sweet Eats)",
+    sourceUrl: "https://www.howsweeteats.com/",
+    prepTime: "10 min",
+    cookTime: "15 min",
+    ingredients: [
+      "1.5 lbs ground chicken",
+      "1/2 cup panko breadcrumbs",
+      "1 large egg",
+      "3 cloves garlic, minced",
+      "1/3 cup honey",
+      "3 tbsp soy sauce",
+      "1 tbsp rice vinegar",
+      "1 tsp smoked paprika & garlic powder",
+      "2 cups jasmine rice"
+    ],
+    steps: [
+      "Mix ground chicken, GF breadcrumbs, egg, garlic powder, salt, and pepper; roll into meatballs and bake at 425°F for 15 minutes.",
+      "Simmer honey, GF tamari, rice vinegar, garlic, and smoked paprika for 2 minutes, toss meatballs in glaze, and serve over jasmine rice."
+    ]
+  },
+  {
+    title: "Ina Garten's (Barefoot Contessa) Lemon Skillet Chicken",
+    chef: "Ina Garten (Barefoot Contessa)",
+    sourceUrl: "https://www.foodnetwork.com/",
+    prepTime: "10 min",
+    cookTime: "25 min",
+    ingredients: [
+      "2 lbs boneless chicken breasts or thighs",
+      "1/4 cup olive oil",
+      "4 cloves garlic, minced",
+      "1/2 cup chicken broth",
+      "2 lemons (juiced & sliced)",
+      "2 tsp fresh thyme & oregano",
+      "2 tbsp salted butter"
+    ],
+    steps: [
+      "Sear seasoned chicken in olive oil in a hot skillet for 5 minutes per side.",
+      "Add garlic, lemon slices, thyme, oregano, lemon juice, and GF chicken broth; simmer 12 minutes and swirl in plant butter."
+    ]
+  },
+  {
+    title: "The Defined Dish: Hibachi Steak & Shrimp Bowls (+ Grace's Extra Steak)",
+    chef: "Alex Snodgrass (The Defined Dish)",
+    sourceUrl: "https://thedefineddish.com/",
+    prepTime: "15 min",
+    cookTime: "15 min",
+    ingredients: [
+      "1.5 lbs sirloin steak, cubed",
+      "1 lb large peeled shrimp",
+      "1/3 cup soy sauce",
+      "3 tbsp salted butter",
+      "2 zucchini, diced",
+      "1 yellow onion, diced",
+      "2 cups jasmine rice",
+      "2 tbsp toasted sesame oil & 3 cloves garlic"
+    ],
+    steps: [
+      "Cook jasmine rice and sauté diced zucchini and onion in sesame oil.",
+      "Sear cubed sirloin steak first (for Grace and the family!) in plant butter, garlic, and GF tamari; remove to plates.",
+      "Sear the seasoned shrimp in the hot skillet for 3-4 minutes until pink."
+    ]
+  }
+];
+
+let state = {
+  activeTab: "planner", // planner | grocery | helpers | converter
+  recipes: [...window.INITIAL_RECIPES],
+  familyPrefs: {
+    graceSwapKey: "chicken-tenders",
+    seafoodSeasoningKey: "recipe-default",
+    enablePotatoSplit: true
+  },
+  weeklyPlan: {
+    Monday: "pw-crockpot-spaghetti",
+    Tuesday: "pinterest-chili-lime-sweet-potato-taco-bowls",
+    Wednesday: "pinterest-slow-cooker-chicken-noodle-soup",
+    Thursday: "pw-shrimp-and-grits-grace-swap",
+    Friday: "pinterest-mini-calzones-modular",
+    Saturday: "pinterest-italian-grinder-salad",
+    Sunday: "pw-italian-meatloaf"
+  },
+  checkedGroceries: {},
+  customGroceries: [
+    { id: "c1", item: "Country Crock Plant Butter (Sticks with Olive/Avocado Oil)", amount: "2 packs", aisle: "Dairy & Plant Alternatives", note: "100% DF/GF staple for Dawn's recipes" }
+  ],
+  checkedHelpers: {},
+  recipeFilter: "all", // all | regulars | pioneer | hse | fish | low | potato
+  searchQuery: "",
+  onlineSearchResults: [...OFFLINE_CHEF_CATALOG],
+  isSearchingOnline: false,
+  activeRecipeModal: null,
+  editingRecipeId: null,
+  showDropdownManager: false,
+  deletedRecipeIds: [],
+  editedRecipes: {}
+};
+
+function applyLoadedData(parsed) {
+  if (!parsed) return;
+  const currentTab = state.activeTab;
+  state = {
+    ...state,
+    ...parsed,
+    activeTab: currentTab || parsed.activeTab || "planner",
+    familyPrefs: { ...state.familyPrefs, ...(parsed.familyPrefs || {}) },
+    deletedRecipeIds: parsed.deletedRecipeIds || [],
+    editedRecipes: parsed.editedRecipes || {},
+    onlineSearchResults: state.onlineSearchResults,
+    editingRecipeId: null,
+    showDropdownManager: false
+  };
+  const deletedSet = new Set(state.deletedRecipeIds);
+  const initialById = new Map(window.INITIAL_RECIPES.map(r => [r.id, r]));
+  const customRecipes = (parsed.recipes || []).filter(r => !initialById.has(r.id) && !deletedSet.has(r.id));
+  const activeInitials = window.INITIAL_RECIPES
+    .filter(r => !deletedSet.has(r.id))
+    .map(r => state.editedRecipes[r.id] ? { ...r, ...state.editedRecipes[r.id] } : r);
+  state.recipes = [...customRecipes, ...activeInitials];
+}
+
+async function loadState() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      applyLoadedData(JSON.parse(saved));
+    }
+  } catch (e) {
+    console.warn("Could not load local state:", e);
+  }
+
+  // Also check shared server state (for Railway multi-phone sync across Dawn, Mom, Grace & Husband!)
+  try {
+    const res = await fetch(`${API_BASE}/api/state`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.ok && data.state) {
+        applyLoadedData(data.state);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        renderApp();
+      }
+    }
+  } catch (_) {
+    // Offline or file:// mode — localStorage is used
+  }
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {
+    console.warn("Could not save local state:", e);
+  }
+  // Sync to Railway / server so Mom's phone & Dawn's phone stay in sync!
+  try {
+    fetch(`${API_BASE}/api/state`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        recipes: state.recipes,
+        familyPrefs: state.familyPrefs,
+        weeklyPlan: state.weeklyPlan,
+        checkedGroceries: state.checkedGroceries,
+        customGroceries: state.customGroceries,
+        checkedHelpers: state.checkedHelpers,
+        deletedRecipeIds: state.deletedRecipeIds,
+        editedRecipes: state.editedRecipes
+      })
+    }).catch(() => {});
+  } catch (_) {}
+}
+
+// ============================================================================
+// SMART INGREDIENT PARSER, GF/DF CONVERTER & GROCERY AISLE CLASSIFIER
+// ============================================================================
+function classifyGroceryAisle(itemText) {
+  const t = itemText.toLowerCase();
+  if (/salmon|shrimp|cod|tilapia|fish|seafood|scallop|crab|tuna/.test(t)) return "Seafood";
+  if (/chicken|beef|steak|pork|sausage|bacon|turkey|meatball|chuck|roast|salami|pepperoni|ham/.test(t)) return "Meat & Poultry";
+  if (/potato|onion|garlic|pepper|tomato|lettuce|romaine|spinach|kale|broccoli|asparagus|carrot|celery|avocado|lime|lemon|orange|apple|basil|parsley|cilantro|ginger|cucumber|slaw|cabbage|zucchini|mushroom|corn on/.test(t)) return "Produce";
+  if (/plant butter|oat milk|almond milk|coconut milk|egg|violife|miyoko|kite hill|dairy-free|mozzarella|cheddar/.test(t)) return "Dairy & Plant Alternatives";
+  if (/broth|stock|canned|beans|chickpea|ro-tel|diced tomatoes|crushed tomatoes|olives|green chiles/.test(t)) return "Canned Goods";
+  if (/pasta|spaghetti|rotini|penne|noodle|rice|grits|tortilla|quinoa|bread|roll/.test(t)) return "Grains & Pasta";
+  if (/tamari|soy sauce|sesame oil|salsa|coconut aminos|rice vinegar/.test(t)) return "International & Soy";
+  if (/mustard|ketchup|mayo|bbq|worcestershire|peperoncini|pickle|vinegar|marinara/.test(t)) return "Condiments & Sauces";
+  if (/pretzel|chip|snack/.test(t)) return "Snacks";
+  if (/frozen|pizza dough/.test(t)) return "Frozen";
+  if (/cumin|paprika|chili powder|oregano|thyme|rosemary|sage|seasoning|cajun|old bay|cinnamon|cayenne|turmeric|bay leaf/.test(t)) return "Spices";
+  return "Pantry & Baking";
+}
+
+function parseAndConvertIngredientLine(rawLine) {
+  let line = rawLine.trim().replace(/^[-•*]\s*/, "");
+  let appliedNotes = [];
+
+  const swapRules = [
+    { regex: /\b(salted |unsalted )?butter\b/gi, replacement: "Plant-Based Butter (Country Crock Plant Butter)", note: "100% Dairy-Free swap" },
+    { regex: /\bsour cream\b|\bcream cheese\b/gi, replacement: "Savory Broth-Velouté Splash (GF Broth + 1 tbsp Plant Butter + splash Oat Milk)", note: "Husband-Approved: Zero Sour Cream / Cream Cheese!" },
+    { regex: /\ball[- ]purpose flour\b|\bplain flour\b|\bflour\b/gi, replacement: "Bob's Red Mill 1-to-1 Gluten-Free Flour", note: "100% Gluten-Free swap" },
+    { regex: /\bheavy (whipping )?cream\b|\bwhipping cream\b/gi, replacement: "Unsweetened Plain Oat Milk + 1 tsp Cornstarch", note: "Light & Silky DF swap" },
+    { regex: /\bhalf[- ]and[- ]half\b|\bwhole milk\b|\bmilk\b/gi, replacement: "Unsweetened Plain Oat Milk", note: "100% Dairy-Free" },
+    { regex: /\bcheddar( cheese)?\b|\bmozzarella\b|\bparmesan\b|\bmonterey jack\b/gi, replacement: "Violife/Miyoko's Dairy-Free Shreds (or Nutritional Yeast)", note: "100% Dairy-Free" },
+    { regex: /\bsoy sauce\b/gi, replacement: "San-J Gluten-Free Tamari", note: "Certified GF (no wheat)" },
+    { regex: /\begg noodles\b/gi, replacement: "Jovial Gluten-Free Egg Tagliatelle Noodles", note: "100% Gluten-Free" },
+    { regex: /\bspaghetti\b|\bpenne\b|\brotini\b|\bpasta\b/gi, replacement: "Barilla Gluten-Free Pasta", note: "100% Gluten-Free" },
+    { regex: /\bbreadcrumbs\b|\bpanko\b/gi, replacement: "4C Gluten-Free Breadcrumbs", note: "100% Gluten-Free" },
+    { regex: /\bpretzels\b/gi, replacement: "Snyder's Gluten-Free Pretzels", note: "100% Gluten-Free" }
+  ];
+
+  swapRules.forEach(rule => {
+    if (rule.regex.test(line)) {
+      line = line.replace(rule.regex, rule.replacement);
+      appliedNotes.push(rule.note);
+    }
+  });
+
+  // Extract leading quantity like "2 lbs", "1/2 cup", "3 cloves", "1 can (15 oz)"
+  const qtyMatch = line.match(/^((?:\d+\s*\/\s*\d+|\d+(?:\.\d+)?|[½⅓¼⅔¾])(?:\s*(?:to|-)\s*\d+)?\s*(?:lbs?|pounds?|oz|ounces?|cups?|tbsp|tablespoons?|tsp|teaspoons?|cans?(?:\s*\([^)]+\))?|cloves?|medium|large|small|slices?|bunche?s?|stalks?|jars?|packs?|boxes?|fillets?|ears?)?)\b\s*(?:of\s+)?(.+)$/i);
+
+  let amount = "1";
+  let item = line;
+  if (qtyMatch && qtyMatch[2].length > 2) {
+    amount = qtyMatch[1].trim();
+    item = qtyMatch[2].trim();
+    item = item.charAt(0).toUpperCase() + item.slice(1);
+  }
+
+  const aisle = classifyGroceryAisle(item);
+  return {
+    item,
+    amount,
+    aisle,
+    note: appliedNotes.length ? appliedNotes.join(" • ") : "100% GF/DF Safe"
+  };
+}
+
+function detectSeafoodInIngredients(ingLines) {
+  return ingLines.some(l => /salmon|shrimp|cod|tilapia|fish|seafood|scallop/i.test(l));
+}
+
+function detectPotatoInIngredients(ingLines) {
+  return ingLines.some(l => /potato/i.test(l));
+}
+
+// ============================================================================
+// ONLINE CHEF SEARCH & LIVE URL IMPORTER ACTIONS
+// ============================================================================
+async function handleSearchOnlineChefRecipes(e) {
+  if (e) e.preventDefault();
+  const input = document.getElementById("online-search-input");
+  const query = input ? input.value.trim() : "";
+  if (!query) {
+    showToast("Type a chef or dish name (e.g., 'Pioneer Woman Salisbury Steak' or 'Ina Garten Chicken')!");
+    return;
+  }
+
+  state.isSearchingOnline = true;
+  renderApp();
+
+  try {
+    const res = await fetch(`${API_BASE}/api/search-recipes?q=${encodeURIComponent(query)}`);
+    const data = await res.json();
+    if (data && data.ok && data.results && data.results.length > 0) {
+      state.onlineSearchResults = data.results;
+      showToast(`Found ${data.results.length} recipes for "${query}"!`);
+    } else {
+      throw new Error("No direct server matches, checking built-in catalog");
+    }
+  } catch (_) {
+    // Fallback to client-side filtering of OFFLINE_CHEF_CATALOG + existing recipes
+    const qLower = query.toLowerCase();
+    const matches = OFFLINE_CHEF_CATALOG.filter(r =>
+      r.title.toLowerCase().includes(qLower) ||
+      r.chef.toLowerCase().includes(qLower) ||
+      r.ingredients.some(i => i.toLowerCase().includes(qLower))
+    );
+    state.onlineSearchResults = matches.length > 0 ? matches : OFFLINE_CHEF_CATALOG;
+    showToast(`Showing matches for "${query}"!`);
+  } finally {
+    state.isSearchingOnline = false;
+    renderApp();
+  }
+}
+
+async function handleImportFromUrl(e) {
+  if (e) e.preventDefault();
+  const urlInput = document.getElementById("import-url-input");
+  const daySelect = document.getElementById("import-url-day");
+  const targetUrl = urlInput ? urlInput.value.trim() : "";
+  const targetDay = daySelect ? daySelect.value : "Friday";
+
+  if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+    showToast("Please paste a valid web link starting with http:// or https://");
+    return;
+  }
+
+  showToast("🌐 Connecting to recipe page and extracting ingredients...");
+
+  try {
+    const res = await fetch(`${API_BASE}/api/fetch-recipe?url=${encodeURIComponent(targetUrl)}`);
+    const data = await res.json();
+    if (!data.ok || !data.recipe) {
+      throw new Error(data.error || "Could not pull structured recipe from that URL.");
+    }
+    importStructuredRecipeIntoApp(data.recipe, targetDay, true);
+    urlInput.value = "";
+  } catch (err) {
+    showToast("⚠️ " + err.message + " (Tip: make sure launch_meal_planner.bat is running, or paste the ingredients below!)");
+  }
+}
+
+function importCatalogResultByIndex(idx, targetDay = "Friday", goToGrocery = false) {
+  const item = state.onlineSearchResults[idx];
+  if (!item) return;
+  importStructuredRecipeIntoApp(item, targetDay, goToGrocery);
+}
+
+function importStructuredRecipeIntoApp(rawRecipe, targetDay = "Friday", goToGrocery = false) {
+  const rawIngList = rawRecipe.ingredients || [];
+  const hasSeafood = detectSeafoodInIngredients(rawIngList);
+  const hasPotato = detectPotatoInIngredients(rawIngList);
+
+  const parsedIngredients = rawIngList.map(line => parseAndConvertIngredientLine(line));
+
+  if (hasSeafood) {
+    parsedIngredients.splice(1, 0, {
+      item: "Grace's Swap Protein (Chicken Tenders)",
+      amount: "1/2 lb",
+      aisle: "Meat & Poultry",
+      note: "Grace's Automatic No-Seafood Swap",
+      isGraceSwap: true
+    });
+  }
+
+  if (hasPotato) {
+    parsedIngredients.push({
+      item: "Sweet Potatoes (for Dawn & Mom's Potato Split)",
+      amount: "2 medium",
+      aisle: "Produce",
+      note: "Roast/cook alongside regular potatoes for Husband & Grace"
+    });
+  }
+
+  const isPW = /pioneer|drummond/i.test(rawRecipe.title + " " + rawRecipe.chef);
+  const isHSE = /how sweet|jessica merchant/i.test(rawRecipe.title + " " + rawRecipe.chef);
+
+  const newRecipe = {
+    id: "imported-" + Date.now(),
+    title: `${isPW ? "🤠 " : isHSE ? "✨ " : "👩‍🍳 "}${rawRecipe.title} (GF/DF)`,
+    category: isPW ? "Pioneer Woman" : isHSE ? "How Sweet Eats" : "Family Regulars",
+    isFamilyRegular: true,
+    isPioneerWoman: isPW,
+    isHowSweetEats: isHSE,
+    cookbookNote: `Pulled from ${rawRecipe.chef || "Online Chef Recipe"} (${rawRecipe.sourceUrl || "Custom"}) — Automatically converted to 100% GF/DF for Dawn & No-Sour-Cream for Husband!`,
+    energy: "medium",
+    energyLabel: `🌐 Imported (${rawRecipe.chef || "Chef Recipe"})`,
+    prepTime: rawRecipe.prepTime || "15 min",
+    cookTime: rawRecipe.cookTime || "25 min",
+    servings: 4,
+    hasPotatoSplit: hasPotato,
+    hasFishSwap: hasSeafood,
+    potatoSwapNote: hasPotato ? "Prepare Sweet Potatoes for Dawn & Mom, and regular potatoes for Husband & Grace." : null,
+    fishSwapNote: hasSeafood ? "Cook Grace's swap protein in a separate pan with the same seasoning so it never touches seafood!" : null,
+    optionalSideNote: "Automatically converted to 100% GF/DF and sorted by aisle for Mom's Grocery List.",
+    momShoppingTip: "All ingredients from this imported recipe have been sorted by grocery aisle on Mom's list!",
+    helperTasks: [
+      { assignee: "Mom", task: "Pick up the aisle-sorted GF/DF ingredients on the Grocery List tab." },
+      { assignee: "Husband or Grace", task: "Help chop produce and prep side dishes before Dawn starts cooking." }
+    ],
+    ingredients: parsedIngredients,
+    steps: rawRecipe.steps && rawRecipe.steps.length
+      ? rawRecipe.steps
+      : ["Prepare and cook using Dawn's 100% GF/DF converted ingredients listed above."]
+  };
+
+  state.recipes.unshift(newRecipe);
+  if (targetDay && targetDay !== "none") {
+    state.weeklyPlan[targetDay] = newRecipe.id;
+  }
+  saveState();
+
+  if (goToGrocery) {
+    state.activeTab = "grocery";
+    renderApp();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    showToast(`🛒 Imported "${rawRecipe.title}", put on ${targetDay}, and updated Mom's Shopping List!`);
+  } else {
+    renderApp();
+    openRecipeModal(newRecipe.id);
+    showToast(`✨ Imported "${rawRecipe.title}" and added to ${targetDay}!`);
+  }
+}
+
+function updateFamilyPref(key, value) {
+  state.familyPrefs[key] = value;
+  saveState();
+  renderApp();
+  if (state.activeRecipeModal) renderModal();
+  showToast("Updated Dawn's Family & Grace Swap settings! Grocery list synced.");
+}
+
+function getGraceSwapConfig() {
+  return window.GRACE_SWAP_OPTIONS[state.familyPrefs.graceSwapKey] || window.GRACE_SWAP_OPTIONS["chicken-tenders"];
+}
+
+function getSeafoodSeasoningConfig() {
+  return window.SEAFOOD_SEASONING_PROFILES[state.familyPrefs.seafoodSeasoningKey] || window.SEAFOOD_SEASONING_PROFILES["recipe-default"];
+}
+
+function getRecipeById(id) {
+  return state.recipes.find(r => r.id === id) || null;
+}
+
+function switchTab(tab) {
+  state.activeTab = tab;
+  saveState();
+  renderApp();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function autoPlanWeek(mode = "balanced") {
+  const lowEnergy = state.recipes.filter(r => r.energy === "low");
+  const regulars = state.recipes.filter(r => r.isFamilyRegular);
+  const pioneer = state.recipes.filter(r => r.isPioneerWoman);
+  const hse = state.recipes.filter(r => r.isHowSweetEats);
+  const seafood = state.recipes.filter(r => r.hasFishSwap);
+  const all = state.recipes;
+
+  const pickRandom = (arr, usedIds) => {
+    const available = arr.filter(r => !usedIds.has(r.id));
+    const pool = available.length > 0 ? available : (arr.length > 0 ? arr : all);
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    usedIds.add(chosen.id);
+    return chosen.id;
+  };
+
+  const used = new Set();
+  if (mode === "family-regulars") {
+    state.weeklyPlan = {
+      Monday: "pw-crockpot-spaghetti",
+      Tuesday: "pinterest-chili-lime-sweet-potato-taco-bowls",
+      Wednesday: "pinterest-slow-cooker-chicken-noodle-soup",
+      Thursday: "pw-shrimp-and-grits-grace-swap",
+      Friday: "pinterest-mini-calzones-modular",
+      Saturday: "pinterest-italian-grinder-salad",
+      Sunday: pickRandom(regulars.filter(r => r.id === "pw-italian-meatloaf" || r.id === "pinterest-ultimate-crockpot-chili"), used)
+    };
+    showToast("❤️ Loaded Dawn's Regular Family Favorites Week (100% GF/DF)!");
+  } else if (mode === "exam-week") {
+    state.weeklyPlan = {
+      Monday: pickRandom(lowEnergy, used),
+      Tuesday: pickRandom(seafood, used),
+      Wednesday: "leftovers",
+      Thursday: pickRandom(lowEnergy, used),
+      Friday: pickRandom(pioneer, used),
+      Saturday: pickRandom(hse, used),
+      Sunday: pickRandom(lowEnergy, used)
+    };
+    showToast("⚡ Planned an Ultra-Low-Energy School/Exam Week for Dawn!");
+  } else {
+    state.weeklyPlan = {
+      Monday: pickRandom(pioneer, used),
+      Tuesday: pickRandom(seafood, used),
+      Wednesday: pickRandom(lowEnergy, used),
+      Thursday: pickRandom(seafood, used),
+      Friday: pickRandom(pioneer, used),
+      Saturday: pickRandom(hse, used),
+      Sunday: pickRandom(regulars, used)
+    };
+    showToast("🤠✨ Planned a Pioneer Woman + How Sweet Eats + Seasoned Seafood Week!");
+  }
+  state.checkedGroceries = {};
+  state.checkedHelpers = {};
+  saveState();
+  renderApp();
+}
+
+function swapSingleDay(day) {
+  const currentId = state.weeklyPlan[day];
+  const otherRecipes = state.recipes.filter(r => r.id !== currentId);
+  const next = otherRecipes[Math.floor(Math.random() * otherRecipes.length)];
+  if (next) {
+    state.weeklyPlan[day] = next.id;
+    saveState();
+    renderApp();
+    showToast(`Swapped ${day} to ${next.title}`);
+  }
+}
+
+function setDayRecipe(day, recipeId) {
+  state.weeklyPlan[day] = recipeId;
+  saveState();
+  renderApp();
+}
+
+function openRecipeModal(recipeId) {
+  state.activeRecipeModal = recipeId;
+  renderModal();
+}
+
+function closeRecipeModal() {
+  state.activeRecipeModal = null;
+  renderModal();
+}
+
+function openDropdownManager() {
+  state.showDropdownManager = true;
+  state.activeRecipeModal = null;
+  state.editingRecipeId = null;
+  renderModal();
+}
+
+function closeDropdownManager() {
+  state.showDropdownManager = false;
+  renderModal();
+}
+
+function openEditRecipeModal(recipeId) {
+  state.editingRecipeId = recipeId;
+  state.activeRecipeModal = null;
+  state.showDropdownManager = false;
+  renderModal();
+}
+
+function closeEditRecipeModal() {
+  state.editingRecipeId = null;
+  renderModal();
+}
+
+function saveEditedRecipe(e) {
+  if (e) e.preventDefault();
+  const r = getRecipeById(state.editingRecipeId);
+  if (!r) return;
+
+  const titleVal = document.getElementById("edit-recipe-title").value.trim();
+  const labelVal = document.getElementById("edit-recipe-label").value.trim();
+  const prepVal = document.getElementById("edit-recipe-prep").value.trim();
+  const cookVal = document.getElementById("edit-recipe-cook").value.trim();
+  const tipVal = document.getElementById("edit-recipe-tip").value.trim();
+  const hasPotato = document.getElementById("edit-recipe-potato").checked;
+  const hasFish = document.getElementById("edit-recipe-fish").checked;
+  const rawIngs = document.getElementById("edit-recipe-ings").value.trim();
+  const rawSteps = document.getElementById("edit-recipe-steps").value.trim();
+
+  const updatedIngs = rawIngs.split("\n").map(l => l.trim()).filter(Boolean).map(line => {
+    // Keep Grace's swap marker if present
+    if (/grace.*swap/i.test(line)) {
+      return {
+        item: "Grace's Swap Protein (Chicken Tenders)",
+        amount: "1/2 lb",
+        aisle: "Meat & Poultry",
+        note: "Grace's No-Seafood Swap",
+        isGraceSwap: true
+      };
+    }
+    return parseAndConvertIngredientLine(line);
+  });
+
+  if (hasFish && !updatedIngs.some(i => i.isGraceSwap)) {
+    updatedIngs.splice(1, 0, {
+      item: "Grace's Swap Protein (Chicken Tenders)",
+      amount: "1/2 lb",
+      aisle: "Meat & Poultry",
+      note: "Grace's No-Seafood Swap",
+      isGraceSwap: true
+    });
+  }
+
+  const updatedSteps = rawSteps.split("\n").map(s => s.trim()).filter(Boolean);
+
+  const updatedRecipe = {
+    ...r,
+    title: titleVal || r.title,
+    energyLabel: labelVal || r.energyLabel,
+    prepTime: prepVal || r.prepTime,
+    cookTime: cookVal || r.cookTime,
+    momShoppingTip: tipVal || r.momShoppingTip,
+    hasPotatoSplit: hasPotato,
+    hasFishSwap: hasFish,
+    potatoSwapNote: hasPotato ? (r.potatoSwapNote || "Prepare Sweet Potatoes for Dawn & Mom, and regular potatoes for Husband & Grace.") : null,
+    fishSwapNote: hasFish ? (r.fishSwapNote || "Cook Grace's swap protein in a separate pan with the same seasoning.") : null,
+    ingredients: updatedIngs.length ? updatedIngs : r.ingredients,
+    steps: updatedSteps.length ? updatedSteps : r.steps
+  };
+
+  state.recipes = state.recipes.map(item => item.id === r.id ? updatedRecipe : item);
+  state.editedRecipes[r.id] = updatedRecipe;
+  state.editingRecipeId = null;
+  saveState();
+  renderApp();
+  renderModal();
+  showToast(`✏️ Saved changes to "${updatedRecipe.title}"!`);
+}
+
+function deleteRecipeFromDropdown(recipeId, keepManagerOpen = false) {
+  const r = getRecipeById(recipeId);
+  if (!r) return;
+
+  state.recipes = state.recipes.filter(item => item.id !== recipeId);
+  if (!state.deletedRecipeIds.includes(recipeId)) {
+    state.deletedRecipeIds.push(recipeId);
+  }
+
+  // If this deleted recipe was on any day of the week, switch that day to leftovers
+  Object.keys(state.weeklyPlan).forEach(day => {
+    if (state.weeklyPlan[day] === recipeId) {
+      state.weeklyPlan[day] = "leftovers";
+    }
+  });
+
+  if (state.activeRecipeModal === recipeId) {
+    state.activeRecipeModal = null;
+  }
+
+  saveState();
+  renderApp();
+  if (keepManagerOpen) {
+    state.showDropdownManager = true;
+  }
+  renderModal();
+  showToast(`🗑️ Removed "${r.title}" from the recipe dropdown list.`);
+}
+
+function restoreDefaultRecipes() {
+  state.deletedRecipeIds = [];
+  const existingIds = new Set(state.recipes.map(r => r.id));
+  window.INITIAL_RECIPES.forEach(r => {
+    if (!existingIds.has(r.id)) {
+      state.recipes.push(state.editedRecipes[r.id] ? { ...r, ...state.editedRecipes[r.id] } : r);
+    }
+  });
+  saveState();
+  renderApp();
+  renderModal();
+  showToast("↺ Restored all default recipes to the dropdown list!");
+}
+
+function toggleGroceryCheck(key) {
+  state.checkedGroceries[key] = !state.checkedGroceries[key];
+  saveState();
+  renderApp();
+}
+
+function clearCheckedGroceries() {
+  state.checkedGroceries = {};
+  saveState();
+  renderApp();
+  showToast("Cleared all grocery checkmarks");
+}
+
+function addCustomGroceryItem(e) {
+  e.preventDefault();
+  const itemInput = document.getElementById("custom-grocery-item");
+  const amountInput = document.getElementById("custom-grocery-amount");
+  const aisleInput = document.getElementById("custom-grocery-aisle");
+  if (!itemInput || !itemInput.value.trim()) return;
+
+  state.customGroceries.push({
+    id: "custom-" + Date.now(),
+    item: itemInput.value.trim(),
+    amount: amountInput.value.trim() || "1",
+    aisle: aisleInput.value || "Pantry & Baking",
+    note: "Added to Mom's list"
+  });
+  itemInput.value = "";
+  amountInput.value = "";
+  saveState();
+  renderApp();
+  showToast("Added item to Mom's Grocery List!");
+}
+
+function removeCustomGrocery(id) {
+  state.customGroceries = state.customGroceries.filter(i => i.id !== id);
+  saveState();
+  renderApp();
+}
+
+function toggleHelperCheck(key) {
+  state.checkedHelpers[key] = !state.checkedHelpers[key];
+  saveState();
+  renderApp();
+}
+
+// Dawn's Custom Recipe Creator -> Auto-Convert & Send to Shopping List
+function convertCookbookRecipe(e, goStraightToGrocery = false) {
+  if (e) e.preventDefault();
+  const titleEl = document.getElementById("conv-title");
+  const authorEl = document.getElementById("conv-author");
+  const dayEl = document.getElementById("conv-day");
+  const ingEl = document.getElementById("conv-ingredients");
+  const stepsEl = document.getElementById("conv-steps");
+  const hasPotatoEl = document.getElementById("conv-potato");
+  const hasFishEl = document.getElementById("conv-fish");
+
+  const author = authorEl ? authorEl.value : "dawn";
+  const targetDay = dayEl ? dayEl.value : "Friday";
+  const isPW = author === "pioneer";
+  const isHSE = author === "hse";
+  const prefix = isPW ? "🤠 " : isHSE ? "✨ " : "👩‍🍳 ";
+  const rawTitle = titleEl.value.trim() || "Dawn's Custom Family Recipe";
+  const rawIngs = ingEl.value.trim();
+  const rawSteps = stepsEl.value.trim();
+
+  if (!rawIngs) {
+    showToast("Please enter or paste the recipe ingredients first!");
+    return;
+  }
+
+  const ingLines = rawIngs.split("\n").map(l => l.trim()).filter(Boolean);
+  const convertedIngredients = ingLines.map(line => parseAndConvertIngredientLine(line));
+
+  if (hasPotatoEl && hasPotatoEl.checked) {
+    convertedIngredients.push({
+      item: "Sweet Potatoes (for Dawn & Mom)",
+      amount: "2 medium",
+      aisle: "Produce",
+      note: "Dawn & Mom's Sweet Potato Split"
+    });
+    convertedIngredients.push({
+      item: "Regular Russet/Gold Potatoes (for Husband & Grace)",
+      amount: "3 medium",
+      aisle: "Produce",
+      note: "Husband & Grace's Potato Split"
+    });
+  }
+
+  if (hasFishEl && hasFishEl.checked) {
+    convertedIngredients.push({
+      item: "Grace's Swap Protein (Chicken Tenders)",
+      amount: "1/2 lb",
+      aisle: "Meat & Poultry",
+      note: "Cook on separate tray/pan with same seasoning for Grace",
+      isGraceSwap: true
+    });
+  }
+
+  const convertedSteps = rawSteps
+    ? rawSteps.split("\n").map(s => s.trim()).filter(Boolean)
+    : [
+        "Prep ingredients using Dawn's 100% Gluten-Free, Dairy-Free, and No-Sour-Cream swaps listed above.",
+        "Cook according to directions—plant butter and 1-to-1 GF flour brown and thicken at the exact same temperature!",
+        hasPotatoEl && hasPotatoEl.checked
+          ? "Roast or mash Sweet Potatoes separately for Dawn & Mom alongside regular potatoes for Husband & Grace."
+          : "Serve warm for Dawn, Husband, Grace & Mom!"
+      ];
+
+  const newRecipe = {
+    id: "custom-" + Date.now(),
+    title: prefix + rawTitle,
+    category: isPW ? "Pioneer Woman" : isHSE ? "How Sweet Eats" : "Family Regulars",
+    isFamilyRegular: true,
+    isPioneerWoman: isPW,
+    isHowSweetEats: isHSE,
+    cookbookNote: author === "dawn"
+      ? "Created by Dawn as a custom family recipe—ingredients automatically sorted by aisle for Mom's Shopping List!"
+      : `Converted from ${isPW ? "The Pioneer Woman" : "How Sweet Eats"} — 100% GF/DF and completely free of sour cream & cream cheese!`,
+    energy: "medium",
+    energyLabel: author === "dawn" ? "👩‍🍳 Dawn's Custom Recipe" : isPW ? "🤠 Custom Pioneer Woman" : "✨ Custom How Sweet Eats",
+    prepTime: "15 min",
+    cookTime: "25 min",
+    servings: 4,
+    hasPotatoSplit: !!(hasPotatoEl && hasPotatoEl.checked),
+    hasFishSwap: !!(hasFishEl && hasFishEl.checked),
+    potatoSwapNote: hasPotatoEl && hasPotatoEl.checked ? "Prepare sweet potatoes for Dawn & Mom and regular potatoes for Husband & Grace." : null,
+    fishSwapNote: hasFishEl && hasFishEl.checked ? "Cook Grace's swap protein on a side tray/pan with the same seasoning." : null,
+    optionalSideNote: "All ingredients automatically classified into grocery aisles for Mom's Shopping List.",
+    momShoppingTip: "Double-check all broth and sauce labels for Certified GF markings.",
+    helperTasks: [
+      { assignee: "Mom", task: "Shop the aisle-sorted ingredients on the Grocery List tab." },
+      { assignee: "Husband or Grace", task: "Chop vegetables and set up side dishes so cooking is effortless for Dawn." }
+    ],
+    ingredients: convertedIngredients,
+    steps: convertedSteps
+  };
+
+  state.recipes.unshift(newRecipe);
+  if (targetDay && targetDay !== "none") {
+    state.weeklyPlan[targetDay] = newRecipe.id;
+  }
+  saveState();
+
+  if (goStraightToGrocery) {
+    state.activeTab = "grocery";
+    renderApp();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    showToast(`🛒 Saved "${rawTitle}" to ${targetDay} and added all ingredients to Mom's Shopping List!`);
+  } else {
+    renderApp();
+    openRecipeModal(newRecipe.id);
+    showToast(`✨ Saved "${rawTitle}" to ${targetDay} & Mom's Shopping List!`);
+  }
+}
+
+function showToast(msg) {
+  const container = document.getElementById("toast-container");
+  if (!container) return;
+  const el = document.createElement("div");
+  el.className = "bg-amber-900 text-amber-50 px-4 py-3 rounded-xl shadow-lg border border-amber-700 text-sm font-medium flex items-center gap-2";
+  el.innerHTML = `<span>✨</span><span>${msg}</span>`;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.remove();
+  }, 4000);
+}
+
+function copyGroceryListToClipboard() {
+  const groups = buildGroceryGroups();
+  let lines = ["🛒 MOM'S GF/DF FAMILY GROCERY LIST (Dawn, Husband, Grace & Mom)", "=================================================================="];
+  Object.keys(groups).sort().forEach(aisle => {
+    lines.push(`\n📍 ${aisle.toUpperCase()}`);
+    groups[aisle].forEach(g => {
+      const check = state.checkedGroceries[g.key] ? "[x]" : "[ ]";
+      const noteStr = g.notes.length ? ` (${g.notes.join("; ")})` : "";
+      lines.push(`${check} ${g.item} — ${g.amounts.join(" + ")}${noteStr}`);
+    });
+  });
+  navigator.clipboard.writeText(lines.join("\n")).then(() => {
+    showToast("📋 Copied Mom's Grocery List! Ready to text or print.");
+  });
+}
+
+function buildGroceryGroups() {
+  const groups = {};
+  const plannedDays = Object.entries(state.weeklyPlan);
+  const graceSwap = getGraceSwapConfig();
+
+  plannedDays.forEach(([day, recipeId]) => {
+    if (!recipeId || recipeId === "leftovers") return;
+    const recipe = getRecipeById(recipeId);
+    if (!recipe) return;
+
+    recipe.ingredients.forEach(ing => {
+      if (ing.isGraceSwap) {
+        if (!graceSwap.groceryItem) return;
+        const aisle = graceSwap.aisle || "Meat & Poultry";
+        if (!groups[aisle]) groups[aisle] = [];
+        const existing = groups[aisle].find(x => x.item.toLowerCase() === graceSwap.groceryItem.toLowerCase());
+        if (existing) {
+          existing.amounts.push(`${graceSwap.groceryAmount} (${day.slice(0, 3)})`);
+          if (!existing.days.includes(day)) existing.days.push(day);
+        } else {
+          groups[aisle].push({
+            key: `${aisle}::${graceSwap.groceryItem.toLowerCase()}`,
+            item: graceSwap.groceryItem,
+            amounts: [`${graceSwap.groceryAmount} (${day.slice(0, 3)})`],
+            notes: ["Configured for Grace on Salmon/Shrimp nights"],
+            days: [day],
+            isCustom: false
+          });
+        }
+        return;
+      }
+
+      const aisle = ing.aisle || classifyGroceryAisle(ing.item);
+      if (!groups[aisle]) groups[aisle] = [];
+      const existing = groups[aisle].find(x => x.item.toLowerCase() === ing.item.toLowerCase());
+      if (existing) {
+        existing.amounts.push(`${ing.amount} (${day.slice(0, 3)})`);
+        if (ing.note && !existing.notes.includes(ing.note)) existing.notes.push(ing.note);
+        if (!existing.days.includes(day)) existing.days.push(day);
+      } else {
+        groups[aisle].push({
+          key: `${aisle}::${ing.item.toLowerCase()}`,
+          item: ing.item,
+          amounts: [`${ing.amount} (${day.slice(0, 3)})`],
+          notes: ing.note ? [ing.note] : [],
+          days: [day],
+          isCustom: false
+        });
+      }
+    });
+  });
+
+  state.customGroceries.forEach(cg => {
+    const aisle = cg.aisle || "Pantry & Baking";
+    if (!groups[aisle]) groups[aisle] = [];
+    groups[aisle].push({
+      key: `custom::${cg.id}`,
+      customId: cg.id,
+      item: cg.item,
+      amounts: [cg.amount],
+      notes: cg.note ? [cg.note] : [],
+      days: ["Staple"],
+      isCustom: true
+    });
+  });
+
+  return groups;
+}
+
+function renderFamilyConfigBar() {
+  const graceOptionsHtml = Object.entries(window.GRACE_SWAP_OPTIONS).map(([k, v]) => `
+    <option value="${k}" ${state.familyPrefs.graceSwapKey === k ? "selected" : ""}>${v.label}</option>
+  `).join("");
+
+  const seasoningOptionsHtml = Object.entries(window.SEAFOOD_SEASONING_PROFILES).map(([k, v]) => `
+    <option value="${k}" ${state.familyPrefs.seafoodSeasoningKey === k ? "selected" : ""}>${v.label}</option>
+  `).join("");
+
+  return `
+    <div class="bg-white rounded-3xl border-2 border-amber-300/80 p-5 mb-6 shadow-sm">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900">⚙️ Dawn's Customizable Family Rules</span>
+          <h3 class="text-base font-extrabold text-stone-900 mt-1">Salmon & Shrimp Nights + Grace's Swap Settings</h3>
+          <p class="text-xs text-stone-600">
+            <strong>Dawn</strong> loves boldly seasoned salmon & shrimp, while <strong>Grace</strong> won't eat seafood. Change Grace's swap protein or Dawn's seasoning style below and <strong>Mom's Grocery List + Recipe Steps</strong> update automatically!
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:w-7/12">
+          <div class="bg-sky-50/80 border border-sky-200 rounded-2xl p-3">
+            <label class="block text-[11px] font-bold text-sky-950 uppercase tracking-wider mb-1">
+              🍗 What Should Grace Eat on Salmon/Shrimp Nights?
+            </label>
+            <select onchange="updateFamilyPref('graceSwapKey', this.value)" class="w-full text-xs font-semibold rounded-xl border border-sky-300 bg-white px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-sky-600">
+              ${graceOptionsHtml}
+            </select>
+          </div>
+
+          <div class="bg-amber-50/80 border border-amber-200 rounded-2xl p-3">
+            <label class="block text-[11px] font-bold text-amber-950 uppercase tracking-wider mb-1">
+              🔥 Dawn's Salmon & Shrimp Seasoning Style:
+            </label>
+            <select onchange="updateFamilyPref('seafoodSeasoningKey', this.value)" class="w-full text-xs font-semibold rounded-xl border border-amber-300 bg-white px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-amber-600">
+              ${seasoningOptionsHtml}
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderPlannerView() {
+  let plannedCount = 0;
+  let potatoSplitCount = 0;
+  let fishSwapCount = 0;
+  let lowEnergyCount = 0;
+
+  const graceSwap = getGraceSwapConfig();
+  const seasoningConfig = getSeafoodSeasoningConfig();
+
+  DAYS_OF_WEEK.forEach(d => {
+    const r = getRecipeById(state.weeklyPlan[d.key]);
+    if (r) {
+      plannedCount++;
+      if (r.hasPotatoSplit) potatoSplitCount++;
+      if (r.hasFishSwap) fishSwapCount++;
+      if (r.energy === "low") lowEnergyCount++;
+    }
+  });
+
+  const dayCardsHtml = DAYS_OF_WEEK.map(d => {
+    const recipeId = state.weeklyPlan[d.key];
+    const isLeftovers = recipeId === "leftovers";
+    const recipe = getRecipeById(recipeId);
+
+    const optionsHtml = [
+      `<option value="leftovers" ${isLeftovers ? "selected" : ""}>🥡 Leftovers / Take-a-Break Night (Zero Cooking!)</option>`,
+      ...state.recipes.map(r => `<option value="${r.id}" ${r.id === recipeId ? "selected" : ""}>${r.title} (${r.energyLabel})</option>`)
+    ].join("");
+
+    if (isLeftovers || !recipe) {
+      return `
+        <div class="bg-white rounded-2xl border-2 border-dashed border-stone-300 p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="px-3 py-1 rounded-full bg-stone-100 text-stone-800 font-bold text-sm">${d.key}</span>
+              <span class="text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">🧘‍♀️ Dawn's Night Off Cooking</span>
+            </div>
+            <h3 class="text-lg font-bold text-stone-800 mt-2">🥡 Family Leftover Buffet or Takeout Night</h3>
+            <p class="text-sm text-stone-600 mt-1">Zero prep, zero dishes! Warm up earlier portions so Dawn can focus on schoolwork or relax.</p>
+          </div>
+          <div class="mt-4 pt-3 border-t border-stone-100">
+            <label class="block text-xs font-semibold text-stone-500 uppercase tracking-wider mb-1">Change ${d.key}'s Dinner:</label>
+            <select onchange="setDayRecipe('${d.key}', this.value)" class="w-full text-sm rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-amber-600">
+              ${optionsHtml}
+            </select>
+          </div>
+        </div>
+      `;
+    }
+
+    const borderClass = recipe.isPioneerWoman
+      ? "border-amber-400 ring-1 ring-amber-200"
+      : recipe.isHowSweetEats
+      ? "border-rose-300 ring-1 ring-rose-100"
+      : "border-stone-200";
+
+    return `
+      <div class="bg-white rounded-2xl border ${borderClass} p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+              <span class="px-3 py-1 rounded-full bg-amber-900 text-amber-50 font-bold text-sm">${d.key}</span>
+              <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${
+                recipe.energy === "low" ? "bg-emerald-100 text-emerald-800" :
+                recipe.isPioneerWoman ? "bg-amber-100 text-amber-900" :
+                recipe.isHowSweetEats ? "bg-rose-100 text-rose-900" : "bg-sky-100 text-sky-800"
+              }">${recipe.energyLabel}</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="swapSingleDay('${d.key}')" title="Pick a different random meal for ${d.key}" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold px-2.5 py-1.5 rounded-lg transition">
+                🎲 Swap
+              </button>
+              <button onclick="openRecipeModal('${recipe.id}')" class="text-xs bg-amber-700 hover:bg-amber-800 text-white font-semibold px-3 py-1.5 rounded-lg transition">
+                📖 Full Recipe
+              </button>
+            </div>
+          </div>
+
+          <h3 onclick="openRecipeModal('${recipe.id}')" class="text-lg font-bold text-stone-900 cursor-pointer hover:text-amber-800 transition leading-snug">
+            ${recipe.title}
+          </h3>
+          <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500 mt-1.5 mb-3">
+            <span>🔪 Prep: <strong class="text-stone-700">${recipe.prepTime}</strong></span>
+            <span>🔥 Cook: <strong class="text-stone-700">${recipe.cookTime}</strong></span>
+            <span class="text-emerald-700 font-semibold">✓ GF/DF • No Sour Cream</span>
+          </div>
+
+          ${recipe.cookbookNote ? `
+            <div class="${recipe.isHowSweetEats ? 'bg-rose-50/90 border-rose-200 text-rose-950' : 'bg-amber-50/90 border-amber-200 text-amber-950'} border rounded-xl p-2.5 mb-2.5 text-xs">
+              <strong>${recipe.isHowSweetEats ? '✨ How Sweet Eats:' : '🤠 Recipe Note:'}</strong> ${recipe.cookbookNote}
+            </div>
+          ` : ""}
+
+          <!-- Modular Family Adaptations -->
+          <div class="space-y-2 mt-2">
+            ${recipe.hasFishSwap ? `
+              <div class="bg-sky-50 border border-sky-200 rounded-xl p-2.5 text-xs text-sky-950 flex items-start gap-2">
+                <span class="text-base leading-none">🍗</span>
+                <div>
+                  <strong class="font-bold text-sky-900">Grace's No-Seafood Swap (${graceSwap.label}):</strong>
+                  <p class="mt-0.5">${graceSwap.cookInstruction}</p>
+                  ${seasoningConfig.boostNote ? `<p class="mt-1 font-semibold text-amber-900">🔥 ${seasoningConfig.boostNote}</p>` : ""}
+                </div>
+              </div>
+            ` : ""}
+
+            ${recipe.hasPotatoSplit && state.familyPrefs.enablePotatoSplit ? `
+              <div class="bg-orange-50 border border-orange-200 rounded-xl p-2.5 text-xs text-orange-950 flex items-start gap-2">
+                <span class="text-base leading-none">🍠</span>
+                <div>
+                  <strong class="font-bold text-orange-900">Potato Split (Dawn & Mom vs. Husband & Grace):</strong>
+                  <p class="mt-0.5">${recipe.potatoSwapNote}</p>
+                </div>
+              </div>
+            ` : ""}
+          </div>
+
+          <!-- Helper Preview -->
+          <div class="mt-3 pt-3 border-t border-stone-100">
+            <p class="text-xs font-bold text-stone-600 uppercase tracking-wider mb-1.5">🤝 Family Helper Prep (So Dawn Doesn't Do It All):</p>
+            <ul class="space-y-1">
+              ${recipe.helperTasks.map(ht => `
+                <li class="text-xs text-stone-700 flex items-start gap-1.5">
+                  <span class="inline-block px-1.5 py-0.5 rounded bg-stone-200 text-stone-800 font-semibold text-[11px] shrink-0">${ht.assignee}:</span>
+                  <span>${ht.task}</span>
+                </li>
+              `).join("")}
+            </ul>
+          </div>
+        </div>
+
+        <div class="mt-4 pt-3 border-t border-stone-100">
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-[11px] font-semibold text-stone-400 uppercase tracking-wider">Choose a Different Dinner for ${d.key}:</label>
+            <button onclick="openDropdownManager()" class="text-[11px] font-bold text-amber-800 hover:underline">✏️ Edit/Remove List</button>
+          </div>
+          <select onchange="setDayRecipe('${d.key}', this.value)" class="w-full text-xs rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-stone-700 focus:outline-none focus:ring-2 focus:ring-amber-600">
+            ${optionsHtml}
+          </select>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <!-- Quick Action Bar -->
+    <div class="bg-gradient-to-r from-amber-900 via-amber-800 to-stone-900 text-white rounded-3xl p-6 mb-5 shadow-md">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div>
+          <div class="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-full bg-amber-700/60 text-amber-100 text-xs font-semibold mb-2">
+            <span>❤️ Dawn's Family Meal Hub</span> • <span>100% GF & DF</span> • <span>🍗 Grace's Swap</span> • <span>🛒 Mom's Auto-List</span>
+          </div>
+          <h2 class="text-2xl font-extrabold tracking-tight">Dawn's Weekly Family Dinner Plan</h2>
+          <p class="text-amber-100/90 text-sm mt-1 max-w-2xl">
+            Built for <strong>Dawn</strong>, <strong>Husband</strong>, <strong>Grace</strong>, and <strong>Mom</strong>: 100% Gluten-Free & Dairy-Free, boldly seasoned salmon & shrimp with Grace's non-seafood swap, Sweet Potato splits for Dawn & Mom, and zero sour cream or cream cheese!
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2.5 shrink-0">
+          <button onclick="autoPlanWeek('family-regulars')" class="bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-sm px-4 py-2.5 rounded-xl shadow transition flex items-center gap-1.5">
+            ❤️ Our Family Regulars Week
+          </button>
+          <button onclick="autoPlanWeek('exam-week')" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-sm px-4 py-2.5 rounded-xl shadow transition flex items-center gap-1.5">
+            ⚡ Heavy School/Work Week
+          </button>
+          <button onclick="openDropdownManager()" class="bg-white/15 hover:bg-white/25 text-white font-semibold text-sm px-4 py-2.5 rounded-xl border border-white/20 transition flex items-center gap-1.5">
+            📋 Edit / Remove Dropdown List (${state.recipes.length})
+          </button>
+        </div>
+      </div>
+
+      <!-- Summary Pills -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-4 border-t border-white/15 text-xs">
+        <div class="bg-white/10 rounded-xl p-3">
+          <span class="text-amber-200 block">Planned Dinners</span>
+          <strong class="text-lg text-white">${plannedCount} Nights</strong> <span class="text-amber-100/80">(GF/DF & No Sour Cream)</span>
+        </div>
+        <div class="bg-white/10 rounded-xl p-3">
+          <span class="text-amber-200 block">🐟 Salmon/Shrimp + Grace Swap</span>
+          <strong class="text-lg text-white">${fishSwapCount} Nights</strong> <span class="text-amber-100/80">(${graceSwap.label.split(' ')[1]})</span>
+        </div>
+        <div class="bg-white/10 rounded-xl p-3">
+          <span class="text-amber-200 block">🍠 Sweet Potato Splits</span>
+          <strong class="text-lg text-white">${potatoSplitCount} Nights</strong> <span class="text-amber-100/80">(Dawn & Mom)</span>
+        </div>
+        <div class="bg-white/10 rounded-xl p-3">
+          <span class="text-amber-200 block">⚡ Crockpot / Low-Effort</span>
+          <strong class="text-lg text-white">${lowEnergyCount} Nights</strong> <span class="text-amber-100/80">(School Relief)</span>
+        </div>
+      </div>
+    </div>
+
+    ${renderFamilyConfigBar()}
+
+    <!-- 7-Day Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+      ${dayCardsHtml}
+    </div>
+  `;
+}
+
+function renderGroceryView() {
+  const groups = buildGroceryGroups();
+  const aisles = Object.keys(groups).sort();
+
+  const safetyTips = [];
+  Object.entries(state.weeklyPlan).forEach(([day, rId]) => {
+    const r = getRecipeById(rId);
+    if (r && r.momShoppingTip) {
+      safetyTips.push({ day, title: r.title, tip: r.momShoppingTip });
+    }
+  });
+
+  const aisleCardsHtml = aisles.map(aisle => {
+    const items = groups[aisle];
+    return `
+      <div class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
+        <div class="flex items-center justify-between pb-3 mb-3 border-b border-stone-100">
+          <h3 class="font-bold text-stone-900 text-base flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-amber-600"></span>
+            ${aisle}
+          </h3>
+          <span class="text-xs font-semibold text-stone-500 bg-stone-100 px-2.5 py-0.5 rounded-full">${items.length} items</span>
+        </div>
+        <ul class="space-y-2.5">
+          ${items.map(g => {
+            const checked = !!state.checkedGroceries[g.key];
+            return `
+              <li class="flex items-start justify-between gap-2 p-2 rounded-xl hover:bg-stone-50 transition ${checked ? "opacity-50 bg-stone-50" : ""}">
+                <label class="flex items-start gap-3 cursor-pointer flex-1">
+                  <input type="checkbox" ${checked ? "checked" : ""} onchange="toggleGroceryCheck('${g.key.replace(/'/g, "\\'")}')" class="mt-1 w-4 h-4 rounded text-amber-700 focus:ring-amber-600" />
+                  <div class="text-sm">
+                    <div class="font-semibold text-stone-900 ${checked ? "line-through" : ""}">${g.item}</div>
+                    <div class="text-xs text-stone-500 mt-0.5">
+                      Need: <strong class="text-stone-700">${g.amounts.join(" + ")}</strong>
+                    </div>
+                    ${g.notes.length ? `
+                      <div class="inline-block mt-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-900">
+                        💡 ${g.notes.join(" • ")}
+                      </div>
+                    ` : ""}
+                  </div>
+                </label>
+                ${g.isCustom ? `
+                  <button onclick="removeCustomGrocery('${g.customId}')" class="text-xs text-stone-400 hover:text-red-600 px-1.5 py-0.5">✕</button>
+                ` : ""}
+              </li>
+            `;
+          }).join("")}
+        </ul>
+      </div>
+    `;
+  }).join("");
+
+  return `
+    ${renderFamilyConfigBar()}
+
+    <div class="bg-white rounded-3xl border border-stone-200 p-6 mb-6 shadow-sm">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-amber-800 bg-amber-100 px-3 py-1 rounded-full">🛒 Tailored for Mom (Primary Shopper)</span>
+          <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Mom's Aisle-Grouped GF/DF Grocery List</h2>
+          <p class="text-sm text-stone-600 mt-1">
+            Automatically combines every ingredient from Dawn's planned & custom dinners—including <strong>Sweet Potatoes for Dawn & Mom</strong>, <strong>Regular Potatoes for Husband & Grace</strong>, and <strong>Grace's configured swap protein (${getGraceSwapConfig().label})</strong>!
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2 shrink-0">
+          <button onclick="copyGroceryListToClipboard()" class="bg-amber-800 hover:bg-amber-900 text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-sm transition">
+            📋 Copy / Text List to Mom
+          </button>
+          <button onclick="window.print()" class="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-sm px-4 py-2.5 rounded-xl transition">
+            🖨️ Print List
+          </button>
+          <button onclick="clearCheckedGroceries()" class="bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium text-sm px-3 py-2.5 rounded-xl transition">
+            Reset Checks
+          </button>
+        </div>
+      </div>
+
+      <!-- Add Extra Item Form -->
+      <form onsubmit="addCustomGroceryItem(event)" class="mt-5 pt-4 border-t border-stone-100 grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+        <input id="custom-grocery-item" type="text" placeholder="Add extra item (e.g. Unsweetened oat milk, GF pretzels, Fruit)..." class="sm:col-span-2 text-sm rounded-xl border border-stone-300 px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-amber-600" />
+        <input id="custom-grocery-amount" type="text" placeholder="Qty (e.g. 2 packs)" class="text-sm rounded-xl border border-stone-300 px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-amber-600" />
+        <div class="flex gap-2">
+          <select id="custom-grocery-aisle" class="flex-1 text-sm rounded-xl border border-stone-300 px-2.5 py-2 bg-stone-50">
+            <option value="Produce">Produce</option>
+            <option value="Meat & Poultry">Meat & Poultry</option>
+            <option value="Seafood">Seafood</option>
+            <option value="Dairy & Plant Alternatives">Dairy & Plant Alts</option>
+            <option value="Pantry & Baking">Pantry & Baking</option>
+            <option value="Grains & Pasta">Grains & Pasta</option>
+            <option value="Canned Goods">Canned Goods</option>
+            <option value="Snacks">Snacks</option>
+          </select>
+          <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm px-4 py-2 rounded-xl shrink-0">+ Add</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Mom's Label-Checking Cheat Sheet for This Week -->
+    <div class="bg-amber-50 border border-amber-200 rounded-2xl p-5 mb-6">
+      <h3 class="font-bold text-amber-950 text-base flex items-center gap-2 mb-3">
+        <span>🛡️</span> Mom's Hidden Gluten & Dairy Label Guide for This Week's Meals
+      </h3>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        ${safetyTips.map(st => `
+          <div class="bg-white/90 rounded-xl p-3 border border-amber-200/80 text-xs">
+            <span class="font-bold text-amber-900">${st.day} (${st.title}):</span>
+            <p class="text-stone-700 mt-0.5">${st.tip}</p>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+
+    <!-- Aisles Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      ${aisleCardsHtml}
+    </div>
+  `;
+}
+
+function renderHelpersView() {
+  const rowsHtml = DAYS_OF_WEEK.map(d => {
+    const r = getRecipeById(state.weeklyPlan[d.key]);
+    if (!r) {
+      return `
+        <div class="bg-white rounded-2xl border border-stone-200 p-4 flex items-center justify-between">
+          <div>
+            <span class="font-bold text-stone-800">${d.key}:</span>
+            <span class="text-sm text-stone-500 ml-2">🥡 Leftovers / Night Off — No prep needed!</span>
+          </div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-stone-100">
+          <div>
+            <span class="px-2.5 py-1 rounded-full bg-amber-900 text-white text-xs font-bold mr-2">${d.key}</span>
+            <strong class="text-stone-900 text-base">${r.title}</strong>
+          </div>
+          <span class="text-xs font-semibold text-stone-500">${r.energyLabel}</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          ${r.helperTasks.map((ht, idx) => {
+            const checkKey = `${d.key}::${idx}`;
+            const isDone = !!state.checkedHelpers[checkKey];
+            return `
+              <label class="flex items-start gap-3 p-3 rounded-xl border ${isDone ? "bg-emerald-50/50 border-emerald-200 opacity-60" : "bg-stone-50 border-stone-200"} cursor-pointer hover:border-amber-400 transition">
+                <input type="checkbox" ${isDone ? "checked" : ""} onchange="toggleHelperCheck('${checkKey}')" class="mt-1 w-4 h-4 rounded text-emerald-700" />
+                <div class="text-xs">
+                  <span class="inline-block font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-900 mb-1">👤 ${ht.assignee}</span>
+                  <p class="text-stone-800 text-sm font-medium ${isDone ? "line-through" : ""}">${ht.task}</p>
+                </div>
+              </label>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <div class="bg-white rounded-3xl border border-stone-200 p-6 mb-6 shadow-sm">
+      <span class="text-xs font-bold uppercase tracking-wider text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full">🤝 Taking the Load Off Dawn's Shoulders</span>
+      <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Family Helper & 10-Minute Early Prep Board</h2>
+      <p class="text-sm text-stone-600 mt-1 max-w-3xl">
+        When <strong>Dawn</strong> is juggling full-time work and school, the hardest part of dinner is walking into the kitchen at 5:30 PM to raw ingredients. If <strong>Mom, Husband, or Grace</strong> knocks out these 10-minute prep steps earlier in the day, dinner practically cooks itself!
+      </p>
+    </div>
+
+    <div class="space-y-4">
+      ${rowsHtml}
+    </div>
+  `;
+}
+
+function renderConverterAndLibraryView() {
+  const filtered = state.recipes.filter(r => {
+    if (state.recipeFilter === "regulars" && !r.isFamilyRegular) return false;
+    if (state.recipeFilter === "pioneer" && !r.isPioneerWoman) return false;
+    if (state.recipeFilter === "hse" && !r.isHowSweetEats) return false;
+    if (state.recipeFilter === "low" && r.energy !== "low") return false;
+    if (state.recipeFilter === "potato" && !r.hasPotatoSplit) return false;
+    if (state.recipeFilter === "fish" && !r.hasFishSwap) return false;
+    if (state.searchQuery.trim()) {
+      const q = state.searchQuery.toLowerCase();
+      return r.title.toLowerCase().includes(q) || r.ingredients.some(i => i.item.toLowerCase().includes(q));
+    }
+    return true;
+  });
+
+  const dayOptionsHtml = DAYS_OF_WEEK.map(d => `<option value="${d.key}">${d.key}</option>`).join("");
+
+  const searchResultsHtml = state.onlineSearchResults.map((res, idx) => `
+    <div class="bg-stone-50 rounded-2xl p-4 border border-stone-200 flex flex-col justify-between">
+      <div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">${res.chef || "Chef Recipe"}</span>
+          <span class="text-xs text-stone-500">⏱️ ${res.cookTime || "25 min"}</span>
+        </div>
+        <h4 class="font-bold text-stone-900 text-sm mt-1.5">${res.title}</h4>
+        <p class="text-xs text-stone-600 mt-1 line-clamp-2">
+          <strong>Ingredients (${res.ingredients.length}):</strong> ${res.ingredients.slice(0, 5).join(", ")}${res.ingredients.length > 5 ? "..." : ""}
+        </p>
+      </div>
+      <div class="mt-3 pt-2.5 border-t border-stone-200/80 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11px] font-semibold text-stone-500">Day:</span>
+          <select id="search-day-${idx}" class="text-xs rounded-lg border border-stone-300 bg-white px-2 py-1 font-semibold">
+            ${dayOptionsHtml}
+          </select>
+        </div>
+        <div class="flex gap-1.5">
+          <button onclick="importCatalogResultByIndex(${idx}, document.getElementById('search-day-${idx}').value, false)" class="text-xs bg-stone-800 hover:bg-stone-900 text-white font-bold px-2.5 py-1.5 rounded-lg transition">
+            + Pull & View
+          </button>
+          <button onclick="importCatalogResultByIndex(${idx}, document.getElementById('search-day-${idx}').value, true)" class="text-xs bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-2.5 py-1.5 rounded-lg transition">
+            🛒 Pull & Build Shopping List
+          </button>
+        </div>
+      </div>
+    </div>
+  `).join("");
+
+  const recipeCardsHtml = filtered.map(r => `
+    <div class="bg-white rounded-2xl border ${r.isPioneerWoman ? "border-amber-400" : r.isHowSweetEats ? "border-rose-300" : "border-stone-200"} p-5 shadow-sm flex flex-col justify-between">
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${
+            r.isPioneerWoman ? "bg-amber-100 text-amber-900" :
+            r.isHowSweetEats ? "bg-rose-100 text-rose-900" : "bg-stone-100 text-stone-700"
+          }">${r.energyLabel}</span>
+          <span class="text-xs text-stone-500">⏱️ ${r.prepTime} prep</span>
+        </div>
+        <h3 class="text-base font-bold text-stone-900">${r.title}</h3>
+        <div class="flex flex-wrap gap-1.5 mt-2">
+          ${r.hasFishSwap ? `<span class="text-[11px] bg-sky-100 text-sky-900 px-2 py-0.5 rounded-full font-bold">🐟 Seasoned Seafood + Grace Swap</span>` : ""}
+          ${r.hasPotatoSplit ? `<span class="text-[11px] bg-orange-100 text-orange-900 px-2 py-0.5 rounded-full font-medium">🍠 Sweet Potato Split</span>` : ""}
+          <span class="text-[11px] bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded-full font-medium">🚫 No Sour Cream</span>
+        </div>
+      </div>
+      <div class="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button onclick="openRecipeModal('${r.id}')" class="text-xs font-bold text-amber-800 hover:underline">📖 View</button>
+          <button onclick="openEditRecipeModal('${r.id}')" class="text-xs font-bold text-stone-600 hover:text-stone-900 hover:underline">✏️ Edit</button>
+          <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="text-xs font-bold text-red-700 hover:text-red-900 hover:underline">🗑️ Remove</button>
+        </div>
+        <select onchange="if(this.value){ setDayRecipe(this.value, '${r.id}'); showToast('Added to ' + this.value + ' & updated Mom\\'s Shopping List!'); this.value=''; }" class="text-xs rounded-lg border border-stone-300 bg-stone-50 px-2 py-1.5 font-semibold text-stone-700">
+          <option value="">+ Send to Day / List...</option>
+          ${dayOptionsHtml}
+        </select>
+      </div>
+    </div>
+  `).join("");
+
+  return `
+    <!-- TOP ROW: 1) Pull Any Online Recipe / Search Any Chef  +  2) Dawn's Custom Recipe Creator -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8">
+
+      <!-- Left Column (7 cols): Live Online Chef Search & URL Puller -->
+      <div class="lg:col-span-7 bg-white rounded-3xl border-2 border-amber-300 p-6 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-extrabold uppercase tracking-wider text-amber-900 bg-amber-100 px-3 py-1 rounded-full">
+            🌐 Pull Any Pioneer Woman or Famous Chef Recipe Online
+          </span>
+          <span class="text-xs text-emerald-700 font-bold">✓ Auto-Converts to GF/DF & Mom's Shopping List</span>
+        </div>
+        <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Search Any Chef or Paste Any Recipe Link</h2>
+        <p class="text-xs text-stone-600 mt-1 mb-4">
+          Dawn can paste a link from <strong>ThePioneerWoman.com</strong>, <strong>HowSweetEats.com</strong>, <strong>Food Network</strong>, <strong>AllRecipes</strong>, <strong>Skinnytaste</strong>, <strong>The Defined Dish</strong>, or <strong>Pinterest</strong>—or search by dish name below!
+        </p>
+
+        <!-- Option A: Paste Any Recipe URL -->
+        <form onsubmit="handleImportFromUrl(event)" class="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 mb-5">
+          <label class="block text-xs font-extrabold text-amber-950 uppercase tracking-wider mb-1.5">
+            🔗 Option 1: Paste Any Recipe Website or Pinterest URL
+          </label>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="import-url-input" type="url" placeholder="https://www.thepioneerwoman.com/food-cooking/recipes/..." class="flex-1 rounded-xl border border-amber-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-600" />
+            <select id="import-url-day" class="rounded-xl border border-amber-300 bg-white px-3 py-2.5 text-xs font-bold text-stone-800">
+              ${dayOptionsHtml}
+            </select>
+            <button type="submit" class="bg-amber-800 hover:bg-amber-900 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-xs shrink-0 transition">
+              🌐 Pull Recipe & Build Shopping List
+            </button>
+          </div>
+        </form>
+
+        <!-- Option B: Search Any Chef or Dish Name -->
+        <form onsubmit="handleSearchOnlineChefRecipes(event)" class="mb-4">
+          <label class="block text-xs font-extrabold text-stone-700 uppercase tracking-wider mb-1.5">
+            🔍 Option 2: Search Pioneer Woman, How Sweet Eats, Ina Garten, Skinnytaste, or Any Dish
+          </label>
+          <div class="flex gap-2">
+            <input id="online-search-input" type="text" placeholder="Try: Pioneer Woman Salisbury Steak, Chicken Tortilla Soup, Firecracker Meatballs, Lemon Chicken..." class="flex-1 rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-600" />
+            <button type="submit" class="bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs px-4 py-2.5 rounded-xl shrink-0">
+              ${state.isSearchingOnline ? "Searching..." : "🔍 Search Recipes"}
+            </button>
+          </div>
+          <div class="flex flex-wrap gap-1.5 mt-2">
+            <span class="text-[11px] text-stone-500">Quick Search:</span>
+            <button type="button" onclick="document.getElementById('online-search-input').value='Pioneer Woman'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-stone-100 hover:bg-amber-100 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🤠 Pioneer Woman</button>
+            <button type="button" onclick="document.getElementById('online-search-input').value='How Sweet Eats'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-stone-100 hover:bg-rose-100 text-stone-700 px-2 py-0.5 rounded-full font-semibold">✨ How Sweet Eats</button>
+            <button type="button" onclick="document.getElementById('online-search-input').value='Ina Garten'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-stone-100 hover:bg-amber-100 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍋 Ina Garten</button>
+            <button type="button" onclick="document.getElementById('online-search-input').value='Salmon'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-stone-100 hover:bg-sky-100 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🐟 Seasoned Salmon</button>
+            <button type="button" onclick="document.getElementById('online-search-input').value='Shrimp'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-stone-100 hover:bg-sky-100 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍤 Seasoned Shrimp</button>
+          </div>
+        </form>
+
+        <!-- Search Results Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[420px] overflow-y-auto pr-1">
+          ${searchResultsHtml}
+        </div>
+      </div>
+
+      <!-- Right Column (5 cols): Dawn's Custom Recipe Builder -->
+      <div class="lg:col-span-5 bg-amber-950 text-amber-50 rounded-3xl p-6 shadow-md flex flex-col justify-between">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-800 text-amber-100">
+            👩‍🍳 Dawn's Custom Recipe Studio
+          </span>
+          <h3 class="text-xl font-extrabold mt-2 flex items-center gap-2">
+            Create Dawn's Own Recipe → Shopping List
+          </h3>
+          <p class="text-xs text-amber-200/90 mt-1 mb-4">
+            Dawn can enter her own family creation or type a recipe from one of her cookbooks. Every ingredient is automatically converted to GF/DF (with zero sour cream/cream cheese), sorted into store aisles, and added to <strong>Mom's Grocery List</strong>!
+          </p>
+          <form id="custom-recipe-form" onsubmit="convertCookbookRecipe(event, false)" class="space-y-3">
+            <div>
+              <label class="block text-xs font-semibold text-amber-200 mb-1">Recipe Name</label>
+              <input id="conv-title" type="text" required placeholder="e.g., Dawn's Garlic-Herb Chicken or Ree's Goulash" class="w-full rounded-xl bg-white/10 border border-amber-700 px-3.5 py-2 text-sm text-white placeholder-amber-300/50 focus:outline-none focus:ring-2 focus:ring-amber-400" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-xs font-semibold text-amber-200 mb-1">Collection Tag</label>
+                <select id="conv-author" class="w-full rounded-xl bg-amber-900 border border-amber-700 px-2.5 py-2 text-xs font-bold text-white">
+                  <option value="dawn">👩‍🍳 Dawn's Custom Recipe</option>
+                  <option value="pioneer">🤠 Pioneer Woman</option>
+                  <option value="hse">✨ How Sweet Eats</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-amber-200 mb-1">Put on Which Day?</label>
+                <select id="conv-day" class="w-full rounded-xl bg-amber-900 border border-amber-700 px-2.5 py-2 text-xs font-bold text-white">
+                  ${dayOptionsHtml}
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-amber-200 mb-1">Ingredients (one per line with quantities — auto-sorts by aisle!)</label>
+              <textarea id="conv-ingredients" rows="5" required placeholder="2 lbs chicken thighs&#10;3 tbsp butter&#10;1 jar marinara sauce&#10;1 bunch fresh asparagus&#10;3 cloves garlic" class="w-full rounded-xl bg-white/10 border border-amber-700 px-3.5 py-2 text-sm text-white placeholder-amber-300/50 focus:outline-none focus:ring-2 focus:ring-amber-400"></textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-amber-200 mb-1">Cooking Steps / Notes for Family Helpers (Optional)</label>
+              <textarea id="conv-steps" rows="2" placeholder="Season and bake at 400°F for 25 mins..." class="w-full rounded-xl bg-white/10 border border-amber-700 px-3.5 py-2 text-sm text-white placeholder-amber-300/50 focus:outline-none focus:ring-2 focus:ring-amber-400"></textarea>
+            </div>
+            <div class="flex flex-col gap-2 pt-1 text-xs text-amber-100">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="conv-potato" type="checkbox" checked class="rounded text-amber-500" />
+                <span>🍠 Add Sweet Potato Split (2 Sweet Potatoes for Dawn & Mom + 3 Regular for Husband & Grace)</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="conv-fish" type="checkbox" class="rounded text-amber-500" />
+                <span>🍗 This has Salmon/Shrimp — Automatically add Grace's Swap Protein to Shopping List!</span>
+              </label>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
+              <button type="submit" class="w-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs py-3 px-3 rounded-xl shadow transition">
+                ✨ Save to Dawn's Recipes
+              </button>
+              <button type="button" onclick="convertCookbookRecipe(null, true)" class="w-full bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-xs py-3 px-3 rounded-xl shadow transition">
+                🛒 Save & Open Mom's Shopping List
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 2: Full Recipe Library -->
+    <div class="bg-white rounded-3xl border border-stone-200 p-6 shadow-sm">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+        <div>
+          <div class="flex items-center gap-3">
+            <h3 class="text-xl font-extrabold text-stone-900">Dawn's Saved Family Recipe Box (${filtered.length})</h3>
+            <button onclick="openDropdownManager()" class="text-xs bg-stone-800 hover:bg-stone-900 text-white font-bold px-3 py-1.5 rounded-xl">
+              📋 Manage Dropdown List
+            </button>
+            ${state.deletedRecipeIds.length > 0 ? `
+              <button onclick="restoreDefaultRecipes()" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold px-3 py-1.5 rounded-xl">
+                ↺ Restore ${state.deletedRecipeIds.length} Removed
+              </button>
+            ` : ""}
+          </div>
+          <p class="text-xs text-stone-500 mt-1">This list powers every recipe dropdown in the app. Click <strong>✏️ Edit</strong> to customize any meal or <strong>🗑️ Remove</strong> to take it off the dropdown list.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button onclick="state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'all' ? 'bg-amber-900 text-white' : 'bg-stone-100 text-stone-700'}">All (${state.recipes.length})</button>
+          <button onclick="state.recipeFilter='regulars'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900'}">❤️ Dawn's Regulars & Custom</button>
+          <button onclick="state.recipeFilter='fish'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'fish' ? 'bg-sky-800 text-white' : 'bg-sky-100 text-sky-900'}">🐟 Seasoned Salmon & Shrimp (+ Grace Swap)</button>
+          <button onclick="state.recipeFilter='pioneer'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'pioneer' ? 'bg-amber-900 text-white' : 'bg-amber-100 text-amber-900'}">🤠 Pioneer Woman</button>
+          <button onclick="state.recipeFilter='hse'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'hse' ? 'bg-rose-800 text-white' : 'bg-rose-100 text-rose-900'}">✨ How Sweet Eats</button>
+          <button onclick="state.recipeFilter='low'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'low' ? 'bg-amber-900 text-white' : 'bg-emerald-100 text-emerald-900'}">⚡ Slow Cooker / Zero Energy</button>
+          <button onclick="state.recipeFilter='potato'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'potato' ? 'bg-amber-900 text-white' : 'bg-orange-100 text-orange-900'}">🍠 Sweet Potato Split</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        ${recipeCardsHtml}
+      </div>
+    </div>
+  `;
+}
+
+function renderModal() {
+  const modalRoot = document.getElementById("recipe-modal-root");
+  if (!modalRoot) return;
+
+  // 1. Dropdown List Manager Modal
+  if (state.showDropdownManager) {
+    modalRoot.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target === this) closeDropdownManager()">
+        <div class="bg-white rounded-3xl max-w-3xl w-full p-6 md:p-8 shadow-2xl border border-stone-200 max-h-[90vh] flex flex-col">
+          <div class="flex items-start justify-between gap-4 pb-4 border-b border-stone-200">
+            <div>
+              <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">📋 Dropdown List Manager</span>
+              <h2 class="text-2xl font-extrabold text-stone-900 mt-2">View, Edit & Remove Dropdown Recipes (${state.recipes.length})</h2>
+              <p class="text-xs text-stone-500 mt-1">Every recipe below appears in the day-of-the-week dropdown menus. Edit any title/ingredients or remove recipes you don't want in your rotation.</p>
+            </div>
+            <button onclick="closeDropdownManager()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-2">✕</button>
+          </div>
+
+          <div class="overflow-y-auto flex-1 divide-y divide-stone-100 my-4 pr-1">
+            ${state.recipes.map((r, idx) => `
+              <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-stone-50 px-2 rounded-xl">
+                <div class="flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-bold text-stone-400">#${idx + 1}</span>
+                    <span class="font-bold text-stone-900 text-sm">${r.title}</span>
+                  </div>
+                  <div class="text-xs text-stone-500 mt-0.5 flex flex-wrap gap-2">
+                    <span>${r.energyLabel}</span>
+                    <span>• Prep: ${r.prepTime}</span>
+                    ${r.hasPotatoSplit ? `<span class="text-orange-800 font-semibold">• 🍠 Potato Split</span>` : ""}
+                    ${r.hasFishSwap ? `<span class="text-sky-800 font-semibold">• 🍗 Grace Swap</span>` : ""}
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button onclick="openRecipeModal('${r.id}')" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold px-3 py-1.5 rounded-lg">
+                    📖 View
+                  </button>
+                  <button onclick="openEditRecipeModal('${r.id}')" class="text-xs bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold px-3 py-1.5 rounded-lg">
+                    ✏️ Edit
+                  </button>
+                  <button onclick="deleteRecipeFromDropdown('${r.id}', true)" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-3 py-1.5 rounded-lg">
+                    🗑️ Remove
+                  </button>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+
+          <div class="pt-4 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <button onclick="closeDropdownManager(); switchTab('converter');" class="bg-amber-800 hover:bg-amber-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl">
+                + Add / Import New Recipe
+              </button>
+              ${state.deletedRecipeIds.length > 0 ? `
+                <button onclick="restoreDefaultRecipes()" class="bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold px-4 py-2.5 rounded-xl">
+                  ↺ Restore ${state.deletedRecipeIds.length} Removed Default Recipe(s)
+                </button>
+              ` : ""}
+            </div>
+            <button onclick="closeDropdownManager()" class="bg-stone-900 hover:bg-stone-800 text-white text-sm font-bold px-6 py-2.5 rounded-xl">Done</button>
+          </div>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  // 2. Edit Recipe Modal
+  if (state.editingRecipeId) {
+    const r = getRecipeById(state.editingRecipeId);
+    if (!r) {
+      state.editingRecipeId = null;
+      modalRoot.innerHTML = "";
+      return;
+    }
+    const ingLines = r.ingredients.map(i => `${i.amount && i.amount !== "1" && i.amount !== "As needed" ? i.amount + " " : ""}${i.item}`).join("\n");
+    const stepLines = (r.steps || []).join("\n");
+
+    modalRoot.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target === this) closeEditRecipeModal()">
+        <div class="bg-white rounded-3xl max-w-2xl w-full p-6 md:p-8 shadow-2xl border border-stone-200 max-h-[90vh] overflow-y-auto">
+          <div class="flex items-start justify-between gap-4 pb-4 border-b border-stone-200">
+            <div>
+              <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">✏️ Edit Recipe</span>
+              <h2 class="text-xl font-extrabold text-stone-900 mt-2">Customize "${r.title}"</h2>
+            </div>
+            <button onclick="closeEditRecipeModal()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-2">✕</button>
+          </div>
+
+          <form onsubmit="saveEditedRecipe(event)" class="space-y-3.5 mt-4">
+            <div>
+              <label class="block text-xs font-bold text-stone-700 mb-1">Recipe Title (Shown in Dropdown List)</label>
+              <input id="edit-recipe-title" type="text" required value="${r.title.replace(/"/g, '&quot;')}" class="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm font-semibold text-stone-900" />
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-stone-700 mb-1">Badge / Label</label>
+                <input id="edit-recipe-label" type="text" value="${(r.energyLabel || '').replace(/"/g, '&quot;')}" class="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs text-stone-800" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-stone-700 mb-1">Prep Time</label>
+                <input id="edit-recipe-prep" type="text" value="${(r.prepTime || '').replace(/"/g, '&quot;')}" class="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs text-stone-800" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-stone-700 mb-1">Cook Time</label>
+                <input id="edit-recipe-cook" type="text" value="${(r.cookTime || '').replace(/"/g, '&quot;')}" class="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs text-stone-800" />
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-4 py-1 text-xs font-semibold text-stone-800">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="edit-recipe-potato" type="checkbox" ${r.hasPotatoSplit ? "checked" : ""} class="rounded text-amber-700" />
+                <span>🍠 Include Sweet Potato Split (Dawn & Mom)</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="edit-recipe-fish" type="checkbox" ${r.hasFishSwap ? "checked" : ""} class="rounded text-amber-700" />
+                <span>🍗 Include Grace's No-Seafood Swap</span>
+              </label>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-stone-700 mb-1">Ingredients (one per line — automatically updates Mom's Shopping List)</label>
+              <textarea id="edit-recipe-ings" rows="6" class="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-xs font-mono text-stone-800">${ingLines}</textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-stone-700 mb-1">Cooking Steps (one step per line)</label>
+              <textarea id="edit-recipe-steps" rows="4" class="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-xs text-stone-800">${stepLines}</textarea>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-stone-700 mb-1">Mom's Shopping Tip</label>
+              <input id="edit-recipe-tip" type="text" value="${(r.momShoppingTip || '').replace(/"/g, '&quot;')}" class="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-xs text-stone-800" />
+            </div>
+
+            <div class="pt-4 border-t border-stone-200 flex items-center justify-between gap-3">
+              <button type="button" onclick="deleteRecipeFromDropdown('${r.id}', false); closeEditRecipeModal();" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-4 py-2.5 rounded-xl">
+                🗑️ Remove Recipe from Dropdown
+              </button>
+              <div class="flex gap-2">
+                <button type="button" onclick="closeEditRecipeModal()" class="bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold px-4 py-2.5 rounded-xl">Cancel</button>
+                <button type="submit" class="bg-amber-800 hover:bg-amber-900 text-white text-xs font-extrabold px-5 py-2.5 rounded-xl shadow">💾 Save Changes</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  if (!state.activeRecipeModal) {
+    modalRoot.innerHTML = "";
+    return;
+  }
+  const r = getRecipeById(state.activeRecipeModal);
+  if (!r) {
+    modalRoot.innerHTML = "";
+    return;
+  }
+
+  const graceSwap = getGraceSwapConfig();
+  const seasoningConfig = getSeafoodSeasoningConfig();
+
+  modalRoot.innerHTML = `
+    <div class="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target === this) closeRecipeModal()">
+      <div class="bg-white rounded-3xl max-w-2xl w-full p-6 md:p-8 shadow-2xl border border-stone-200 max-h-[90vh] overflow-y-auto">
+        <div class="flex items-start justify-between gap-4 pb-4 border-b border-stone-100">
+          <div>
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">${r.energyLabel}</span>
+            <h2 class="text-2xl font-extrabold text-stone-900 mt-2">${r.title}</h2>
+            <p class="text-xs text-stone-500 mt-1">Prep: <strong>${r.prepTime}</strong> • Cook: <strong>${r.cookTime}</strong> • Serves: <strong>4 Adults: Dawn, Husband, Grace & Mom</strong></p>
+          </div>
+          <button onclick="closeRecipeModal()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-2">✕</button>
+        </div>
+
+        <div class="space-y-3 my-4">
+          ${r.cookbookNote ? `
+            <div class="${r.isHowSweetEats ? 'bg-rose-50 border-rose-200 text-rose-950' : 'bg-amber-50 border-amber-200 text-amber-950'} border rounded-xl p-3 text-xs">
+              <strong>Note:</strong> ${r.cookbookNote}
+            </div>
+          ` : ""}
+          ${r.hasFishSwap ? `
+            <div class="bg-sky-50 border border-sky-200 rounded-xl p-3 text-xs text-sky-950 space-y-2">
+              <div>
+                <strong>🍗 Grace's Configured Swap (${graceSwap.label}):</strong> ${graceSwap.cookInstruction}
+              </div>
+              ${seasoningConfig.boostNote ? `<div class="p-2 rounded-lg bg-amber-100/80 text-amber-950 font-semibold">🔥 ${seasoningConfig.boostNote}</div>` : ""}
+            </div>
+          ` : ""}
+          ${r.hasPotatoSplit ? `
+            <div class="bg-orange-50 border border-orange-200 rounded-xl p-3 text-xs text-orange-950">
+              <strong>🍠 Sweet Potato Split (Dawn & Mom vs. Husband & Grace):</strong> ${r.potatoSwapNote}
+            </div>
+          ` : ""}
+          <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-950">
+            <strong>🛒 Mom's Shopping Tip:</strong> ${r.momShoppingTip}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-5">
+          <div>
+            <h3 class="font-bold text-stone-900 text-sm uppercase tracking-wider mb-2.5">🥕 Ingredients (100% GF/DF)</h3>
+            <ul class="space-y-2 text-sm">
+              ${r.ingredients.map(i => {
+                if (i.isGraceSwap) {
+                  if (!graceSwap.groceryItem) return "";
+                  return `
+                    <li class="border-b border-sky-100 bg-sky-50/60 p-1.5 rounded-lg">
+                      <div class="font-bold text-sky-950">🍗 ${graceSwap.groceryItem} <span class="text-sky-800 font-bold">(${graceSwap.groceryAmount})</span></div>
+                      <div class="text-xs text-sky-700">Grace's configured No-Seafood Swap</div>
+                    </li>
+                  `;
+                }
+                return `
+                  <li class="border-b border-stone-100 pb-1.5">
+                    <div class="font-semibold text-stone-800">${i.item} <span class="text-amber-800 font-bold">(${i.amount})</span></div>
+                    <div class="text-[11px] text-stone-400">Aisle: ${i.aisle || "Pantry"} ${i.note ? `• ${i.note}` : ""}</div>
+                  </li>
+                `;
+              }).join("")}
+            </ul>
+          </div>
+          <div>
+            <h3 class="font-bold text-stone-900 text-sm uppercase tracking-wider mb-2.5">🤝 Helper Early Prep</h3>
+            <ul class="space-y-2 mb-5">
+              ${r.helperTasks.map(ht => `
+                <li class="bg-stone-50 rounded-xl p-2.5 text-xs border border-stone-200">
+                  <strong class="text-amber-900">${ht.assignee}:</strong> ${ht.task}
+                </li>
+              `).join("")}
+            </ul>
+
+            <h3 class="font-bold text-stone-900 text-sm uppercase tracking-wider mb-2.5">👩‍🍳 Simple Cooking Steps</h3>
+            <ol class="space-y-2.5 text-sm text-stone-700 list-decimal list-inside">
+              ${r.steps.map(s => `<li class="leading-relaxed">${s}</li>`).join("")}
+            </ol>
+          </div>
+        </div>
+
+        <div class="mt-6 pt-4 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-stone-600">Put on Day & Shopping List:</span>
+            <select onchange="if(this.value){ setDayRecipe(this.value, '${r.id}'); showToast('Assigned to ' + this.value + ' & added to Mom\\'s Shopping List!'); }" class="text-xs rounded-xl border border-stone-300 px-3 py-2 bg-stone-50 font-semibold">
+              <option value="">Select Day...</option>
+              ${DAYS_OF_WEEK.map(d => `<option value="${d.key}" ${state.weeklyPlan[d.key] === r.id ? "selected" : ""}>${d.key}</option>`).join("")}
+            </select>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="openEditRecipeModal('${r.id}')" class="bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold px-4 py-2.5 rounded-xl">✏️ Edit Recipe</button>
+            <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold px-3.5 py-2.5 rounded-xl">🗑️ Remove</button>
+            <button onclick="closeRecipeModal(); switchTab('grocery');" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl">🛒 Go to Mom's Grocery List</button>
+            <button onclick="closeRecipeModal()" class="bg-stone-900 hover:bg-stone-800 text-white text-sm font-bold px-5 py-2.5 rounded-xl">Done</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderApp() {
+  const navTabs = [
+    { id: "planner", label: "📅 Dawn's Weekly Plan" },
+    { id: "grocery", label: "🛒 Mom's Grocery List" },
+    { id: "helpers", label: "🤝 Family Prep Tasks" },
+    { id: "converter", label: "🌐 Pull Online Recipe & Custom Creator" }
+  ];
+
+  const navEl = document.getElementById("nav-tabs");
+  if (navEl) {
+    navEl.innerHTML = navTabs.map(t => `
+      <button onclick="switchTab('${t.id}')" class="px-4 py-2.5 rounded-xl font-bold text-sm transition whitespace-nowrap ${
+        state.activeTab === t.id
+          ? "bg-amber-900 text-white shadow-sm"
+          : "bg-white text-stone-700 hover:bg-stone-100 border border-stone-200"
+      }">
+        ${t.label}
+      </button>
+    `).join("");
+  }
+
+  const mainEl = document.getElementById("app-main");
+  if (!mainEl) return;
+
+  if (state.activeTab === "planner") {
+    mainEl.innerHTML = renderPlannerView();
+  } else if (state.activeTab === "grocery") {
+    mainEl.innerHTML = renderGroceryView();
+  } else if (state.activeTab === "helpers") {
+    mainEl.innerHTML = renderHelpersView();
+  } else {
+    mainEl.innerHTML = renderConverterAndLibraryView();
+  }
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  loadState();
+  renderApp();
+});
