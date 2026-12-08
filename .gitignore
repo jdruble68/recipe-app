@@ -1,3 +1,5 @@
 node_modules/
 .env
 family-state.json
+
+desktop.ini
