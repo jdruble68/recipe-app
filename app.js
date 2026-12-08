@@ -1232,7 +1232,7 @@ function showToast(msg) {
   const container = document.getElementById("toast-container");
   if (!container) return;
   const el = document.createElement("div");
-  el.className = "bg-teal-800 text-teal-50 px-4 py-3 rounded-xl shadow-lg border border-teal-600 text-sm font-medium flex items-center gap-2";
+  el.className = "bg-[#33415C] text-slate-50 px-4 py-3 rounded-xl shadow-lg border border-[#B85028] text-sm font-medium flex items-center gap-2";
   el.innerHTML = `<span>✨</span><span>${msg}</span>`;
   container.appendChild(el);
   setTimeout(() => {
@@ -1340,16 +1340,16 @@ function renderFamilyConfigBar() {
     if (d.lowCarb) activeRules.push("🥑 Low-Carb");
 
     return `
-      <div class="bg-white rounded-3xl border-2 border-teal-300/80 p-5 mb-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="bg-white rounded-3xl border-2 border-slate-300/80 p-5 mb-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-teal-100 text-teal-800">⚙️ ${profile.name} Rules</span>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">⚙️ ${profile.name} Rules</span>
           <h3 class="text-base font-extrabold text-stone-900 mt-1">Active Dietary Preferences & Auto-Swaps</h3>
           <p class="text-xs text-stone-600 mt-1">
             ${activeRules.length ? activeRules.join(" • ") : "Standard Household (No dietary restrictions enabled)"}
             ${d.dislikes ? ` • <strong>Avoid:</strong> ${d.dislikes}` : ""}
           </p>
         </div>
-        <button onclick="openProfileManager('${profile.id}')" class="shrink-0 bg-teal-100 hover:bg-teal-200 text-teal-950 text-xs font-bold px-4 py-2.5 rounded-xl transition">
+        <button onclick="openProfileManager('${profile.id}')" class="shrink-0 bg-[#fdf4f0] hover:bg-slate-200 text-[#33415C] text-xs font-bold px-4 py-2.5 rounded-xl transition">
           ✏️ Edit Dietary Rules
         </button>
       </div>
@@ -1365,10 +1365,10 @@ function renderFamilyConfigBar() {
   `).join("");
 
   return `
-    <div class="bg-white rounded-3xl border-2 border-teal-300/80 p-5 mb-6 shadow-sm">
+    <div class="bg-white rounded-3xl border-2 border-slate-300/80 p-5 mb-6 shadow-sm">
       <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-teal-100 text-teal-800">⚙️ Dawn's Customizable Family Rules</span>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">⚙️ Dawn's Customizable Family Rules</span>
           <h3 class="text-base font-extrabold text-stone-900 mt-1">Salmon & Shrimp Nights + Grace's Swap Settings</h3>
           <p class="text-xs text-stone-600">
             <strong>Dawn</strong> loves boldly seasoned salmon & shrimp, while <strong>Grace</strong> won't eat seafood. Change Grace's swap protein or Dawn's seasoning style below and <strong>Mom's Grocery List + Recipe Steps</strong> update automatically!
@@ -1385,11 +1385,11 @@ function renderFamilyConfigBar() {
             </select>
           </div>
 
-          <div class="bg-teal-50/80 border border-teal-200 rounded-2xl p-3">
-            <label class="block text-[11px] font-bold text-teal-950 uppercase tracking-wider mb-1">
+          <div class="bg-slate-50/80 border border-slate-200 rounded-2xl p-3">
+            <label class="block text-[11px] font-bold text-[#33415C] uppercase tracking-wider mb-1">
               🔥 Dawn's Salmon & Shrimp Seasoning Style:
             </label>
-            <select onchange="updateFamilyPref('seafoodSeasoningKey', this.value)" class="w-full text-xs font-semibold rounded-xl border border-teal-300 bg-white px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-teal-600">
+            <select onchange="updateFamilyPref('seafoodSeasoningKey', this.value)" class="w-full text-xs font-semibold rounded-xl border border-slate-300 bg-white px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
               ${seasoningOptionsHtml}
             </select>
           </div>
@@ -1441,7 +1441,7 @@ function renderPlannerView() {
           </div>
           <div class="mt-4 pt-3 border-t border-stone-100">
             <label class="block text-xs font-semibold text-stone-500 uppercase tracking-wider mb-1">Change ${d.key}'s Dinner:</label>
-            <select onchange="setDayRecipe('${d.key}', this.value)" class="w-full text-sm rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-teal-600">
+            <select onchange="setDayRecipe('${d.key}', this.value)" class="w-full text-sm rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
               ${optionsHtml}
             </select>
           </div>
@@ -1450,7 +1450,7 @@ function renderPlannerView() {
     }
 
     const borderClass = recipe.isPioneerWoman
-      ? "border-teal-400 ring-1 ring-teal-200"
+      ? "border-[#B85028] ring-1 ring-slate-200"
       : recipe.isHowSweetEats
       ? "border-rose-300 ring-1 ring-rose-100"
       : "border-stone-200";
@@ -1460,10 +1460,10 @@ function renderPlannerView() {
         <div>
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div class="flex items-center gap-2">
-              <span class="px-3 py-1 rounded-full bg-teal-800 text-teal-50 font-bold text-sm">${d.key}</span>
+              <span class="px-3 py-1 rounded-full bg-[#33415C] text-slate-50 font-bold text-sm">${d.key}</span>
               <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${
                 recipe.energy === "low" ? "bg-emerald-100 text-emerald-800" :
-                recipe.isPioneerWoman ? "bg-teal-100 text-teal-800" :
+                recipe.isPioneerWoman ? "bg-[#fdf4f0] text-[#33415C]" :
                 recipe.isHowSweetEats ? "bg-rose-100 text-rose-900" : "bg-sky-100 text-sky-800"
               }">${recipe.energyLabel}</span>
             </div>
@@ -1471,13 +1471,13 @@ function renderPlannerView() {
               <button onclick="swapSingleDay('${d.key}')" title="Pick a different random meal for ${d.key}" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold px-2.5 py-1.5 rounded-lg transition">
                 🎲 Swap
               </button>
-              <button onclick="openRecipeModal('${recipe.id}')" class="text-xs bg-teal-600 hover:bg-teal-700 text-white font-semibold px-3 py-1.5 rounded-lg transition">
+              <button onclick="openRecipeModal('${recipe.id}')" class="text-xs bg-[#B85028] hover:bg-[#B85028] text-white font-semibold px-3 py-1.5 rounded-lg transition">
                 📖 Full Recipe
               </button>
             </div>
           </div>
 
-          <h3 onclick="openRecipeModal('${recipe.id}')" class="text-lg font-bold text-stone-900 cursor-pointer hover:text-teal-700 transition leading-snug">
+          <h3 onclick="openRecipeModal('${recipe.id}')" class="text-lg font-bold text-stone-900 cursor-pointer hover:text-[#B85028] transition leading-snug">
             ${recipe.title}
           </h3>
           <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500 mt-1.5 mb-3">
@@ -1487,7 +1487,7 @@ function renderPlannerView() {
           </div>
 
           ${recipe.cookbookNote ? `
-            <div class="${recipe.isHowSweetEats ? 'bg-rose-50/90 border-rose-200 text-rose-950' : 'bg-teal-50/90 border-teal-200 text-teal-950'} border rounded-xl p-2.5 mb-2.5 text-xs">
+            <div class="${recipe.isHowSweetEats ? 'bg-rose-50/90 border-rose-200 text-rose-950' : 'bg-slate-50/90 border-slate-200 text-[#33415C]'} border rounded-xl p-2.5 mb-2.5 text-xs">
               <strong>${recipe.isHowSweetEats ? '✨ How Sweet Eats:' : '🤠 Recipe Note:'}</strong> ${recipe.cookbookNote}
             </div>
           ` : ""}
@@ -1500,7 +1500,7 @@ function renderPlannerView() {
                 <div>
                   <strong class="font-bold text-sky-900">Grace's No-Seafood Swap (${graceSwap.label}):</strong>
                   <p class="mt-0.5">${graceSwap.cookInstruction}</p>
-                  ${seasoningConfig.boostNote ? `<p class="mt-1 font-semibold text-teal-800">🔥 ${seasoningConfig.boostNote}</p>` : ""}
+                  ${seasoningConfig.boostNote ? `<p class="mt-1 font-semibold text-[#33415C]">🔥 ${seasoningConfig.boostNote}</p>` : ""}
                 </div>
               </div>
             ` : ""}
@@ -1533,9 +1533,9 @@ function renderPlannerView() {
         <div class="mt-4 pt-3 border-t border-stone-100">
           <div class="flex items-center justify-between mb-1">
             <label class="block text-[11px] font-semibold text-stone-400 uppercase tracking-wider">Choose a Different Dinner for ${d.key}:</label>
-            <button onclick="openDropdownManager()" class="text-[11px] font-bold text-teal-700 hover:underline">✏️ Edit/Remove List</button>
+            <button onclick="openDropdownManager()" class="text-[11px] font-bold text-[#B85028] hover:underline">✏️ Edit/Remove List</button>
           </div>
-          <select onchange="setDayRecipe('${d.key}', this.value)" class="w-full text-xs rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-stone-700 focus:outline-none focus:ring-2 focus:ring-teal-600">
+          <select onchange="setDayRecipe('${d.key}', this.value)" class="w-full text-xs rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-stone-700 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
             ${optionsHtml}
           </select>
         </div>
@@ -1560,17 +1560,17 @@ function renderPlannerView() {
 
   return `
     <!-- Quick Action Bar -->
-    <div class="bg-gradient-to-r from-teal-800 via-emerald-800 to-slate-800 text-white rounded-3xl p-6 mb-5 shadow-md">
+    <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-3xl p-6 mb-5 shadow-md">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <div class="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-full bg-teal-600/60 text-teal-100 text-xs font-semibold mb-2">
+          <div class="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-full bg-[#B85028]/60 text-[#fdf4f0] text-xs font-semibold mb-2">
             ${isDawn
               ? `<span>❤️ Dawn's Family Meal Hub</span> • <span>100% GF & DF</span> • <span>🍗 Grace's Swap</span> • <span>🛒 Mom's Auto-List</span>`
               : `<span>${profile.emoji || "🍽️"} ${profile.name}</span> • <span>${dietLabels.length ? dietLabels.join(" • ") : "Custom Meal Hub"}</span> • <span>🛒 Auto-List</span>`
             }
           </div>
           <h2 class="text-2xl font-extrabold tracking-tight">${isDawn ? "Dawn's Weekly Family Dinner Plan" : `${profile.name} Weekly Dinner Plan`}</h2>
-          <p class="text-teal-100/90 text-sm mt-1 max-w-2xl">
+          <p class="text-[#fdf4f0]/90 text-sm mt-1 max-w-2xl">
             ${isDawn
               ? `Built for <strong>Dawn</strong>, <strong>Husband</strong>, <strong>Grace</strong>, and <strong>Mom</strong>: 100% Gluten-Free & Dairy-Free, boldly seasoned salmon & shrimp with Grace's non-seafood swap, Sweet Potato splits for Dawn & Mom, and zero sour cream or cream cheese!`
               : `Tailored for <strong>${profile.members || profile.name}</strong>${dietLabels.length ? ` (${dietLabels.join(", ")})` : ""}${d.dislikes ? ` — avoiding <strong>${d.dislikes}</strong>` : ""}. Plan your week and auto-build an aisle-sorted grocery list!`
@@ -1578,7 +1578,7 @@ function renderPlannerView() {
           </p>
         </div>
         <div class="flex flex-wrap gap-2.5 shrink-0">
-          <button onclick="autoPlanWeek('family-regulars')" class="bg-rose-300 hover:bg-rose-200 text-stone-950 font-extrabold text-sm px-4 py-2.5 rounded-xl shadow transition flex items-center gap-1.5">
+          <button onclick="autoPlanWeek('family-regulars')" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-extrabold text-sm px-4 py-2.5 rounded-xl shadow transition flex items-center gap-1.5">
             ❤️ ${isDawn ? "Our Family Regulars Week" : "Family Favorites Week"}
           </button>
           <button onclick="autoPlanWeek('exam-week')" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-sm px-4 py-2.5 rounded-xl shadow transition flex items-center gap-1.5">
@@ -1593,31 +1593,31 @@ function renderPlannerView() {
       <!-- Summary Pills -->
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-4 border-t border-white/15 text-xs">
         <div class="bg-white/10 rounded-xl p-3">
-          <span class="text-teal-200 block">Planned Dinners</span>
-          <strong class="text-lg text-white">${plannedCount} Nights</strong> <span class="text-teal-100/80">${isDawn ? "(GF/DF & No Sour Cream)" : "(This Week)"}</span>
+          <span class="text-slate-200 block">Planned Dinners</span>
+          <strong class="text-lg text-white">${plannedCount} Nights</strong> <span class="text-[#fdf4f0]/80">${isDawn ? "(GF/DF & No Sour Cream)" : "(This Week)"}</span>
         </div>
         ${isDawn || d.seafoodSwapBar ? `
           <div class="bg-white/10 rounded-xl p-3">
-            <span class="text-teal-200 block">🐟 Salmon/Shrimp + Grace Swap</span>
-            <strong class="text-lg text-white">${fishSwapCount} Nights</strong> <span class="text-teal-100/80">(${graceSwap.label.split(' ')[1]})</span>
+            <span class="text-slate-200 block">🐟 Salmon/Shrimp + Grace Swap</span>
+            <strong class="text-lg text-white">${fishSwapCount} Nights</strong> <span class="text-[#fdf4f0]/80">(${graceSwap.label.split(' ')[1]})</span>
           </div>
           <div class="bg-white/10 rounded-xl p-3">
-            <span class="text-teal-200 block">🍠 Sweet Potato Splits</span>
-            <strong class="text-lg text-white">${potatoSplitCount} Nights</strong> <span class="text-teal-100/80">(Dawn & Mom)</span>
+            <span class="text-slate-200 block">🍠 Sweet Potato Splits</span>
+            <strong class="text-lg text-white">${potatoSplitCount} Nights</strong> <span class="text-[#fdf4f0]/80">(Dawn & Mom)</span>
           </div>
         ` : `
           <div class="bg-white/10 rounded-xl p-3">
-            <span class="text-teal-200 block">🥗 Active Dietary Mode</span>
+            <span class="text-slate-200 block">🥗 Active Dietary Mode</span>
             <strong class="text-sm text-white">${dietLabels.length ? dietLabels.join(", ") : "Standard"}</strong>
           </div>
           <div class="bg-white/10 rounded-xl p-3">
-            <span class="text-teal-200 block">🚫 Flagged / Avoid</span>
+            <span class="text-slate-200 block">🚫 Flagged / Avoid</span>
             <strong class="text-sm text-white">${d.dislikes || "None set"}</strong>
           </div>
         `}
         <div class="bg-white/10 rounded-xl p-3">
-          <span class="text-teal-200 block">⚡ Crockpot / Low-Effort</span>
-          <strong class="text-lg text-white">${lowEnergyCount} Nights</strong> <span class="text-teal-100/80">${isDawn ? "(School Relief)" : "(Easy Nights)"}</span>
+          <span class="text-slate-200 block">⚡ Crockpot / Low-Effort</span>
+          <strong class="text-lg text-white">${lowEnergyCount} Nights</strong> <span class="text-[#fdf4f0]/80">${isDawn ? "(School Relief)" : "(Easy Nights)"}</span>
         </div>
       </div>
     </div>
@@ -1651,7 +1651,7 @@ function renderGroceryView() {
       <div class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
         <div class="flex items-center justify-between pb-3 mb-3 border-b border-stone-100">
           <h3 class="font-bold text-stone-900 text-base flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-teal-600"></span>
+            <span class="w-2.5 h-2.5 rounded-full bg-[#B85028]"></span>
             ${aisle}
           </h3>
           <span class="text-xs font-semibold text-stone-500 bg-stone-100 px-2.5 py-0.5 rounded-full">${items.length} items</span>
@@ -1662,14 +1662,14 @@ function renderGroceryView() {
             return `
               <li class="flex items-start justify-between gap-2 p-2 rounded-xl hover:bg-stone-50 transition ${checked ? "opacity-50 bg-stone-50" : ""}">
                 <label class="flex items-start gap-3 cursor-pointer flex-1">
-                  <input type="checkbox" ${checked ? "checked" : ""} onchange="toggleGroceryCheck('${g.key.replace(/'/g, "\\'")}')" class="mt-1 w-4 h-4 rounded text-teal-600 focus:ring-teal-600" />
+                  <input type="checkbox" ${checked ? "checked" : ""} onchange="toggleGroceryCheck('${g.key.replace(/'/g, "\\'")}')" class="mt-1 w-4 h-4 rounded text-[#B85028] focus:ring-[#B85028]" />
                   <div class="text-sm">
                     <div class="font-semibold text-stone-900 ${checked ? "line-through" : ""}">${g.item}</div>
                     <div class="text-xs text-stone-500 mt-0.5">
                       Need: <strong class="text-stone-700">${g.amounts.join(" + ")}</strong>
                     </div>
                     ${g.notes.length ? `
-                      <div class="inline-block mt-1 px-2 py-0.5 rounded bg-teal-50 border border-teal-200 text-[11px] font-medium text-teal-800">
+                      <div class="inline-block mt-1 px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-[11px] font-medium text-[#33415C]">
                         💡 ${g.notes.join(" • ")}
                       </div>
                     ` : ""}
@@ -1692,7 +1692,7 @@ function renderGroceryView() {
     <div class="bg-white rounded-3xl border border-stone-200 p-6 mb-6 shadow-sm">
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <span class="text-xs font-bold uppercase tracking-wider text-teal-700 bg-teal-100 px-3 py-1 rounded-full">
+          <span class="text-xs font-bold uppercase tracking-wider text-[#B85028] bg-[#fdf4f0] px-3 py-1 rounded-full">
             ${isDawn ? "🛒 Tailored for Mom (Primary Shopper)" : "🛒 Auto-Sorted by Store Aisle"}
           </span>
           <h2 class="text-2xl font-extrabold text-stone-900 mt-2">
@@ -1706,7 +1706,7 @@ function renderGroceryView() {
           </p>
         </div>
         <div class="flex flex-wrap gap-2 shrink-0">
-          <button onclick="copyGroceryListToClipboard()" class="bg-teal-700 hover:bg-teal-800 text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-sm transition">
+          <button onclick="copyGroceryListToClipboard()" class="bg-[#B85028] hover:bg-[#33415C] text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-sm transition">
             📋 ${isDawn ? "Copy / Text List to Mom" : "Copy / Text Grocery List"}
           </button>
           <button onclick="window.print()" class="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-sm px-4 py-2.5 rounded-xl transition">
@@ -1720,8 +1720,8 @@ function renderGroceryView() {
 
       <!-- Add Extra Item Form -->
       <form onsubmit="addCustomGroceryItem(event)" class="mt-5 pt-4 border-t border-stone-100 grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-        <input id="custom-grocery-item" type="text" placeholder="Add extra item (e.g. Unsweetened oat milk, GF pretzels, Fruit)..." class="sm:col-span-2 text-sm rounded-xl border border-stone-300 px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-teal-600" />
-        <input id="custom-grocery-amount" type="text" placeholder="Qty (e.g. 2 packs)" class="text-sm rounded-xl border border-stone-300 px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-teal-600" />
+        <input id="custom-grocery-item" type="text" placeholder="Add extra item (e.g. Unsweetened oat milk, GF pretzels, Fruit)..." class="sm:col-span-2 text-sm rounded-xl border border-stone-300 px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
+        <input id="custom-grocery-amount" type="text" placeholder="Qty (e.g. 2 packs)" class="text-sm rounded-xl border border-stone-300 px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
         <div class="flex gap-2">
           <select id="custom-grocery-aisle" class="flex-1 text-sm rounded-xl border border-stone-300 px-2.5 py-2 bg-stone-50">
             <option value="Produce">Produce</option>
@@ -1739,14 +1739,14 @@ function renderGroceryView() {
     </div>
 
     <!-- Mom's Label-Checking Cheat Sheet for This Week -->
-    <div class="bg-teal-50 border border-teal-200 rounded-2xl p-5 mb-6">
-      <h3 class="font-bold text-teal-950 text-base flex items-center gap-2 mb-3">
+    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-5 mb-6">
+      <h3 class="font-bold text-[#33415C] text-base flex items-center gap-2 mb-3">
         <span>🛡️</span> ${isDawn ? "Mom's Hidden Gluten & Dairy Label Guide for This Week's Meals" : "Ingredient & Swap Notes for This Week's Meals"}
       </h3>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
         ${safetyTips.map(st => `
-          <div class="bg-white/90 rounded-xl p-3 border border-teal-200/80 text-xs">
-            <span class="font-bold text-teal-800">${st.day} (${st.title}):</span>
+          <div class="bg-white/90 rounded-xl p-3 border border-slate-200/80 text-xs">
+            <span class="font-bold text-[#33415C]">${st.day} (${st.title}):</span>
             <p class="text-stone-700 mt-0.5">${st.tip}</p>
           </div>
         `).join("")}
@@ -1778,7 +1778,7 @@ function renderHelpersView() {
       <div class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
         <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-stone-100">
           <div>
-            <span class="px-2.5 py-1 rounded-full bg-teal-800 text-white text-xs font-bold mr-2">${d.key}</span>
+            <span class="px-2.5 py-1 rounded-full bg-[#33415C] text-white text-xs font-bold mr-2">${d.key}</span>
             <strong class="text-stone-900 text-base">${r.title}</strong>
           </div>
           <span class="text-xs font-semibold text-stone-500">${r.energyLabel}</span>
@@ -1788,10 +1788,10 @@ function renderHelpersView() {
             const checkKey = `${d.key}::${idx}`;
             const isDone = !!state.checkedHelpers[checkKey];
             return `
-              <label class="flex items-start gap-3 p-3 rounded-xl border ${isDone ? "bg-emerald-50/50 border-emerald-200 opacity-60" : "bg-stone-50 border-stone-200"} cursor-pointer hover:border-teal-400 transition">
+              <label class="flex items-start gap-3 p-3 rounded-xl border ${isDone ? "bg-emerald-50/50 border-emerald-200 opacity-60" : "bg-stone-50 border-stone-200"} cursor-pointer hover:border-[#B85028] transition">
                 <input type="checkbox" ${isDone ? "checked" : ""} onchange="toggleHelperCheck('${checkKey}')" class="mt-1 w-4 h-4 rounded text-emerald-700" />
                 <div class="text-xs">
-                  <span class="inline-block font-bold px-2 py-0.5 rounded bg-teal-100 text-teal-800 mb-1">👤 ${ht.assignee}</span>
+                  <span class="inline-block font-bold px-2 py-0.5 rounded bg-[#fdf4f0] text-[#33415C] mb-1">👤 ${ht.assignee}</span>
                   <p class="text-stone-800 text-sm font-medium ${isDone ? "line-through" : ""}">${ht.task}</p>
                 </div>
               </label>
@@ -1869,10 +1869,10 @@ function renderConverterAndLibraryView() {
   const dayOptionsHtml = DAYS_OF_WEEK.map(d => `<option value="${d.key}">${d.key}</option>`).join("");
 
   const searchResultsHtml = state.onlineSearchResults.map((res, idx) => `
-    <div class="bg-white rounded-2xl p-4 border border-stone-300/90 shadow-xs hover:shadow-md hover:border-teal-400 transition flex flex-col justify-between">
+    <div class="bg-white rounded-2xl p-4 border border-stone-300/90 shadow-xs hover:shadow-md hover:border-[#B85028] transition flex flex-col justify-between">
       <div>
         <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-teal-950">${res.chef || "Chef Recipe"}</span>
+          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">${res.chef || "Chef Recipe"}</span>
           <span class="text-xs font-semibold text-stone-500">⏱️ ${res.cookTime || "25 min"}</span>
         </div>
         <h4 class="font-bold text-stone-900 text-sm mt-1.5">${res.title}</h4>
@@ -1900,11 +1900,11 @@ function renderConverterAndLibraryView() {
   `).join("");
 
   const recipeCardsHtml = filtered.map(r => `
-    <div class="bg-white rounded-2xl border ${r.isPioneerWoman ? "border-teal-400" : r.isHowSweetEats ? "border-rose-300" : "border-stone-200"} p-5 shadow-sm flex flex-col justify-between">
+    <div class="bg-white rounded-2xl border ${r.isPioneerWoman ? "border-[#B85028]" : r.isHowSweetEats ? "border-rose-300" : "border-stone-200"} p-5 shadow-sm flex flex-col justify-between">
       <div>
         <div class="flex items-center justify-between gap-2 mb-2">
           <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${
-            r.isPioneerWoman ? "bg-teal-100 text-teal-800" :
+            r.isPioneerWoman ? "bg-[#fdf4f0] text-[#33415C]" :
             r.isHowSweetEats ? "bg-rose-100 text-rose-900" : "bg-stone-100 text-stone-700"
           }">${r.energyLabel}</span>
           <span class="text-xs text-stone-500">⏱️ ${r.prepTime} prep</span>
@@ -1918,7 +1918,7 @@ function renderConverterAndLibraryView() {
       </div>
       <div class="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <button onclick="openRecipeModal('${r.id}')" class="text-xs font-bold text-teal-700 hover:underline">📖 View</button>
+          <button onclick="openRecipeModal('${r.id}')" class="text-xs font-bold text-[#B85028] hover:underline">📖 View</button>
           <button onclick="openEditRecipeModal('${r.id}')" class="text-xs font-bold text-stone-600 hover:text-stone-900 hover:underline">✏️ Edit</button>
           <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="text-xs font-bold text-red-700 hover:text-red-900 hover:underline">🗑️ Remove</button>
         </div>
@@ -1933,9 +1933,9 @@ function renderConverterAndLibraryView() {
   return `
     <!-- Section 1: Full-Width Online Chef Search & URL Puller -->
     <div class="bg-white rounded-3xl border border-stone-300/90 shadow-md overflow-hidden mb-7">
-      <div class="bg-gradient-to-r from-teal-100/80 via-emerald-50 to-rose-50/70 px-6 py-4 border-b border-teal-200/80">
+      <div class="bg-gradient-to-r from-slate-100 via-[#fdf4f0] to-orange-50/60 px-6 py-4 border-b border-slate-200/80">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-extrabold uppercase tracking-wider text-teal-950 bg-white/90 border border-teal-300/70 px-3 py-1 rounded-full shadow-2xs">
+          <span class="text-xs font-extrabold uppercase tracking-wider text-[#33415C] bg-white/90 border border-slate-300/70 px-3 py-1 rounded-full shadow-2xs">
             🌐 Pull Any Recipe Online
           </span>
           <span class="text-xs text-emerald-800 bg-emerald-100/80 px-2.5 py-1 rounded-full font-bold">✓ Auto-Converts for ${profile.name}</span>
@@ -1949,22 +1949,22 @@ function renderConverterAndLibraryView() {
       <div class="p-5 sm:p-6">
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
           <!-- Option 1: Paste Any Recipe URL -->
-          <form onsubmit="handleImportFromUrl(event)" class="bg-teal-50/90 border border-teal-300/80 rounded-2xl p-4 flex flex-col justify-between">
+          <form onsubmit="handleImportFromUrl(event)" class="bg-slate-50/90 border border-slate-300/80 rounded-2xl p-4 flex flex-col justify-between">
             <div>
-              <label class="block text-xs font-extrabold text-teal-950 uppercase tracking-wider mb-1.5">
+              <label class="block text-xs font-extrabold text-[#33415C] uppercase tracking-wider mb-1.5">
                 🔗 Option 1: Paste Any Recipe Website or Pinterest URL
               </label>
               <div class="flex flex-col sm:flex-row gap-2">
-                <input id="import-url-input" type="url" placeholder="https://www.thepioneerwoman.com/food-cooking/recipes/..." class="flex-1 rounded-xl border border-teal-300 bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-teal-600" />
-                <select id="import-url-day" class="rounded-xl border border-teal-300 bg-white px-3 py-2 text-xs font-bold text-stone-800">
+                <input id="import-url-input" type="url" placeholder="https://www.thepioneerwoman.com/food-cooking/recipes/..." class="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
+                <select id="import-url-day" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-stone-800">
                   ${dayOptionsHtml}
                 </select>
-                <button type="submit" class="bg-teal-700 hover:bg-teal-800 text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow-xs shrink-0 transition">
+                <button type="submit" class="bg-[#B85028] hover:bg-[#33415C] text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow-xs shrink-0 transition">
                   🌐 Pull Recipe
                 </button>
               </div>
             </div>
-            <p class="text-[11px] text-teal-800/75 mt-2">
+            <p class="text-[11px] text-[#33415C]/75 mt-2">
               Automatically extracts ingredients, applies ${profile.name} swaps, and adds to your shopping list.
             </p>
           </form>
@@ -1982,9 +1982,9 @@ function renderConverterAndLibraryView() {
             </div>
             <div class="flex flex-wrap gap-1.5 mt-2">
               <span class="text-[11px] text-stone-500">Quick Search:</span>
-              <button type="button" onclick="document.getElementById('online-search-input').value='Pioneer Woman'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-teal-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🤠 Pioneer Woman</button>
+              <button type="button" onclick="document.getElementById('online-search-input').value='Pioneer Woman'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-[#fdf4f0] border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🤠 Pioneer Woman</button>
               <button type="button" onclick="document.getElementById('online-search-input').value='How Sweet Eats'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-rose-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">✨ How Sweet Eats</button>
-              <button type="button" onclick="document.getElementById('online-search-input').value='Ina Garten'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-teal-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍋 Ina Garten</button>
+              <button type="button" onclick="document.getElementById('online-search-input').value='Ina Garten'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-[#fdf4f0] border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍋 Ina Garten</button>
               <button type="button" onclick="document.getElementById('online-search-input').value='Salmon'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-sky-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🐟 Salmon</button>
               <button type="button" onclick="document.getElementById('online-search-input').value='Shrimp'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-sky-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍤 Shrimp</button>
             </div>
@@ -2018,13 +2018,13 @@ function renderConverterAndLibraryView() {
           <p class="text-xs text-stone-500 mt-1">This list powers every recipe dropdown in the app. Click <strong>✏️ Edit</strong> to customize any meal or <strong>🗑️ Remove</strong> to take it off the dropdown list.</p>
         </div>
         <div class="flex flex-wrap gap-2">
-          <button onclick="state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'all' ? 'bg-teal-800 text-white' : 'bg-stone-100 text-stone-700'}">All (${state.recipes.length})</button>
+          <button onclick="state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700'}">All (${state.recipes.length})</button>
           <button onclick="state.recipeFilter='regulars'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900'}">❤️ ${isDawn ? "Dawn's Regulars & Custom" : "Family Regulars & Custom"}</button>
           ${isDawn || d.seafoodSwapBar ? `<button onclick="state.recipeFilter='fish'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'fish' ? 'bg-sky-800 text-white' : 'bg-sky-100 text-sky-900'}">🐟 Seasoned Salmon & Shrimp (+ Grace Swap)</button>` : ""}
-          <button onclick="state.recipeFilter='pioneer'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'pioneer' ? 'bg-teal-800 text-white' : 'bg-teal-100 text-teal-800'}">🤠 Pioneer Woman</button>
+          <button onclick="state.recipeFilter='pioneer'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'pioneer' ? 'bg-[#33415C] text-white' : 'bg-[#fdf4f0] text-[#33415C]'}">🤠 Pioneer Woman</button>
           <button onclick="state.recipeFilter='hse'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'hse' ? 'bg-rose-800 text-white' : 'bg-rose-100 text-rose-900'}">✨ How Sweet Eats</button>
-          <button onclick="state.recipeFilter='low'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'low' ? 'bg-teal-800 text-white' : 'bg-emerald-100 text-emerald-900'}">⚡ Slow Cooker / Zero Energy</button>
-          <button onclick="state.recipeFilter='potato'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'potato' ? 'bg-teal-800 text-white' : 'bg-orange-100 text-orange-900'}">🍠 Sweet Potato Split</button>
+          <button onclick="state.recipeFilter='low'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'low' ? 'bg-[#33415C] text-white' : 'bg-emerald-100 text-emerald-900'}">⚡ Slow Cooker / Zero Energy</button>
+          <button onclick="state.recipeFilter='potato'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'potato' ? 'bg-[#33415C] text-white' : 'bg-orange-100 text-orange-900'}">🍠 Sweet Potato Split</button>
         </div>
 
         <div class="w-full pt-3 border-t border-stone-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -2035,7 +2035,7 @@ function renderConverterAndLibraryView() {
               value="${(state.searchQuery || "").replace(/"/g, "&quot;")}"
               oninput="updateRecipeSearchQuery(this.value)"
               placeholder="🔍 Search saved recipes by name or ingredient (e.g. chicken, pasta, tacos)..."
-              class="w-full text-xs sm:text-sm rounded-xl border border-stone-300 bg-stone-50 focus:bg-white pl-3.5 pr-16 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-teal-600"
+              class="w-full text-xs sm:text-sm rounded-xl border border-stone-300 bg-stone-50 focus:bg-white pl-3.5 pr-16 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]"
             />
             ${state.searchQuery ? `<button onclick="updateRecipeSearchQuery('')" class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-stone-500 hover:text-stone-800 bg-stone-200/80 px-2 py-0.5 rounded-lg">Clear</button>` : ""}
           </div>
@@ -2073,19 +2073,19 @@ function renderCustomRecipeStudioView() {
 
   return `
     <div class="max-w-3xl mx-auto">
-      <div class="bg-gradient-to-br from-teal-900 via-teal-800 to-emerald-900 text-teal-50 rounded-3xl p-6 sm:p-8 shadow-md">
+      <div class="bg-gradient-to-br from-[#33415C] via-[#2a364d] to-slate-900 text-slate-50 rounded-3xl p-6 sm:p-8 shadow-md">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-[11px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-teal-700 text-teal-100">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-[#B85028] text-[#fdf4f0]">
             👩‍🍳 ${isDawn ? "Dawn's Custom Recipe Studio" : `${profile.name} Custom Recipe Studio`}
           </span>
-          <button onclick="switchTab('converter')" class="text-xs font-bold text-teal-200 hover:text-white underline">
+          <button onclick="switchTab('converter')" class="text-xs font-bold text-slate-200 hover:text-white underline">
             📚 View Saved Recipe Box →
           </button>
         </div>
         <h2 class="text-2xl font-extrabold mt-3">
           ${isDawn ? "Create Dawn's Own Recipe → Shopping List" : `Create ${profile.name} Recipe → Shopping List`}
         </h2>
-        <p class="text-xs sm:text-sm text-teal-200/90 mt-1 mb-6">
+        <p class="text-xs sm:text-sm text-slate-200/90 mt-1 mb-6">
           ${isDawn
             ? `Enter your own family creation or type a recipe from a cookbook. Every ingredient is automatically converted to GF/DF (with zero sour cream/cream cheese), sorted into store aisles, and added to <strong>Mom's Grocery List</strong>!`
             : `Enter your own family recipe or paste ingredients from a cookbook. Every ingredient is automatically checked against <strong>${profile.name}</strong>'s dietary rules, sorted into store aisles, and added to your <strong>Grocery List</strong>!`
@@ -2094,34 +2094,34 @@ function renderCustomRecipeStudioView() {
 
         <form id="custom-recipe-form" onsubmit="convertCookbookRecipe(event, false)" class="space-y-4">
           <div>
-            <label class="block text-xs font-semibold text-teal-200 mb-1">Recipe Name</label>
-            <input id="conv-title" type="text" required placeholder="${isDawn ? "e.g., Dawn's Garlic-Herb Chicken or Ree's Goulash" : "e.g., Garlic-Herb Chicken or Classic Chili"}" class="w-full rounded-xl bg-white/10 border border-teal-600 px-3.5 py-2.5 text-sm text-white placeholder-teal-300/50 focus:outline-none focus:ring-2 focus:ring-teal-400" />
+            <label class="block text-xs font-semibold text-slate-200 mb-1">Recipe Name</label>
+            <input id="conv-title" type="text" required placeholder="${isDawn ? "e.g., Dawn's Garlic-Herb Chicken or Ree's Goulash" : "e.g., Garlic-Herb Chicken or Classic Chili"}" class="w-full rounded-xl bg-white/10 border border-[#B85028] px-3.5 py-2.5 text-sm text-white placeholder-slate-300/50 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label class="block text-xs font-semibold text-teal-200 mb-1">Collection Tag</label>
-              <select id="conv-author" class="w-full rounded-xl bg-teal-800 border border-teal-600 px-3 py-2.5 text-xs font-bold text-white">
+              <label class="block text-xs font-semibold text-slate-200 mb-1">Collection Tag</label>
+              <select id="conv-author" class="w-full rounded-xl bg-[#33415C] border border-[#B85028] px-3 py-2.5 text-xs font-bold text-white">
                 <option value="dawn">👩‍🍳 ${isDawn ? "Dawn's Custom Recipe" : "Family Custom Recipe"}</option>
                 <option value="pioneer">🤠 Pioneer Woman</option>
                 <option value="hse">✨ How Sweet Eats</option>
               </select>
             </div>
             <div>
-              <label class="block text-xs font-semibold text-teal-200 mb-1">Put on Which Day?</label>
-              <select id="conv-day" class="w-full rounded-xl bg-teal-800 border border-teal-600 px-3 py-2.5 text-xs font-bold text-white">
+              <label class="block text-xs font-semibold text-slate-200 mb-1">Put on Which Day?</label>
+              <select id="conv-day" class="w-full rounded-xl bg-[#33415C] border border-[#B85028] px-3 py-2.5 text-xs font-bold text-white">
                 ${dayOptionsHtml}
               </select>
             </div>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-teal-200 mb-1">Ingredients (one per line with quantities — auto-sorts by aisle!)</label>
-            <textarea id="conv-ingredients" rows="7" required placeholder="2 lbs chicken thighs&#10;3 tbsp butter&#10;1 jar marinara sauce&#10;1 bunch fresh asparagus&#10;3 cloves garlic" class="w-full rounded-xl bg-white/10 border border-teal-600 px-3.5 py-2.5 text-sm text-white placeholder-teal-300/50 focus:outline-none focus:ring-2 focus:ring-teal-400"></textarea>
+            <label class="block text-xs font-semibold text-slate-200 mb-1">Ingredients (one per line with quantities — auto-sorts by aisle!)</label>
+            <textarea id="conv-ingredients" rows="7" required placeholder="2 lbs chicken thighs&#10;3 tbsp butter&#10;1 jar marinara sauce&#10;1 bunch fresh asparagus&#10;3 cloves garlic" class="w-full rounded-xl bg-white/10 border border-[#B85028] px-3.5 py-2.5 text-sm text-white placeholder-slate-300/50 focus:outline-none focus:ring-2 focus:ring-[#B85028]"></textarea>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-teal-200 mb-1">Cooking Steps / Notes for Family Helpers (Optional)</label>
-            <textarea id="conv-steps" rows="3" placeholder="Season and bake at 400°F for 25 mins..." class="w-full rounded-xl bg-white/10 border border-teal-600 px-3.5 py-2.5 text-sm text-white placeholder-teal-300/50 focus:outline-none focus:ring-2 focus:ring-teal-400"></textarea>
+            <label class="block text-xs font-semibold text-slate-200 mb-1">Cooking Steps / Notes for Family Helpers (Optional)</label>
+            <textarea id="conv-steps" rows="3" placeholder="Season and bake at 400°F for 25 mins..." class="w-full rounded-xl bg-white/10 border border-[#B85028] px-3.5 py-2.5 text-sm text-white placeholder-slate-300/50 focus:outline-none focus:ring-2 focus:ring-[#B85028]"></textarea>
           </div>
-          <div class="flex flex-col gap-2 pt-1 text-xs text-teal-100 ${isDawn || d.seafoodSwapBar ? "" : "hidden"}">
+          <div class="flex flex-col gap-2 pt-1 text-xs text-[#fdf4f0] ${isDawn || d.seafoodSwapBar ? "" : "hidden"}">
             <label class="flex items-center gap-2 cursor-pointer">
               <input id="conv-potato" type="checkbox" ${isDawn ? "checked" : ""} class="rounded text-rose-500" />
               <span>🍠 Add Sweet Potato Split (2 Sweet Potatoes for Dawn & Mom + 3 Regular for Husband & Grace)</span>
@@ -2132,7 +2132,7 @@ function renderCustomRecipeStudioView() {
             </label>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-            <button type="submit" class="w-full bg-rose-300 hover:bg-rose-200 text-stone-950 font-extrabold text-sm py-3 px-4 rounded-xl shadow transition">
+            <button type="submit" class="w-full bg-[#B85028] hover:bg-[#9e4320] text-white font-extrabold text-sm py-3 px-4 rounded-xl shadow transition">
               ✨ ${isDawn ? "Save to Dawn's Recipes" : "Save to My Recipes"}
             </button>
             <button type="button" onclick="convertCookbookRecipe(null, true)" class="w-full bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-sm py-3 px-4 rounded-xl shadow transition">
@@ -2182,12 +2182,12 @@ function renderProfileManagerModal() {
     ].filter(Boolean);
 
     return `
-      <div class="p-4 rounded-2xl border ${isCurrent ? "border-rose-500 bg-teal-50/60" : "border-stone-200 bg-white"} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="p-4 rounded-2xl border ${isCurrent ? "border-rose-500 bg-slate-50/60" : "border-stone-200 bg-white"} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-xl">${p.emoji || "🍽️"}</span>
             <h4 class="font-extrabold text-stone-900 text-sm">${p.name}</h4>
-            ${isCurrent ? `<span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-800 text-white">Active</span>` : ""}
+            ${isCurrent ? `<span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#33415C] text-white">Active</span>` : ""}
             ${tags.map(t => `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">${t}</span>`).join("")}
           </div>
           <p class="text-xs text-stone-500 mt-1 truncate">
@@ -2195,7 +2195,7 @@ function renderProfileManagerModal() {
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-          ${!isCurrent ? `<button onclick="switchProfile('${p.id}')" class="bg-teal-800 hover:bg-teal-700 text-white text-xs font-bold px-3 py-1.5 rounded-xl">Open</button>` : ""}
+          ${!isCurrent ? `<button onclick="switchProfile('${p.id}')" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-3 py-1.5 rounded-xl">Open</button>` : ""}
           <button onclick="copyProfileLink('${p.id}')" class="bg-sky-100 hover:bg-sky-200 text-sky-900 text-xs font-bold px-3 py-1.5 rounded-xl">🔗 Share Link</button>
           <button onclick="openProfileManager('${p.id}')" class="bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold px-3 py-1.5 rounded-xl">✏️ Edit</button>
           ${p.id !== "dawn" ? `<button onclick="deleteProfileById('${p.id}')" class="bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold px-2.5 py-1.5 rounded-xl">🗑️</button>` : ""}
@@ -2265,7 +2265,7 @@ function renderProfileManagerModal() {
       <div class="bg-white rounded-3xl max-w-3xl w-full p-6 md:p-8 shadow-2xl border border-stone-200 max-h-[90vh] flex flex-col">
         <div class="flex items-start justify-between gap-4 pb-4 border-b border-stone-200">
           <div>
-            <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-teal-100 text-teal-800">👨‍👩‍👧‍👦 Household Profiles & Admin</span>
+            <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">👨‍👩‍👧‍👦 Household Profiles & Admin</span>
             <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Family Profiles & Dietary Rules</h2>
             <p class="text-xs text-stone-500 mt-1">Each profile has its own meal plan, grocery list, dietary auto-swaps, and personal share link.</p>
           </div>
@@ -2275,7 +2275,7 @@ function renderProfileManagerModal() {
         <div class="overflow-y-auto flex-1 py-4 space-y-3 pr-1">
           <div class="flex items-center justify-between">
             <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500">Saved Households (${profileStore.profiles.length})</h3>
-            <button onclick="openProfileManager('__new__')" class="bg-teal-800 hover:bg-teal-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl">+ New Profile</button>
+            <button onclick="openProfileManager('__new__')" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-3.5 py-2 rounded-xl">+ New Profile</button>
           </div>
           ${profilesListHtml}
           ${formHtml}
@@ -2314,7 +2314,7 @@ function renderModal() {
         <div class="bg-white rounded-3xl max-w-3xl w-full p-6 md:p-8 shadow-2xl border border-stone-200 max-h-[90vh] flex flex-col">
           <div class="flex items-start justify-between gap-4 pb-4 border-b border-stone-200">
             <div>
-              <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-teal-100 text-teal-800">📋 Dropdown List Manager</span>
+              <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">📋 Dropdown List Manager</span>
               <h2 class="text-2xl font-extrabold text-stone-900 mt-2">View, Edit & Remove Dropdown Recipes (${state.recipes.length})</h2>
               <p class="text-xs text-stone-500 mt-1">Every recipe below appears in the day-of-the-week dropdown menus. Edit any title/ingredients or remove recipes you don't want in your rotation.</p>
             </div>
@@ -2340,7 +2340,7 @@ function renderModal() {
                   <button onclick="openRecipeModal('${r.id}')" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold px-3 py-1.5 rounded-lg">
                     📖 View
                   </button>
-                  <button onclick="openEditRecipeModal('${r.id}')" class="text-xs bg-teal-100 hover:bg-teal-200 text-teal-950 font-bold px-3 py-1.5 rounded-lg">
+                  <button onclick="openEditRecipeModal('${r.id}')" class="text-xs bg-[#fdf4f0] hover:bg-slate-200 text-[#33415C] font-bold px-3 py-1.5 rounded-lg">
                     ✏️ Edit
                   </button>
                   <button onclick="deleteRecipeFromDropdown('${r.id}', true)" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-3 py-1.5 rounded-lg">
@@ -2353,7 +2353,7 @@ function renderModal() {
 
           <div class="pt-4 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-2">
-              <button onclick="closeDropdownManager(); switchTab('converter');" class="bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl">
+              <button onclick="closeDropdownManager(); switchTab('converter');" class="bg-[#B85028] hover:bg-[#33415C] text-white text-xs font-bold px-4 py-2.5 rounded-xl">
                 + Add / Import New Recipe
               </button>
               ${state.deletedRecipeIds.length > 0 ? `
@@ -2386,7 +2386,7 @@ function renderModal() {
         <div class="bg-white rounded-3xl max-w-2xl w-full p-6 md:p-8 shadow-2xl border border-stone-200 max-h-[90vh] overflow-y-auto">
           <div class="flex items-start justify-between gap-4 pb-4 border-b border-stone-200">
             <div>
-              <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-teal-100 text-teal-800">✏️ Edit Recipe</span>
+              <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">✏️ Edit Recipe</span>
               <h2 class="text-xl font-extrabold text-stone-900 mt-2">Customize "${r.title}"</h2>
             </div>
             <button onclick="closeEditRecipeModal()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-2">✕</button>
@@ -2413,11 +2413,11 @@ function renderModal() {
             </div>
             <div class="flex flex-wrap gap-4 py-1 text-xs font-semibold text-stone-800">
               <label class="flex items-center gap-2 cursor-pointer">
-                <input id="edit-recipe-potato" type="checkbox" ${r.hasPotatoSplit ? "checked" : ""} class="rounded text-teal-600" />
+                <input id="edit-recipe-potato" type="checkbox" ${r.hasPotatoSplit ? "checked" : ""} class="rounded text-[#B85028]" />
                 <span>🍠 Include Sweet Potato Split (Dawn & Mom)</span>
               </label>
               <label class="flex items-center gap-2 cursor-pointer">
-                <input id="edit-recipe-fish" type="checkbox" ${r.hasFishSwap ? "checked" : ""} class="rounded text-teal-600" />
+                <input id="edit-recipe-fish" type="checkbox" ${r.hasFishSwap ? "checked" : ""} class="rounded text-[#B85028]" />
                 <span>🍗 Include Grace's No-Seafood Swap</span>
               </label>
             </div>
@@ -2440,7 +2440,7 @@ function renderModal() {
               </button>
               <div class="flex gap-2">
                 <button type="button" onclick="closeEditRecipeModal()" class="bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold px-4 py-2.5 rounded-xl">Cancel</button>
-                <button type="submit" class="bg-teal-700 hover:bg-teal-800 text-white text-xs font-extrabold px-5 py-2.5 rounded-xl shadow">💾 Save Changes</button>
+                <button type="submit" class="bg-[#B85028] hover:bg-[#33415C] text-white text-xs font-extrabold px-5 py-2.5 rounded-xl shadow">💾 Save Changes</button>
               </div>
             </div>
           </form>
@@ -2471,7 +2471,7 @@ function renderModal() {
       <div class="bg-white rounded-3xl max-w-2xl w-full p-6 md:p-8 shadow-2xl border border-stone-200 max-h-[90vh] overflow-y-auto">
         <div class="flex items-start justify-between gap-4 pb-4 border-b border-stone-100">
           <div>
-            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-teal-100 text-teal-800">${r.energyLabel}</span>
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">${r.energyLabel}</span>
             <h2 class="text-2xl font-extrabold text-stone-900 mt-2">${r.title}</h2>
             <p class="text-xs text-stone-500 mt-1">Prep: <strong>${r.prepTime}</strong> • Cook: <strong>${r.cookTime}</strong> • Serves: <strong>${isDawn ? "4 Adults: Dawn, Husband, Grace & Mom" : (profile.members || profile.name)}</strong></p>
           </div>
@@ -2480,7 +2480,7 @@ function renderModal() {
 
         <div class="space-y-3 my-4">
           ${r.cookbookNote ? `
-            <div class="${r.isHowSweetEats ? 'bg-rose-50 border-rose-200 text-rose-950' : 'bg-teal-50 border-teal-200 text-teal-950'} border rounded-xl p-3 text-xs">
+            <div class="${r.isHowSweetEats ? 'bg-rose-50 border-rose-200 text-rose-950' : 'bg-slate-50 border-slate-200 text-[#33415C]'} border rounded-xl p-3 text-xs">
               <strong>Note:</strong> ${r.cookbookNote}
             </div>
           ` : ""}
@@ -2489,7 +2489,7 @@ function renderModal() {
               <div>
                 <strong>🍗 Grace's Configured Swap (${graceSwap.label}):</strong> ${graceSwap.cookInstruction}
               </div>
-              ${seasoningConfig.boostNote ? `<div class="p-2 rounded-lg bg-teal-100/80 text-teal-950 font-semibold">🔥 ${seasoningConfig.boostNote}</div>` : ""}
+              ${seasoningConfig.boostNote ? `<div class="p-2 rounded-lg bg-[#fdf4f0]/80 text-[#33415C] font-semibold">🔥 ${seasoningConfig.boostNote}</div>` : ""}
             </div>
           ` : ""}
           ${isDawn && r.hasPotatoSplit ? `
@@ -2518,7 +2518,7 @@ function renderModal() {
                 }
                 return `
                   <li class="border-b border-stone-100 pb-1.5">
-                    <div class="font-semibold text-stone-800">${i.item} <span class="text-teal-700 font-bold">(${i.amount})</span></div>
+                    <div class="font-semibold text-stone-800">${i.item} <span class="text-[#B85028] font-bold">(${i.amount})</span></div>
                     <div class="text-[11px] text-stone-400">Aisle: ${i.aisle || "Pantry"} ${i.note ? `• ${i.note}` : ""}</div>
                   </li>
                 `;
@@ -2530,7 +2530,7 @@ function renderModal() {
             <ul class="space-y-2 mb-5">
               ${r.helperTasks.map(ht => `
                 <li class="bg-stone-50 rounded-xl p-2.5 text-xs border border-stone-200">
-                  <strong class="text-teal-800">${ht.assignee}:</strong> ${ht.task}
+                  <strong class="text-[#33415C]">${ht.assignee}:</strong> ${ht.task}
                 </li>
               `).join("")}
             </ul>
@@ -2551,7 +2551,7 @@ function renderModal() {
             </select>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button onclick="openEditRecipeModal('${r.id}')" class="bg-teal-100 hover:bg-teal-200 text-teal-950 text-xs font-bold px-4 py-2.5 rounded-xl">✏️ Edit Recipe</button>
+            <button onclick="openEditRecipeModal('${r.id}')" class="bg-[#fdf4f0] hover:bg-slate-200 text-[#33415C] text-xs font-bold px-4 py-2.5 rounded-xl">✏️ Edit Recipe</button>
             <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold px-3.5 py-2.5 rounded-xl">🗑️ Remove</button>
             <button onclick="closeRecipeModal(); switchTab('grocery');" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl">🛒 ${isDawn ? "Go to Mom's Grocery List" : "Go to Grocery List"}</button>
             <button onclick="closeRecipeModal()" class="bg-stone-900 hover:bg-stone-800 text-white text-sm font-bold px-5 py-2.5 rounded-xl">Done</button>
@@ -2584,7 +2584,7 @@ function renderHeaderForProfile() {
       if (d.glutenFree) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900">Gluten-Free</span>`);
       if (d.dairyFree) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900">Dairy-Free</span>`);
     }
-    if (d.noSourCream) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-teal-100 text-teal-800">🚫 No Sour Cream / Cream Cheese</span>`);
+    if (d.noSourCream) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">🚫 No Sour Cream / Cream Cheese</span>`);
     if (d.vegetarian) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-lime-100 text-lime-900">🥬 Vegetarian</span>`);
     if (d.noSeafood) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-900">🚫 No Seafood</span>`);
     if (d.nutFree) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-900">🥜 Nut-Free</span>`);
@@ -2638,7 +2638,7 @@ function renderApp() {
     navEl.innerHTML = navTabs.map(t => `
       <button onclick="switchTab('${t.id}')" class="px-3.5 py-2 rounded-xl font-bold text-xs sm:text-sm transition whitespace-nowrap ${
         state.activeTab === t.id
-          ? "bg-teal-800 text-white shadow-sm"
+          ? "bg-[#33415C] text-white shadow-sm"
           : "bg-stone-50 text-stone-700 hover:bg-stone-100 border border-stone-200"
       }">
         ${t.label}
