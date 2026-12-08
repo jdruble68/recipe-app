@@ -644,11 +644,18 @@ const server = http.createServer(async (req, res) => {
   if (parsedUrl.pathname === "/api/profiles") {
     if (req.method === "GET") {
       const store = loadProfilesStore();
+      const providedPin = req.headers["x-admin-pin"] || "";
+      const isAdminUnlocked = !store.adminPinHash || (Boolean(providedPin) && hashPin(providedPin) === store.adminPinHash);
+      const requestedId = sanitizeProfileId(parsedUrl.searchParams.get("profile") || "dawn");
+      const visibleProfiles = isAdminUnlocked
+        ? store.profiles
+        : store.profiles.filter(p => p.id === requestedId);
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({
         ok: true,
         hasPin: Boolean(store.adminPinHash),
-        profiles: store.profiles
+        isAdminUnlocked,
+        profiles: visibleProfiles.length ? visibleProfiles : [store.profiles[0]]
       }));
       return;
     }
@@ -736,6 +743,27 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ ok: true, profiles: store.profiles }));
       return;
     }
+  }
+
+  // API: Verify Admin PIN (to unlock Profile Switcher & Admin Mode)
+  if (parsedUrl.pathname === "/api/admin/verify" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req);
+      const store = loadProfilesStore();
+      const pin = req.headers["x-admin-pin"] || body.pin || "";
+      const valid = !store.adminPinHash || (Boolean(pin) && hashPin(pin) === store.adminPinHash);
+      if (!valid) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Incorrect Admin PIN" }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, isAdminUnlocked: true, profiles: store.profiles }));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
   }
 
   // API: Set / Clear Admin PIN

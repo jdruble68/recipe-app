@@ -41,6 +41,7 @@ let profileStore = {
   activeProfileId: resolveInitialProfileId(),
   profiles: [DEFAULT_DAWN_PROFILE],
   hasPin: false,
+  isAdminUnlocked: true,
   showModal: false,
   editingProfileId: null,
   adminPin: sessionStorage.getItem("recipe_app_admin_pin") || ""
@@ -318,12 +319,15 @@ function applyLoadedData(parsed) {
 
 async function loadProfiles() {
   try {
-    const res = await fetch(`${API_BASE}/api/profiles`);
+    const res = await fetch(`${API_BASE}/api/profiles?profile=${encodeURIComponent(profileStore.activeProfileId)}`, {
+      headers: profileStore.adminPin ? { "X-Admin-Pin": profileStore.adminPin } : {}
+    });
     if (res.ok) {
       const data = await res.json();
       if (data && data.ok && Array.isArray(data.profiles) && data.profiles.length > 0) {
         profileStore.profiles = data.profiles;
         profileStore.hasPin = Boolean(data.hasPin);
+        profileStore.isAdminUnlocked = Boolean(data.isAdminUnlocked);
         if (!profileStore.profiles.some(p => p.id === profileStore.activeProfileId)) {
           profileStore.activeProfileId = profileStore.profiles[0].id;
         }
@@ -332,6 +336,44 @@ async function loadProfiles() {
   } catch (_) {
     // Offline fallback uses DEFAULT_DAWN_PROFILE
   }
+}
+
+async function unlockAdminMode(e) {
+  e.preventDefault();
+  const pin = e.target.adminUnlockPin.value.trim();
+  if (!pin) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Pin": pin },
+      body: JSON.stringify({ pin })
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      showToast(data.error || "Incorrect Admin PIN.");
+      return;
+    }
+    profileStore.adminPin = pin;
+    sessionStorage.setItem("recipe_app_admin_pin", pin);
+    profileStore.isAdminUnlocked = true;
+    profileStore.profiles = data.profiles || profileStore.profiles;
+    showToast("🔓 Admin mode unlocked!");
+    renderModal();
+    renderApp();
+  } catch (_) {
+    showToast("Could not reach server to verify PIN.");
+  }
+}
+
+function lockAdminMode() {
+  profileStore.adminPin = "";
+  sessionStorage.removeItem("recipe_app_admin_pin");
+  profileStore.isAdminUnlocked = false;
+  profileStore.editingProfileId = null;
+  profileStore.profiles = profileStore.profiles.filter(p => p.id === profileStore.activeProfileId);
+  showToast("🔒 Admin mode locked.");
+  renderModal();
+  renderApp();
 }
 
 async function loadState() {
@@ -547,13 +589,16 @@ async function saveAdminPinSetting(e) {
     }
     profileStore.hasPin = Boolean(data.hasPin);
     profileStore.adminPin = newPin;
+    profileStore.isAdminUnlocked = true;
     if (newPin) {
       sessionStorage.setItem("recipe_app_admin_pin", newPin);
     } else {
       sessionStorage.removeItem("recipe_app_admin_pin");
     }
-    showToast(profileStore.hasPin ? "Admin PIN updated!" : "Admin PIN removed.");
+    await loadProfiles();
+    showToast(profileStore.hasPin ? "Admin PIN updated! Switcher is now hidden unless unlocked." : "Admin PIN removed.");
     renderModal();
+    renderApp();
   } catch (_) {
     showToast("Could not reach server to update PIN.");
   }
@@ -2260,39 +2305,64 @@ function renderProfileManagerModal() {
     </form>
   ` : "";
 
+  const isLocked = profileStore.hasPin && !profileStore.isAdminUnlocked;
+
   return `
     <div class="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target === this) closeProfileManager()">
       <div class="bg-white rounded-3xl max-w-3xl w-full p-6 md:p-8 shadow-2xl border border-stone-200 max-h-[90vh] flex flex-col">
         <div class="flex items-start justify-between gap-4 pb-4 border-b border-stone-200">
           <div>
-            <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">👨‍👩‍👧‍👦 Household Profiles & Admin</span>
-            <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Family Profiles & Dietary Rules</h2>
-            <p class="text-xs text-stone-500 mt-1">Each profile has its own meal plan, grocery list, dietary auto-swaps, and personal share link.</p>
+            <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">
+              ${isLocked ? "🔒 Admin Access" : "👨‍👩‍👧‍👦 Household Profiles & Admin"}
+            </span>
+            <h2 class="text-2xl font-extrabold text-stone-900 mt-2">
+              ${isLocked ? "Enter Admin PIN" : "Family Profiles & Dietary Rules"}
+            </h2>
+            <p class="text-xs text-stone-500 mt-1">
+              ${isLocked
+                ? "Other family profiles are hidden. Enter your Admin PIN to switch households, create profiles, or edit dietary rules."
+                : "Each profile has its own meal plan, grocery list, dietary auto-swaps, and personal share link."
+              }
+            </p>
           </div>
           <button onclick="closeProfileManager()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-2">✕</button>
         </div>
 
-        <div class="overflow-y-auto flex-1 py-4 space-y-3 pr-1">
-          <div class="flex items-center justify-between">
-            <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500">Saved Households (${profileStore.profiles.length})</h3>
-            <button onclick="openProfileManager('__new__')" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-3.5 py-2 rounded-xl">+ New Profile</button>
-          </div>
-          ${profilesListHtml}
-          ${formHtml}
-
-          <form onsubmit="saveAdminPinSetting(event)" class="mt-4 pt-4 border-t border-stone-200 flex flex-wrap items-end gap-2">
-            <div>
-              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">
-                ${profileStore.hasPin ? "🔒 Change or Clear Admin PIN" : "🔓 Optional Admin PIN (lock profile edits)"}
-              </label>
-              <div class="flex flex-wrap gap-2">
-                ${profileStore.hasPin ? `<input type="password" name="currentPin" value="${profileStore.adminPin}" placeholder="Current PIN" class="text-xs rounded-xl border border-stone-300 px-3 py-1.5 bg-white w-32" />` : ""}
-                <input type="password" name="newPin" placeholder="${profileStore.hasPin ? "New PIN (blank to clear)" : "Set Admin PIN"}" class="text-xs rounded-xl border border-stone-300 px-3 py-1.5 bg-white w-44" />
-                <button type="submit" class="bg-stone-800 hover:bg-stone-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-xl">Save PIN</button>
-              </div>
+        ${isLocked ? `
+          <form onsubmit="unlockAdminMode(event)" class="py-6 space-y-4">
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <input type="password" name="adminUnlockPin" autofocus required placeholder="Enter Admin PIN..." class="flex-1 text-sm rounded-xl border border-slate-300 px-3.5 py-2.5 bg-white" />
+              <button type="submit" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-5 py-2.5 rounded-xl transition">
+                🔓 Unlock Admin & Switcher
+              </button>
             </div>
           </form>
-        </div>
+        ` : `
+          <div class="overflow-y-auto flex-1 py-4 space-y-3 pr-1">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500">Saved Households (${profileStore.profiles.length})</h3>
+              <div class="flex items-center gap-2">
+                ${profileStore.hasPin ? `<button onclick="lockAdminMode()" class="bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold px-3 py-2 rounded-xl">🔒 Lock View</button>` : ""}
+                <button onclick="openProfileManager('__new__')" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-3.5 py-2 rounded-xl">+ New Profile</button>
+              </div>
+            </div>
+            ${profilesListHtml}
+            ${formHtml}
+
+            <form onsubmit="saveAdminPinSetting(event)" class="mt-4 pt-4 border-t border-stone-200 flex flex-wrap items-end gap-2">
+              <div>
+                <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">
+                  ${profileStore.hasPin ? "🔒 Change or Clear Admin PIN" : "🔓 Optional Admin PIN (hides switcher & locks profile edits)"}
+                </label>
+                <div class="flex flex-wrap gap-2">
+                  ${profileStore.hasPin ? `<input type="password" name="currentPin" value="${profileStore.adminPin}" placeholder="Current PIN" class="text-xs rounded-xl border border-stone-300 px-3 py-1.5 bg-white w-32" />` : ""}
+                  <input type="password" name="newPin" placeholder="${profileStore.hasPin ? "New PIN (blank to clear)" : "Set Admin PIN"}" class="text-xs rounded-xl border border-stone-300 px-3 py-1.5 bg-white w-44" />
+                  <button type="submit" class="bg-stone-800 hover:bg-stone-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-xl">Save PIN</button>
+                </div>
+              </div>
+            </form>
+          </div>
+        `}
       </div>
     </div>
   `;
@@ -2608,17 +2678,25 @@ function renderHeaderForProfile() {
 
   const controlsEl = document.getElementById("header-profile-controls");
   if (controlsEl) {
-    const optionsHtml = profileStore.profiles.map(p =>
-      `<option value="${p.id}" ${p.id === profile.id ? "selected" : ""}>${p.emoji || "🍽️"} ${p.name}</option>`
-    ).join("");
-    controlsEl.innerHTML = `
-      <select onchange="switchProfile(this.value)" title="Switch Household Profile" class="text-xs font-bold rounded-full border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-stone-700 cursor-pointer">
-        ${optionsHtml}
-      </select>
-      <button onclick="openProfileManager()" title="Manage Profiles & Dietary Rules" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-stone-900 hover:bg-stone-800 text-white transition">
-        ⚙️ Profiles
-      </button>
-    `;
+    if (profileStore.hasPin && !profileStore.isAdminUnlocked) {
+      controlsEl.innerHTML = `
+        <button onclick="openProfileManager()" title="Admin Login" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-[#33415C] border border-slate-300 transition">
+          🔒 Admin
+        </button>
+      `;
+    } else {
+      const optionsHtml = profileStore.profiles.map(p =>
+        `<option value="${p.id}" ${p.id === profile.id ? "selected" : ""}>${p.emoji || "🍽️"} ${p.name}</option>`
+      ).join("");
+      controlsEl.innerHTML = `
+        <select onchange="switchProfile(this.value)" title="Switch Household Profile" class="text-xs font-bold rounded-full border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-stone-700 cursor-pointer">
+          ${optionsHtml}
+        </select>
+        <button onclick="openProfileManager()" title="Manage Profiles & Dietary Rules" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#33415C] hover:bg-[#B85028] text-white transition">
+          ⚙️ Profiles
+        </button>
+      `;
+    }
   }
 }
 
