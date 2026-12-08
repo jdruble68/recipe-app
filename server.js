@@ -5,11 +5,109 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 const { URL } = require("url");
 
 const PORT = process.env.PORT || 3456;
 const ROOT_DIR = __dirname;
-const STATE_FILE = path.join(ROOT_DIR, "family-state.json");
+const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : (fs.existsSync("/data") ? "/data" : ROOT_DIR);
+const PROFILES_FILE = path.join(DATA_DIR, "profiles.json");
+
+const DEFAULT_DAWN_PROFILE = {
+  id: "dawn",
+  name: "Dawn's Family Table",
+  emoji: "🤠",
+  members: "Dawn, Husband, Grace & Mom",
+  subtitle: "❤️ Dawn, Husband, Grace & Mom • 🐟 Seasoned Salmon/Shrimp + Grace's Swap • 🍠 Sweet Potato Split",
+  dietary: {
+    glutenFree: true,
+    dairyFree: true,
+    noSourCream: true,
+    noSeafood: false,
+    vegetarian: false,
+    nutFree: false,
+    lowCarb: false,
+    seafoodSwapBar: true,
+    dislikes: "sour cream, cream cheese"
+  },
+  isDefault: true
+};
+
+function sanitizeProfileId(rawId) {
+  const cleaned = String(rawId || "dawn")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-_]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+  return cleaned || "dawn";
+}
+
+function getStateFileForProfile(profileId) {
+  const safeId = sanitizeProfileId(profileId);
+  if (safeId === "dawn") {
+    const dataPath = path.join(DATA_DIR, "family-state.json");
+    if (DATA_DIR !== ROOT_DIR && !fs.existsSync(dataPath) && fs.existsSync(path.join(ROOT_DIR, "family-state.json"))) {
+      return path.join(ROOT_DIR, "family-state.json");
+    }
+    return dataPath;
+  }
+  return path.join(DATA_DIR, `state-${safeId}.json`);
+}
+
+function hashPin(pin) {
+  return crypto.createHash("sha256").update(`recipeapp:${String(pin)}`).digest("hex");
+}
+
+function loadProfilesStore() {
+  try {
+    if (fs.existsSync(PROFILES_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(PROFILES_FILE, "utf-8"));
+      if (parsed && Array.isArray(parsed.profiles) && parsed.profiles.length > 0) {
+        return {
+          adminPinHash: parsed.adminPinHash || null,
+          profiles: parsed.profiles
+        };
+      }
+    }
+  } catch (err) {
+    console.warn("Could not read profiles.json:", err.message);
+  }
+  return {
+    adminPinHash: null,
+    profiles: [DEFAULT_DAWN_PROFILE]
+  };
+}
+
+function saveProfilesStore(store) {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  fs.writeFileSync(PROFILES_FILE, JSON.stringify(store, null, 2), "utf-8");
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    req.on("data", chunk => {
+      body += chunk;
+      if (body.length > 5 * 1024 * 1024) {
+        req.destroy();
+        reject(new Error("Payload too large"));
+      }
+    });
+    req.on("end", () => {
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on("error", reject);
+  });
+}
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -531,8 +629,8 @@ async function searchRecipesOnline(query) {
 const server = http.createServer(async (req, res) => {
   // Enable CORS so even if Dawn opens index.html directly via file://, it can still talk to localhost:3456!
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Admin-Pin");
 
   if (req.method === "OPTIONS") {
     res.writeHead(204);
@@ -542,12 +640,135 @@ const server = http.createServer(async (req, res) => {
 
   const parsedUrl = new URL(req.url, `http://localhost:${PORT}`);
 
-  // API 0: Shared Family Cloud State (syncs Dawn, Mom, Grace & Husband across phones on Railway!)
+  // API: Profile Registry & Admin PIN
+  if (parsedUrl.pathname === "/api/profiles") {
+    if (req.method === "GET") {
+      const store = loadProfilesStore();
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        ok: true,
+        hasPin: Boolean(store.adminPinHash),
+        profiles: store.profiles
+      }));
+      return;
+    }
+
+    if (req.method === "POST") {
+      try {
+        const body = await readJsonBody(req);
+        const store = loadProfilesStore();
+        const providedPin = req.headers["x-admin-pin"] || body.adminPin || "";
+        if (store.adminPinHash && hashPin(providedPin) !== store.adminPinHash) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "Invalid Admin PIN" }));
+          return;
+        }
+
+        const incoming = body.profile || {};
+        const name = String(incoming.name || "").trim();
+        if (!name) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "Profile name is required" }));
+          return;
+        }
+
+        const id = sanitizeProfileId(incoming.id || name);
+        const existingIdx = store.profiles.findIndex(p => p.id === id);
+        const cleanProfile = {
+          id,
+          name,
+          emoji: String(incoming.emoji || "🍽️").trim() || "🍽️",
+          members: String(incoming.members || "").trim(),
+          subtitle: String(incoming.subtitle || "").trim(),
+          dietary: {
+            glutenFree: Boolean(incoming.dietary && incoming.dietary.glutenFree),
+            dairyFree: Boolean(incoming.dietary && incoming.dietary.dairyFree),
+            noSourCream: Boolean(incoming.dietary && incoming.dietary.noSourCream),
+            noSeafood: Boolean(incoming.dietary && incoming.dietary.noSeafood),
+            vegetarian: Boolean(incoming.dietary && incoming.dietary.vegetarian),
+            nutFree: Boolean(incoming.dietary && incoming.dietary.nutFree),
+            lowCarb: Boolean(incoming.dietary && incoming.dietary.lowCarb),
+            seafoodSwapBar: Boolean(incoming.dietary && incoming.dietary.seafoodSwapBar),
+            dislikes: String((incoming.dietary && incoming.dietary.dislikes) || "").trim()
+          },
+          isDefault: id === "dawn"
+        };
+
+        if (existingIdx >= 0) {
+          store.profiles[existingIdx] = cleanProfile;
+        } else {
+          store.profiles.push(cleanProfile);
+        }
+        saveProfilesStore(store);
+
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, profile: cleanProfile, profiles: store.profiles }));
+      } catch (err) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
+      return;
+    }
+
+    if (req.method === "DELETE") {
+      const targetId = sanitizeProfileId(parsedUrl.searchParams.get("id"));
+      const store = loadProfilesStore();
+      const providedPin = req.headers["x-admin-pin"] || "";
+      if (store.adminPinHash && hashPin(providedPin) !== store.adminPinHash) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Invalid Admin PIN" }));
+        return;
+      }
+      if (targetId === "dawn") {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "The default profile cannot be deleted" }));
+        return;
+      }
+      store.profiles = store.profiles.filter(p => p.id !== targetId);
+      saveProfilesStore(store);
+
+      const stateFile = getStateFileForProfile(targetId);
+      if (fs.existsSync(stateFile)) {
+        try { fs.unlinkSync(stateFile); } catch (_) {}
+      }
+
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, profiles: store.profiles }));
+      return;
+    }
+  }
+
+  // API: Set / Clear Admin PIN
+  if (parsedUrl.pathname === "/api/admin/pin" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req);
+      const store = loadProfilesStore();
+      const currentPin = req.headers["x-admin-pin"] || body.currentPin || "";
+      if (store.adminPinHash && hashPin(currentPin) !== store.adminPinHash) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Current Admin PIN is incorrect" }));
+        return;
+      }
+      const newPin = String(body.newPin || "").trim();
+      store.adminPinHash = newPin ? hashPin(newPin) : null;
+      saveProfilesStore(store);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, hasPin: Boolean(store.adminPinHash) }));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
+  }
+
+  // API 0: Shared Family Cloud State (per-profile isolation!)
   if (parsedUrl.pathname === "/api/state") {
+    const profileId = sanitizeProfileId(parsedUrl.searchParams.get("profile") || "dawn");
+    const stateFile = getStateFileForProfile(profileId);
     if (req.method === "GET") {
       try {
-        if (fs.existsSync(STATE_FILE)) {
-          const raw = fs.readFileSync(STATE_FILE, "utf-8");
+        if (fs.existsSync(stateFile)) {
+          const raw = fs.readFileSync(stateFile, "utf-8");
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(raw);
         } else {
@@ -561,22 +782,18 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.method === "POST") {
-      let body = "";
-      req.on("data", chunk => {
-        body += chunk;
-        if (body.length > 5 * 1024 * 1024) req.destroy();
-      });
-      req.on("end", () => {
-        try {
-          const parsed = JSON.parse(body);
-          fs.writeFileSync(STATE_FILE, JSON.stringify({ ok: true, state: parsed }, null, 2), "utf-8");
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ ok: true }));
-        } catch (err) {
-          res.writeHead(400, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ ok: false, error: err.message }));
+      try {
+        const parsed = await readJsonBody(req);
+        if (!fs.existsSync(DATA_DIR)) {
+          fs.mkdirSync(DATA_DIR, { recursive: true });
         }
-      });
+        fs.writeFileSync(stateFile, JSON.stringify({ ok: true, state: parsed }, null, 2), "utf-8");
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+      } catch (err) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
       return;
     }
   }

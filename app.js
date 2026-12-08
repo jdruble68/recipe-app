@@ -15,7 +15,106 @@ const DAYS_OF_WEEK = [
   { key: "Sunday", defaultVibe: "pioneer", note: "Sunday Ranch Classic" }
 ];
 
+const DEFAULT_DAWN_PROFILE = {
+  id: "dawn",
+  name: "Dawn's Family Table",
+  emoji: "🤠",
+  members: "Dawn, Husband, Grace & Mom",
+  subtitle: "❤️ Dawn, Husband, Grace & Mom • 🐟 Seasoned Salmon/Shrimp + Grace's Swap • 🍠 Sweet Potato Split",
+  dietary: {
+    glutenFree: true,
+    dairyFree: true,
+    noSourCream: true,
+    noSeafood: false,
+    vegetarian: false,
+    nutFree: false,
+    lowCarb: false,
+    seafoodSwapBar: true,
+    dislikes: "sour cream, cream cheese"
+  },
+  isDefault: true
+};
+
 const STORAGE_KEY = "dawn_family_table_gf_df_state_v6";
+
+let profileStore = {
+  activeProfileId: resolveInitialProfileId(),
+  profiles: [DEFAULT_DAWN_PROFILE],
+  hasPin: false,
+  showModal: false,
+  editingProfileId: null,
+  adminPin: sessionStorage.getItem("recipe_app_admin_pin") || ""
+};
+
+function resolveInitialProfileId() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get("profile");
+    if (fromUrl) {
+      const clean = fromUrl.toLowerCase().trim().replace(/[^a-z0-9-_]/g, "-");
+      if (clean) {
+        localStorage.setItem("recipe_app_active_profile", clean);
+        return clean;
+      }
+    }
+    return localStorage.getItem("recipe_app_active_profile") || "dawn";
+  } catch (_) {
+    return "dawn";
+  }
+}
+
+function getProfileStorageKey(profileId = profileStore.activeProfileId) {
+  return profileId === "dawn" ? STORAGE_KEY : `recipe_app_state_${profileId}_v1`;
+}
+
+function getActiveProfile() {
+  return profileStore.profiles.find(p => p.id === profileStore.activeProfileId)
+    || profileStore.profiles[0]
+    || DEFAULT_DAWN_PROFILE;
+}
+
+function getActiveDietary() {
+  return (getActiveProfile() && getActiveProfile().dietary) || DEFAULT_DAWN_PROFILE.dietary;
+}
+
+function getFreshStateForProfile(profile) {
+  const dietary = (profile && profile.dietary) || DEFAULT_DAWN_PROFILE.dietary;
+  const isDawn = !profile || profile.id === "dawn";
+  return {
+    activeTab: "planner",
+    recipes: [...window.INITIAL_RECIPES],
+    familyPrefs: {
+      graceSwapKey: "chicken-tenders",
+      seafoodSeasoningKey: "recipe-default",
+      enablePotatoSplit: isDawn
+    },
+    weeklyPlan: isDawn ? {
+      Monday: "pw-crockpot-spaghetti",
+      Tuesday: "pinterest-chili-lime-sweet-potato-taco-bowls",
+      Wednesday: "pinterest-slow-cooker-chicken-noodle-soup",
+      Thursday: "pw-shrimp-and-grits-grace-swap",
+      Friday: "pinterest-mini-calzones-modular",
+      Saturday: "pinterest-italian-grinder-salad",
+      Sunday: "pw-italian-meatloaf"
+    } : {
+      Monday: "", Tuesday: "", Wednesday: "", Thursday: "", Friday: "", Saturday: "", Sunday: ""
+    },
+    checkedGroceries: {},
+    customGroceries: isDawn ? [
+      { id: "c1", item: "Country Crock Plant Butter (Sticks with Olive/Avocado Oil)", amount: "2 packs", aisle: "Dairy & Plant Alternatives", note: "100% DF/GF staple for Dawn's recipes" }
+    ] : [],
+    checkedHelpers: {},
+    recipeFilter: "all",
+    searchQuery: "",
+    onlineSearchResults: [...OFFLINE_CHEF_CATALOG],
+    isSearchingOnline: false,
+    activeRecipeModal: null,
+    editingRecipeId: null,
+    showDropdownManager: false,
+    deletedRecipeIds: [],
+    editedRecipes: {}
+  };
+}
 
 // Client-side instant fallback catalog in case server.js isn't running
 const OFFLINE_CHEF_CATALOG = [
@@ -215,9 +314,32 @@ function applyLoadedData(parsed) {
   state.recipes = [...customRecipes, ...activeInitials];
 }
 
-async function loadState() {
+async function loadProfiles() {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const res = await fetch(`${API_BASE}/api/profiles`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.ok && Array.isArray(data.profiles) && data.profiles.length > 0) {
+        profileStore.profiles = data.profiles;
+        profileStore.hasPin = Boolean(data.hasPin);
+        if (!profileStore.profiles.some(p => p.id === profileStore.activeProfileId)) {
+          profileStore.activeProfileId = profileStore.profiles[0].id;
+        }
+      }
+    }
+  } catch (_) {
+    // Offline fallback uses DEFAULT_DAWN_PROFILE
+  }
+}
+
+async function loadState() {
+  await loadProfiles();
+  const activeProfile = getActiveProfile();
+  state = getFreshStateForProfile(activeProfile);
+  const storageKey = getProfileStorageKey(activeProfile.id);
+
+  try {
+    const saved = localStorage.getItem(storageKey);
     if (saved) {
       applyLoadedData(JSON.parse(saved));
     }
@@ -225,31 +347,33 @@ async function loadState() {
     console.warn("Could not load local state:", e);
   }
 
-  // Also check shared server state (for Railway multi-phone sync across Dawn, Mom, Grace & Husband!)
+  // Also check shared server state (per-profile cloud sync on Railway!)
   try {
-    const res = await fetch(`${API_BASE}/api/state`);
+    const res = await fetch(`${API_BASE}/api/state?profile=${encodeURIComponent(activeProfile.id)}`);
     if (res.ok) {
       const data = await res.json();
       if (data && data.ok && data.state) {
         applyLoadedData(data.state);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        renderApp();
+        localStorage.setItem(storageKey, JSON.stringify(state));
       }
     }
   } catch (_) {
     // Offline or file:// mode — localStorage is used
   }
+  renderApp();
 }
 
 function saveState() {
+  const activeProfile = getActiveProfile();
+  const storageKey = getProfileStorageKey(activeProfile.id);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(storageKey, JSON.stringify(state));
   } catch (e) {
     console.warn("Could not save local state:", e);
   }
-  // Sync to Railway / server so Mom's phone & Dawn's phone stay in sync!
+  // Sync to Railway / server per profile!
   try {
-    fetch(`${API_BASE}/api/state`, {
+    fetch(`${API_BASE}/api/state?profile=${encodeURIComponent(activeProfile.id)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -264,6 +388,173 @@ function saveState() {
       })
     }).catch(() => {});
   } catch (_) {}
+}
+
+async function switchProfile(profileId) {
+  profileStore.activeProfileId = profileId;
+  localStorage.setItem("recipe_app_active_profile", profileId);
+  try {
+    const url = new URL(window.location.href);
+    if (profileId === "dawn") {
+      url.searchParams.delete("profile");
+    } else {
+      url.searchParams.set("profile", profileId);
+    }
+    window.history.replaceState({}, "", url.toString());
+  } catch (_) {}
+  profileStore.showModal = false;
+  profileStore.editingProfileId = null;
+  await loadState();
+  const p = getActiveProfile();
+  showToast(`Switched to ${p.emoji || "🍽️"} ${p.name}`);
+}
+
+function openProfileManager(editId = null) {
+  profileStore.showModal = true;
+  profileStore.editingProfileId = editId;
+  renderModal();
+}
+
+function closeProfileManager() {
+  profileStore.showModal = false;
+  profileStore.editingProfileId = null;
+  renderModal();
+}
+
+function getProfileShareUrl(profileId) {
+  const url = new URL(window.location.href);
+  if (profileId === "dawn") {
+    url.searchParams.delete("profile");
+  } else {
+    url.searchParams.set("profile", profileId);
+  }
+  return url.toString();
+}
+
+function copyProfileLink(profileId) {
+  const link = getProfileShareUrl(profileId);
+  navigator.clipboard.writeText(link).then(() => {
+    showToast("Personal profile link copied! Ready to text or bookmark.");
+  }).catch(() => {
+    prompt("Copy this personal profile link:", link);
+  });
+}
+
+async function saveProfileFromForm(e) {
+  e.preventDefault();
+  const form = e.target;
+  const name = form.profileName.value.trim();
+  if (!name) return;
+
+  const pinField = form.adminPin ? form.adminPin.value.trim() : "";
+  if (pinField) {
+    profileStore.adminPin = pinField;
+    sessionStorage.setItem("recipe_app_admin_pin", pinField);
+  }
+
+  const payload = {
+    adminPin: profileStore.adminPin,
+    profile: {
+      id: form.profileId.value.trim() || name,
+      name,
+      emoji: form.profileEmoji.value.trim() || "🍽️",
+      members: form.profileMembers.value.trim(),
+      subtitle: form.profileSubtitle.value.trim(),
+      dietary: {
+        glutenFree: form.dietGlutenFree.checked,
+        dairyFree: form.dietDairyFree.checked,
+        noSourCream: form.dietNoSourCream.checked,
+        noSeafood: form.dietNoSeafood.checked,
+        vegetarian: form.dietVegetarian.checked,
+        nutFree: form.dietNutFree.checked,
+        lowCarb: form.dietLowCarb.checked,
+        seafoodSwapBar: form.dietSeafoodSwapBar.checked,
+        dislikes: form.dietDislikes.value.trim()
+      }
+    }
+  };
+
+  try {
+    const res = await fetch(`${API_BASE}/api/profiles`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Pin": profileStore.adminPin || ""
+      },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      showToast(data.error || "Could not save profile.");
+      return;
+    }
+    profileStore.profiles = data.profiles;
+    profileStore.editingProfileId = null;
+    showToast(`Saved profile "${data.profile.name}"!`);
+    renderModal();
+    renderApp();
+  } catch (err) {
+    showToast("Could not reach server to save profile.");
+  }
+}
+
+async function deleteProfileById(profileId) {
+  if (profileId === "dawn") return;
+  if (!confirm(`Delete profile "${profileId}" and its saved meal plan?`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/profiles?id=${encodeURIComponent(profileId)}`, {
+      method: "DELETE",
+      headers: { "X-Admin-Pin": profileStore.adminPin || "" }
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      showToast(data.error || "Could not delete profile (check Admin PIN).");
+      return;
+    }
+    profileStore.profiles = data.profiles;
+    if (profileStore.activeProfileId === profileId) {
+      await switchProfile("dawn");
+    } else {
+      renderModal();
+      renderApp();
+    }
+    showToast("Profile deleted.");
+  } catch (_) {
+    showToast("Could not reach server to delete profile.");
+  }
+}
+
+async function saveAdminPinSetting(e) {
+  e.preventDefault();
+  const form = e.target;
+  const currentPin = (form.currentPin ? form.currentPin.value.trim() : "") || profileStore.adminPin || "";
+  const newPin = form.newPin.value.trim();
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/pin`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Pin": currentPin
+      },
+      body: JSON.stringify({ currentPin, newPin })
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      showToast(data.error || "Could not update PIN.");
+      return;
+    }
+    profileStore.hasPin = Boolean(data.hasPin);
+    profileStore.adminPin = newPin;
+    if (newPin) {
+      sessionStorage.setItem("recipe_app_admin_pin", newPin);
+    } else {
+      sessionStorage.removeItem("recipe_app_admin_pin");
+    }
+    showToast(profileStore.hasPin ? "Admin PIN updated!" : "Admin PIN removed.");
+    renderModal();
+  } catch (_) {
+    showToast("Could not reach server to update PIN.");
+  }
 }
 
 // ============================================================================
@@ -288,27 +579,75 @@ function classifyGroceryAisle(itemText) {
 function parseAndConvertIngredientLine(rawLine) {
   let line = rawLine.trim().replace(/^[-•*]\s*/, "");
   let appliedNotes = [];
+  const d = getActiveDietary();
 
-  const swapRules = [
-    { regex: /\b(salted |unsalted )?butter\b/gi, replacement: "Plant-Based Butter (Country Crock Plant Butter)", note: "100% Dairy-Free swap" },
-    { regex: /\bsour cream\b|\bcream cheese\b/gi, replacement: "Savory Broth-Velouté Splash (GF Broth + 1 tbsp Plant Butter + splash Oat Milk)", note: "Husband-Approved: Zero Sour Cream / Cream Cheese!" },
-    { regex: /\ball[- ]purpose flour\b|\bplain flour\b|\bflour\b/gi, replacement: "Bob's Red Mill 1-to-1 Gluten-Free Flour", note: "100% Gluten-Free swap" },
-    { regex: /\bheavy (whipping )?cream\b|\bwhipping cream\b/gi, replacement: "Unsweetened Plain Oat Milk + 1 tsp Cornstarch", note: "Light & Silky DF swap" },
-    { regex: /\bhalf[- ]and[- ]half\b|\bwhole milk\b|\bmilk\b/gi, replacement: "Unsweetened Plain Oat Milk", note: "100% Dairy-Free" },
-    { regex: /\bcheddar( cheese)?\b|\bmozzarella\b|\bparmesan\b|\bmonterey jack\b/gi, replacement: "Violife/Miyoko's Dairy-Free Shreds (or Nutritional Yeast)", note: "100% Dairy-Free" },
-    { regex: /\bsoy sauce\b/gi, replacement: "San-J Gluten-Free Tamari", note: "Certified GF (no wheat)" },
-    { regex: /\begg noodles\b/gi, replacement: "Jovial Gluten-Free Egg Tagliatelle Noodles", note: "100% Gluten-Free" },
-    { regex: /\bspaghetti\b|\bpenne\b|\brotini\b|\bpasta\b/gi, replacement: "Barilla Gluten-Free Pasta", note: "100% Gluten-Free" },
-    { regex: /\bbreadcrumbs\b|\bpanko\b/gi, replacement: "4C Gluten-Free Breadcrumbs", note: "100% Gluten-Free" },
-    { regex: /\bpretzels\b/gi, replacement: "Snyder's Gluten-Free Pretzels", note: "100% Gluten-Free" }
-  ];
+  const swapRules = [];
+  if (d.dairyFree) {
+    swapRules.push(
+      { regex: /\b(salted |unsalted )?butter\b/gi, replacement: "Plant-Based Butter (Country Crock Plant Butter)", note: "Dairy-Free swap" },
+      { regex: /\bheavy (whipping )?cream\b|\bwhipping cream\b/gi, replacement: "Unsweetened Plain Oat Milk + 1 tsp Cornstarch", note: "Dairy-Free swap" },
+      { regex: /\bhalf[- ]and[- ]half\b|\bwhole milk\b|\bmilk\b/gi, replacement: "Unsweetened Plain Oat Milk", note: "Dairy-Free" },
+      { regex: /\bcheddar( cheese)?\b|\bmozzarella\b|\bparmesan\b|\bmonterey jack\b/gi, replacement: "Violife/Miyoko's Dairy-Free Shreds (or Nutritional Yeast)", note: "Dairy-Free" }
+    );
+  }
+  if (d.noSourCream) {
+    swapRules.push(
+      { regex: /\bsour cream\b|\bcream cheese\b/gi, replacement: "Savory Broth-Velouté Splash (Broth + 1 tbsp Butter/Oil + splash Oat Milk)", note: "No Sour Cream / Cream Cheese" }
+    );
+  }
+  if (d.glutenFree) {
+    swapRules.push(
+      { regex: /\ball[- ]purpose flour\b|\bplain flour\b|\bflour\b/gi, replacement: "Bob's Red Mill 1-to-1 Gluten-Free Flour", note: "Gluten-Free swap" },
+      { regex: /\bsoy sauce\b/gi, replacement: "San-J Gluten-Free Tamari", note: "Certified GF (no wheat)" },
+      { regex: /\begg noodles\b/gi, replacement: "Jovial Gluten-Free Egg Tagliatelle Noodles", note: "Gluten-Free" },
+      { regex: /\bspaghetti\b|\bpenne\b|\brotini\b|\bpasta\b/gi, replacement: "Barilla Gluten-Free Pasta", note: "Gluten-Free" },
+      { regex: /\bbreadcrumbs\b|\bpanko\b/gi, replacement: "4C Gluten-Free Breadcrumbs", note: "Gluten-Free" },
+      { regex: /\bpretzels\b/gi, replacement: "Snyder's Gluten-Free Pretzels", note: "Gluten-Free" }
+    );
+  }
+  if (d.vegetarian) {
+    swapRules.push(
+      { regex: /\bground beef\b|\bsirloin\b|\bsteak\b|\bbeef\b/gi, replacement: "Plant-Based Crumbles or Lentils/Mushrooms", note: "Vegetarian swap" },
+      { regex: /\bchicken breasts?\b|\bchicken tenders?\b|\bchicken\b/gi, replacement: "Extra-Firm Tofu or Chickpeas", note: "Vegetarian swap" },
+      { regex: /\bbeef broth\b|\bchicken broth\b|\bchicken stock\b/gi, replacement: "Vegetable Broth", note: "Vegetarian swap" },
+      { regex: /\bbacon\b|\bsausage\b|\bpork\b/gi, replacement: "Smoked Tempeh or Plant-Based Sausage", note: "Vegetarian swap" }
+    );
+  }
+  if (d.noSeafood) {
+    swapRules.push(
+      { regex: /\bsalmon\b|\bshrimp\b|\bcod\b|\btilapia\b|\btuna\b|\bfish\b/gi, replacement: d.vegetarian ? "Crispy Tofu or Hearts of Palm" : "Chicken Breast Tenders or Sirloin Bites", note: "No-Seafood swap" }
+    );
+  }
+  if (d.nutFree) {
+    swapRules.push(
+      { regex: /\bpeanut butter\b|\balmond butter\b/gi, replacement: "SunButter (Sunflower Seed Butter)", note: "Nut-Free swap" },
+      { regex: /\balmond milk\b/gi, replacement: "Oat Milk or Soy Milk", note: "Nut-Free swap" },
+      { regex: /\balmonds?\b|\bwalnuts?\b|\bpecans?\b|\bcashews?\b|\bpeanuts?\b/gi, replacement: "Roasted Pumpkin Seeds (Pepitas)", note: "Nut-Free swap" }
+    );
+  }
+  if (d.lowCarb) {
+    swapRules.push(
+      { regex: /\bwhite rice\b|\bbrown rice\b|\brice\b/gi, replacement: "Riced Cauliflower", note: "Low-Carb swap" },
+      { regex: /\btortillas?\b/gi, replacement: "Low-Carb Wraps or Crisp Lettuce Cups", note: "Low-Carb swap" },
+      { regex: /\bpotato(es)?\b/gi, replacement: "Roasted Radishes or Cauliflower Mash", note: "Low-Carb swap" }
+    );
+  }
 
   swapRules.forEach(rule => {
     if (rule.regex.test(line)) {
       line = line.replace(rule.regex, rule.replacement);
-      appliedNotes.push(rule.note);
+      if (!appliedNotes.includes(rule.note)) appliedNotes.push(rule.note);
     }
   });
+
+  if (d.dislikes) {
+    const dislikeTerms = d.dislikes.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+    dislikeTerms.forEach(term => {
+      if (line.toLowerCase().includes(term)) {
+        appliedNotes.push(`⚠️ Contains "${term}" (Dislike/Avoid)`);
+      }
+    });
+  }
 
   // Extract leading quantity like "2 lbs", "1/2 cup", "3 cloves", "1 can (15 oz)"
   const qtyMatch = line.match(/^((?:\d+\s*\/\s*\d+|\d+(?:\.\d+)?|[½⅓¼⅔¾])(?:\s*(?:to|-)\s*\d+)?\s*(?:lbs?|pounds?|oz|ounces?|cups?|tbsp|tablespoons?|tsp|teaspoons?|cans?(?:\s*\([^)]+\))?|cloves?|medium|large|small|slices?|bunche?s?|stalks?|jars?|packs?|boxes?|fillets?|ears?)?)\b\s*(?:of\s+)?(.+)$/i);
@@ -326,7 +665,7 @@ function parseAndConvertIngredientLine(rawLine) {
     item,
     amount,
     aisle,
-    note: appliedNotes.length ? appliedNotes.join(" • ") : "100% GF/DF Safe"
+    note: appliedNotes.length ? appliedNotes.join(" • ") : "Matches Household Preferences"
   };
 }
 
@@ -985,6 +1324,36 @@ function buildGroceryGroups() {
 }
 
 function renderFamilyConfigBar() {
+  const profile = getActiveProfile();
+  const d = getActiveDietary();
+
+  if (!d.seafoodSwapBar && profile.id !== "dawn") {
+    const activeRules = [];
+    if (d.glutenFree) activeRules.push("🌾 Gluten-Free");
+    if (d.dairyFree) activeRules.push("🥛 Dairy-Free");
+    if (d.noSourCream) activeRules.push("🚫 No Sour Cream/Cream Cheese");
+    if (d.vegetarian) activeRules.push("🥬 Vegetarian");
+    if (d.noSeafood) activeRules.push("🐟 No Seafood");
+    if (d.nutFree) activeRules.push("🥜 Nut-Free");
+    if (d.lowCarb) activeRules.push("🥑 Low-Carb");
+
+    return `
+      <div class="bg-white rounded-3xl border-2 border-amber-300/80 p-5 mb-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900">⚙️ ${profile.name} Rules</span>
+          <h3 class="text-base font-extrabold text-stone-900 mt-1">Active Dietary Preferences & Auto-Swaps</h3>
+          <p class="text-xs text-stone-600 mt-1">
+            ${activeRules.length ? activeRules.join(" • ") : "Standard Household (No dietary restrictions enabled)"}
+            ${d.dislikes ? ` • <strong>Avoid:</strong> ${d.dislikes}` : ""}
+          </p>
+        </div>
+        <button onclick="openProfileManager('${profile.id}')" class="shrink-0 bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold px-4 py-2.5 rounded-xl transition">
+          ✏️ Edit Dietary Rules
+        </button>
+      </div>
+    `;
+  }
+
   const graceOptionsHtml = Object.entries(window.GRACE_SWAP_OPTIONS).map(([k, v]) => `
     <option value="${k}" ${state.familyPrefs.graceSwapKey === k ? "selected" : ""}>${v.label}</option>
   `).join("");
@@ -1643,9 +2012,167 @@ function renderConverterAndLibraryView() {
   `;
 }
 
+function renderProfileManagerModal() {
+  const active = getActiveProfile();
+  const isNew = profileStore.editingProfileId === "__new__";
+  const editing = isNew
+    ? {
+        id: "",
+        name: "",
+        emoji: "🍽️",
+        members: "",
+        subtitle: "",
+        dietary: {
+          glutenFree: false,
+          dairyFree: false,
+          noSourCream: false,
+          noSeafood: false,
+          vegetarian: false,
+          nutFree: false,
+          lowCarb: false,
+          seafoodSwapBar: false,
+          dislikes: ""
+        }
+      }
+    : profileStore.profiles.find(p => p.id === profileStore.editingProfileId);
+
+  const profilesListHtml = profileStore.profiles.map(p => {
+    const isCurrent = p.id === active.id;
+    const d = p.dietary || {};
+    const tags = [
+      d.glutenFree ? "GF" : null,
+      d.dairyFree ? "DF" : null,
+      d.vegetarian ? "Veg" : null,
+      d.noSeafood ? "No Seafood" : null,
+      d.nutFree ? "Nut-Free" : null,
+      d.lowCarb ? "Low-Carb" : null
+    ].filter(Boolean);
+
+    return `
+      <div class="p-4 rounded-2xl border ${isCurrent ? "border-amber-500 bg-amber-50/60" : "border-stone-200 bg-white"} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xl">${p.emoji || "🍽️"}</span>
+            <h4 class="font-extrabold text-stone-900 text-sm">${p.name}</h4>
+            ${isCurrent ? `<span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-900 text-white">Active</span>` : ""}
+            ${tags.map(t => `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">${t}</span>`).join("")}
+          </div>
+          <p class="text-xs text-stone-500 mt-1 truncate">
+            ${p.members ? `Household: ${p.members} • ` : ""}Link: <code class="bg-stone-100 px-1.5 py-0.5 rounded">?profile=${p.id}</code>
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          ${!isCurrent ? `<button onclick="switchProfile('${p.id}')" class="bg-amber-900 hover:bg-amber-800 text-white text-xs font-bold px-3 py-1.5 rounded-xl">Open</button>` : ""}
+          <button onclick="copyProfileLink('${p.id}')" class="bg-sky-100 hover:bg-sky-200 text-sky-900 text-xs font-bold px-3 py-1.5 rounded-xl">🔗 Share Link</button>
+          <button onclick="openProfileManager('${p.id}')" class="bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold px-3 py-1.5 rounded-xl">✏️ Edit</button>
+          ${p.id !== "dawn" ? `<button onclick="deleteProfileById('${p.id}')" class="bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold px-2.5 py-1.5 rounded-xl">🗑️</button>` : ""}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  const formHtml = editing ? `
+    <form onsubmit="saveProfileFromForm(event)" class="space-y-4 mt-4 bg-stone-50 border border-stone-200 rounded-2xl p-4">
+      <div class="flex items-center justify-between">
+        <h4 class="font-extrabold text-stone-900 text-sm">${isNew ? "✨ Create New Household Profile" : `✏️ Editing "${editing.name}"`}</h4>
+        <button type="button" onclick="openProfileManager(null)" class="text-xs font-bold text-stone-500 hover:text-stone-800">Cancel Edit</button>
+      </div>
+      <input type="hidden" name="profileId" value="${editing.id || ""}" />
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="sm:col-span-2">
+          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Profile / Kitchen Name *</label>
+          <input name="profileName" required value="${(editing.name || "").replace(/"/g, "&quot;")}" placeholder="e.g. Grace's Table" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Emoji</label>
+          <input name="profileEmoji" value="${(editing.emoji || "🍽️").replace(/"/g, "&quot;")}" placeholder="🍽️" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Household Members</label>
+          <input name="profileMembers" value="${(editing.members || "").replace(/"/g, "&quot;")}" placeholder="e.g. Grace & Friends" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Header Subtitle (Optional)</label>
+          <input name="profileSubtitle" value="${(editing.subtitle || "").replace(/"/g, "&quot;")}" placeholder="Custom subtitle under title" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-[11px] font-bold uppercase text-stone-600 mb-2">Dietary Preferences & Auto-Swaps</label>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-semibold text-stone-800">
+          <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietGlutenFree" ${editing.dietary?.glutenFree ? "checked" : ""} /> Gluten-Free</label>
+          <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietDairyFree" ${editing.dietary?.dairyFree ? "checked" : ""} /> Dairy-Free</label>
+          <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietNoSourCream" ${editing.dietary?.noSourCream ? "checked" : ""} /> No Sour Cream</label>
+          <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietVegetarian" ${editing.dietary?.vegetarian ? "checked" : ""} /> Vegetarian</label>
+          <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietNoSeafood" ${editing.dietary?.noSeafood ? "checked" : ""} /> No Seafood</label>
+          <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietNutFree" ${editing.dietary?.nutFree ? "checked" : ""} /> Nut-Free</label>
+          <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietLowCarb" ${editing.dietary?.lowCarb ? "checked" : ""} /> Low-Carb / Keto</label>
+          <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietSeafoodSwapBar" ${editing.dietary?.seafoodSwapBar ? "checked" : ""} /> Seafood Swap Bar</label>
+        </div>
+      </div>
+      <div>
+        <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Dislikes / Ingredients to Flag (comma-separated)</label>
+        <input name="dietDislikes" value="${(editing.dietary?.dislikes || "").replace(/"/g, "&quot;")}" placeholder="e.g. mushrooms, olives, cilantro" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+      </div>
+      ${profileStore.hasPin ? `
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Admin PIN (required to save)</label>
+          <input type="password" name="adminPin" value="${profileStore.adminPin}" placeholder="Enter Admin PIN" class="w-full sm:w-48 text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+        </div>
+      ` : ""}
+      <div class="flex justify-end gap-2">
+        <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-5 py-2.5 rounded-xl">💾 Save Profile</button>
+      </div>
+    </form>
+  ` : "";
+
+  return `
+    <div class="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target === this) closeProfileManager()">
+      <div class="bg-white rounded-3xl max-w-3xl w-full p-6 md:p-8 shadow-2xl border border-stone-200 max-h-[90vh] flex flex-col">
+        <div class="flex items-start justify-between gap-4 pb-4 border-b border-stone-200">
+          <div>
+            <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">👨‍👩‍👧‍👦 Household Profiles & Admin</span>
+            <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Family Profiles & Dietary Rules</h2>
+            <p class="text-xs text-stone-500 mt-1">Each profile has its own meal plan, grocery list, dietary auto-swaps, and personal share link.</p>
+          </div>
+          <button onclick="closeProfileManager()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-2">✕</button>
+        </div>
+
+        <div class="overflow-y-auto flex-1 py-4 space-y-3 pr-1">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500">Saved Households (${profileStore.profiles.length})</h3>
+            <button onclick="openProfileManager('__new__')" class="bg-amber-900 hover:bg-amber-800 text-white text-xs font-bold px-3.5 py-2 rounded-xl">+ New Profile</button>
+          </div>
+          ${profilesListHtml}
+          ${formHtml}
+
+          <form onsubmit="saveAdminPinSetting(event)" class="mt-4 pt-4 border-t border-stone-200 flex flex-wrap items-end gap-2">
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">
+                ${profileStore.hasPin ? "🔒 Change or Clear Admin PIN" : "🔓 Optional Admin PIN (lock profile edits)"}
+              </label>
+              <div class="flex flex-wrap gap-2">
+                ${profileStore.hasPin ? `<input type="password" name="currentPin" value="${profileStore.adminPin}" placeholder="Current PIN" class="text-xs rounded-xl border border-stone-300 px-3 py-1.5 bg-white w-32" />` : ""}
+                <input type="password" name="newPin" placeholder="${profileStore.hasPin ? "New PIN (blank to clear)" : "Set Admin PIN"}" class="text-xs rounded-xl border border-stone-300 px-3 py-1.5 bg-white w-44" />
+                <button type="submit" class="bg-stone-800 hover:bg-stone-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-xl">Save PIN</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderModal() {
   const modalRoot = document.getElementById("recipe-modal-root");
   if (!modalRoot) return;
+
+  if (profileStore.showModal) {
+    modalRoot.innerHTML = renderProfileManagerModal();
+    return;
+  }
 
   // 1. Dropdown List Manager Modal
   if (state.showDropdownManager) {
@@ -1899,10 +2426,72 @@ function renderModal() {
   `;
 }
 
+function renderHeaderForProfile() {
+  const profile = getActiveProfile();
+  const d = profile.dietary || {};
+  const isDawn = profile.id === "dawn";
+
+  document.title = `${profile.name} — Meal Planner & Grocery Hub`;
+
+  const emojiEl = document.getElementById("header-emoji");
+  if (emojiEl) emojiEl.textContent = profile.emoji || "🍽️";
+
+  const titleEl = document.getElementById("header-title");
+  if (titleEl) titleEl.textContent = profile.name;
+
+  const badgesEl = document.getElementById("header-badges");
+  if (badgesEl) {
+    const badges = [];
+    if (d.glutenFree && d.dairyFree) {
+      badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900">100% GF & DF</span>`);
+    } else {
+      if (d.glutenFree) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900">Gluten-Free</span>`);
+      if (d.dairyFree) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900">Dairy-Free</span>`);
+    }
+    if (d.noSourCream) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900">🚫 No Sour Cream / Cream Cheese</span>`);
+    if (d.vegetarian) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-lime-100 text-lime-900">🥬 Vegetarian</span>`);
+    if (d.noSeafood) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-900">🚫 No Seafood</span>`);
+    if (d.nutFree) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-900">🥜 Nut-Free</span>`);
+    if (d.lowCarb) badges.push(`<span class="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-900">🥑 Low-Carb</span>`);
+    badgesEl.innerHTML = badges.join("");
+  }
+
+  const subtitleEl = document.getElementById("header-subtitle");
+  if (subtitleEl) {
+    if (profile.subtitle) {
+      subtitleEl.textContent = profile.subtitle;
+    } else if (isDawn) {
+      subtitleEl.innerHTML = `<strong>❤️ Dawn, Husband, Grace & Mom</strong> • <strong>🐟 Seasoned Salmon/Shrimp + Grace's Swap</strong> • <strong>🍠 Sweet Potato Split</strong>`;
+    } else {
+      const parts = [];
+      if (profile.members) parts.push(`❤️ ${profile.members}`);
+      if (d.dislikes) parts.push(`🚫 Avoid: ${d.dislikes}`);
+      subtitleEl.textContent = parts.join(" • ") || "Personalized Weekly Meal Plan & Grocery List";
+    }
+  }
+
+  const controlsEl = document.getElementById("header-profile-controls");
+  if (controlsEl) {
+    const optionsHtml = profileStore.profiles.map(p =>
+      `<option value="${p.id}" ${p.id === profile.id ? "selected" : ""}>${p.emoji || "🍽️"} ${p.name}</option>`
+    ).join("");
+    controlsEl.innerHTML = `
+      <select onchange="switchProfile(this.value)" title="Switch Household Profile" class="text-xs font-bold rounded-full border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-stone-700 cursor-pointer">
+        ${optionsHtml}
+      </select>
+      <button onclick="openProfileManager()" title="Manage Profiles & Dietary Rules" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-stone-900 hover:bg-stone-800 text-white transition">
+        ⚙️ Profiles
+      </button>
+    `;
+  }
+}
+
 function renderApp() {
+  renderHeaderForProfile();
+  const isDawn = getActiveProfile().id === "dawn";
   const navTabs = [
-    { id: "planner", label: "📅 Dawn's Weekly Plan" },
-    { id: "grocery", label: "🛒 Mom's Grocery List" },
+    { id: "planner", label: isDawn ? "📅 Dawn's Weekly Plan" : "📅 Weekly Plan" },
+    { id: "grocery", label: isDawn ? "🛒 Mom's Grocery List" : "🛒 Grocery List" },
     { id: "helpers", label: "🤝 Family Prep Tasks" },
     { id: "converter", label: "🌐 Pull Online Recipe & Custom Creator" }
   ];
