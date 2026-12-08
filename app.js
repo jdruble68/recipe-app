@@ -1543,25 +1543,46 @@ function renderPlannerView() {
     `;
   }).join("");
 
+  const profile = getActiveProfile();
+  const d = getActiveDietary();
+  const isDawn = profile.id === "dawn";
+  const dietLabels = [];
+  if (d.glutenFree && d.dairyFree) dietLabels.push("100% GF & DF");
+  else {
+    if (d.glutenFree) dietLabels.push("Gluten-Free");
+    if (d.dairyFree) dietLabels.push("Dairy-Free");
+  }
+  if (d.noSourCream) dietLabels.push("No Sour Cream");
+  if (d.vegetarian) dietLabels.push("Vegetarian");
+  if (d.noSeafood) dietLabels.push("No Seafood");
+  if (d.nutFree) dietLabels.push("Nut-Free");
+  if (d.lowCarb) dietLabels.push("Low-Carb");
+
   return `
     <!-- Quick Action Bar -->
     <div class="bg-gradient-to-r from-amber-900 via-amber-800 to-stone-900 text-white rounded-3xl p-6 mb-5 shadow-md">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <div class="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-full bg-amber-700/60 text-amber-100 text-xs font-semibold mb-2">
-            <span>❤️ Dawn's Family Meal Hub</span> • <span>100% GF & DF</span> • <span>🍗 Grace's Swap</span> • <span>🛒 Mom's Auto-List</span>
+            ${isDawn
+              ? `<span>❤️ Dawn's Family Meal Hub</span> • <span>100% GF & DF</span> • <span>🍗 Grace's Swap</span> • <span>🛒 Mom's Auto-List</span>`
+              : `<span>${profile.emoji || "🍽️"} ${profile.name}</span> • <span>${dietLabels.length ? dietLabels.join(" • ") : "Custom Meal Hub"}</span> • <span>🛒 Auto-List</span>`
+            }
           </div>
-          <h2 class="text-2xl font-extrabold tracking-tight">Dawn's Weekly Family Dinner Plan</h2>
+          <h2 class="text-2xl font-extrabold tracking-tight">${isDawn ? "Dawn's Weekly Family Dinner Plan" : `${profile.name} Weekly Dinner Plan`}</h2>
           <p class="text-amber-100/90 text-sm mt-1 max-w-2xl">
-            Built for <strong>Dawn</strong>, <strong>Husband</strong>, <strong>Grace</strong>, and <strong>Mom</strong>: 100% Gluten-Free & Dairy-Free, boldly seasoned salmon & shrimp with Grace's non-seafood swap, Sweet Potato splits for Dawn & Mom, and zero sour cream or cream cheese!
+            ${isDawn
+              ? `Built for <strong>Dawn</strong>, <strong>Husband</strong>, <strong>Grace</strong>, and <strong>Mom</strong>: 100% Gluten-Free & Dairy-Free, boldly seasoned salmon & shrimp with Grace's non-seafood swap, Sweet Potato splits for Dawn & Mom, and zero sour cream or cream cheese!`
+              : `Tailored for <strong>${profile.members || profile.name}</strong>${dietLabels.length ? ` (${dietLabels.join(", ")})` : ""}${d.dislikes ? ` — avoiding <strong>${d.dislikes}</strong>` : ""}. Plan your week and auto-build an aisle-sorted grocery list!`
+            }
           </p>
         </div>
         <div class="flex flex-wrap gap-2.5 shrink-0">
           <button onclick="autoPlanWeek('family-regulars')" class="bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-sm px-4 py-2.5 rounded-xl shadow transition flex items-center gap-1.5">
-            ❤️ Our Family Regulars Week
+            ❤️ ${isDawn ? "Our Family Regulars Week" : "Family Favorites Week"}
           </button>
           <button onclick="autoPlanWeek('exam-week')" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-sm px-4 py-2.5 rounded-xl shadow transition flex items-center gap-1.5">
-            ⚡ Heavy School/Work Week
+            ⚡ ${isDawn ? "Heavy School/Work Week" : "Quick & Easy Week"}
           </button>
           <button onclick="openDropdownManager()" class="bg-white/15 hover:bg-white/25 text-white font-semibold text-sm px-4 py-2.5 rounded-xl border border-white/20 transition flex items-center gap-1.5">
             📋 Edit / Remove Dropdown List (${state.recipes.length})
@@ -1573,19 +1594,30 @@ function renderPlannerView() {
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-4 border-t border-white/15 text-xs">
         <div class="bg-white/10 rounded-xl p-3">
           <span class="text-amber-200 block">Planned Dinners</span>
-          <strong class="text-lg text-white">${plannedCount} Nights</strong> <span class="text-amber-100/80">(GF/DF & No Sour Cream)</span>
+          <strong class="text-lg text-white">${plannedCount} Nights</strong> <span class="text-amber-100/80">${isDawn ? "(GF/DF & No Sour Cream)" : "(This Week)"}</span>
         </div>
-        <div class="bg-white/10 rounded-xl p-3">
-          <span class="text-amber-200 block">🐟 Salmon/Shrimp + Grace Swap</span>
-          <strong class="text-lg text-white">${fishSwapCount} Nights</strong> <span class="text-amber-100/80">(${graceSwap.label.split(' ')[1]})</span>
-        </div>
-        <div class="bg-white/10 rounded-xl p-3">
-          <span class="text-amber-200 block">🍠 Sweet Potato Splits</span>
-          <strong class="text-lg text-white">${potatoSplitCount} Nights</strong> <span class="text-amber-100/80">(Dawn & Mom)</span>
-        </div>
+        ${isDawn || d.seafoodSwapBar ? `
+          <div class="bg-white/10 rounded-xl p-3">
+            <span class="text-amber-200 block">🐟 Salmon/Shrimp + Grace Swap</span>
+            <strong class="text-lg text-white">${fishSwapCount} Nights</strong> <span class="text-amber-100/80">(${graceSwap.label.split(' ')[1]})</span>
+          </div>
+          <div class="bg-white/10 rounded-xl p-3">
+            <span class="text-amber-200 block">🍠 Sweet Potato Splits</span>
+            <strong class="text-lg text-white">${potatoSplitCount} Nights</strong> <span class="text-amber-100/80">(Dawn & Mom)</span>
+          </div>
+        ` : `
+          <div class="bg-white/10 rounded-xl p-3">
+            <span class="text-amber-200 block">🥗 Active Dietary Mode</span>
+            <strong class="text-sm text-white">${dietLabels.length ? dietLabels.join(", ") : "Standard"}</strong>
+          </div>
+          <div class="bg-white/10 rounded-xl p-3">
+            <span class="text-amber-200 block">🚫 Flagged / Avoid</span>
+            <strong class="text-sm text-white">${d.dislikes || "None set"}</strong>
+          </div>
+        `}
         <div class="bg-white/10 rounded-xl p-3">
           <span class="text-amber-200 block">⚡ Crockpot / Low-Effort</span>
-          <strong class="text-lg text-white">${lowEnergyCount} Nights</strong> <span class="text-amber-100/80">(School Relief)</span>
+          <strong class="text-lg text-white">${lowEnergyCount} Nights</strong> <span class="text-amber-100/80">${isDawn ? "(School Relief)" : "(Easy Nights)"}</span>
         </div>
       </div>
     </div>
@@ -1600,6 +1632,8 @@ function renderPlannerView() {
 }
 
 function renderGroceryView() {
+  const profile = getActiveProfile();
+  const isDawn = profile.id === "dawn";
   const groups = buildGroceryGroups();
   const aisles = Object.keys(groups).sort();
 
@@ -1658,15 +1692,22 @@ function renderGroceryView() {
     <div class="bg-white rounded-3xl border border-stone-200 p-6 mb-6 shadow-sm">
       <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <span class="text-xs font-bold uppercase tracking-wider text-amber-800 bg-amber-100 px-3 py-1 rounded-full">🛒 Tailored for Mom (Primary Shopper)</span>
-          <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Mom's Aisle-Grouped GF/DF Grocery List</h2>
+          <span class="text-xs font-bold uppercase tracking-wider text-amber-800 bg-amber-100 px-3 py-1 rounded-full">
+            ${isDawn ? "🛒 Tailored for Mom (Primary Shopper)" : "🛒 Auto-Sorted by Store Aisle"}
+          </span>
+          <h2 class="text-2xl font-extrabold text-stone-900 mt-2">
+            ${isDawn ? "Mom's Aisle-Grouped GF/DF Grocery List" : `${profile.name} Grocery List`}
+          </h2>
           <p class="text-sm text-stone-600 mt-1">
-            Automatically combines every ingredient from Dawn's planned & custom dinners—including <strong>Sweet Potatoes for Dawn & Mom</strong>, <strong>Regular Potatoes for Husband & Grace</strong>, and <strong>Grace's configured swap protein (${getGraceSwapConfig().label})</strong>!
+            ${isDawn
+              ? `Automatically combines every ingredient from Dawn's planned & custom dinners—including <strong>Sweet Potatoes for Dawn & Mom</strong>, <strong>Regular Potatoes for Husband & Grace</strong>, and <strong>Grace's configured swap protein (${getGraceSwapConfig().label})</strong>!`
+              : `Automatically combines every ingredient from ${profile.name}'s planned & custom dinners with your active dietary swaps applied.`
+            }
           </p>
         </div>
         <div class="flex flex-wrap gap-2 shrink-0">
           <button onclick="copyGroceryListToClipboard()" class="bg-amber-800 hover:bg-amber-900 text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-sm transition">
-            📋 Copy / Text List to Mom
+            📋 ${isDawn ? "Copy / Text List to Mom" : "Copy / Text Grocery List"}
           </button>
           <button onclick="window.print()" class="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-sm px-4 py-2.5 rounded-xl transition">
             🖨️ Print List
@@ -1700,7 +1741,7 @@ function renderGroceryView() {
     <!-- Mom's Label-Checking Cheat Sheet for This Week -->
     <div class="bg-amber-50 border border-amber-200 rounded-2xl p-5 mb-6">
       <h3 class="font-bold text-amber-950 text-base flex items-center gap-2 mb-3">
-        <span>🛡️</span> Mom's Hidden Gluten & Dairy Label Guide for This Week's Meals
+        <span>🛡️</span> ${isDawn ? "Mom's Hidden Gluten & Dairy Label Guide for This Week's Meals" : "Ingredient & Swap Notes for This Week's Meals"}
       </h3>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
         ${safetyTips.map(st => `
@@ -1802,6 +1843,9 @@ function updateRecipeSearchQuery(val) {
 }
 
 function renderConverterAndLibraryView() {
+  const profile = getActiveProfile();
+  const d = getActiveDietary();
+  const isDawn = profile.id === "dawn";
   const filtered = state.recipes.filter(r => {
     if (state.recipeFilter === "regulars" && !r.isFamilyRegular) return false;
     if (state.recipeFilter === "pioneer" && !r.isPioneerWoman) return false;
@@ -1953,21 +1997,24 @@ function renderConverterAndLibraryView() {
             👩‍🍳 Dawn's Custom Recipe Studio
           </span>
           <h3 class="text-xl font-extrabold mt-2 flex items-center gap-2">
-            Create Dawn's Own Recipe → Shopping List
+            ${isDawn ? "Create Dawn's Own Recipe → Shopping List" : `Create ${profile.name} Recipe → Shopping List`}
           </h3>
           <p class="text-xs text-amber-200/90 mt-1 mb-4">
-            Dawn can enter her own family creation or type a recipe from one of her cookbooks. Every ingredient is automatically converted to GF/DF (with zero sour cream/cream cheese), sorted into store aisles, and added to <strong>Mom's Grocery List</strong>!
+            ${isDawn
+              ? `Dawn can enter her own family creation or type a recipe from one of her cookbooks. Every ingredient is automatically converted to GF/DF (with zero sour cream/cream cheese), sorted into store aisles, and added to <strong>Mom's Grocery List</strong>!`
+              : `Enter your own family recipe or paste ingredients from a cookbook. Every ingredient is automatically checked against <strong>${profile.name}</strong>'s dietary rules, sorted into store aisles, and added to your <strong>Grocery List</strong>!`
+            }
           </p>
           <form id="custom-recipe-form" onsubmit="convertCookbookRecipe(event, false)" class="space-y-3">
             <div>
               <label class="block text-xs font-semibold text-amber-200 mb-1">Recipe Name</label>
-              <input id="conv-title" type="text" required placeholder="e.g., Dawn's Garlic-Herb Chicken or Ree's Goulash" class="w-full rounded-xl bg-white/10 border border-amber-700 px-3.5 py-2 text-sm text-white placeholder-amber-300/50 focus:outline-none focus:ring-2 focus:ring-amber-400" />
+              <input id="conv-title" type="text" required placeholder="${isDawn ? "e.g., Dawn's Garlic-Herb Chicken or Ree's Goulash" : "e.g., Garlic-Herb Chicken or Classic Chili"}" class="w-full rounded-xl bg-white/10 border border-amber-700 px-3.5 py-2 text-sm text-white placeholder-amber-300/50 focus:outline-none focus:ring-2 focus:ring-amber-400" />
             </div>
             <div class="grid grid-cols-2 gap-2">
               <div>
                 <label class="block text-xs font-semibold text-amber-200 mb-1">Collection Tag</label>
                 <select id="conv-author" class="w-full rounded-xl bg-amber-900 border border-amber-700 px-2.5 py-2 text-xs font-bold text-white">
-                  <option value="dawn">👩‍🍳 Dawn's Custom Recipe</option>
+                  <option value="dawn">👩‍🍳 ${isDawn ? "Dawn's Custom Recipe" : "Family Custom Recipe"}</option>
                   <option value="pioneer">🤠 Pioneer Woman</option>
                   <option value="hse">✨ How Sweet Eats</option>
                 </select>
@@ -1987,9 +2034,9 @@ function renderConverterAndLibraryView() {
               <label class="block text-xs font-semibold text-amber-200 mb-1">Cooking Steps / Notes for Family Helpers (Optional)</label>
               <textarea id="conv-steps" rows="2" placeholder="Season and bake at 400°F for 25 mins..." class="w-full rounded-xl bg-white/10 border border-amber-700 px-3.5 py-2 text-sm text-white placeholder-amber-300/50 focus:outline-none focus:ring-2 focus:ring-amber-400"></textarea>
             </div>
-            <div class="flex flex-col gap-2 pt-1 text-xs text-amber-100">
+            <div class="flex flex-col gap-2 pt-1 text-xs text-amber-100 ${isDawn || d.seafoodSwapBar ? "" : "hidden"}">
               <label class="flex items-center gap-2 cursor-pointer">
-                <input id="conv-potato" type="checkbox" checked class="rounded text-amber-500" />
+                <input id="conv-potato" type="checkbox" ${isDawn ? "checked" : ""} class="rounded text-amber-500" />
                 <span>🍠 Add Sweet Potato Split (2 Sweet Potatoes for Dawn & Mom + 3 Regular for Husband & Grace)</span>
               </label>
               <label class="flex items-center gap-2 cursor-pointer">
@@ -1999,10 +2046,10 @@ function renderConverterAndLibraryView() {
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
               <button type="submit" class="w-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs py-3 px-3 rounded-xl shadow transition">
-                ✨ Save to Dawn's Recipes
+                ✨ ${isDawn ? "Save to Dawn's Recipes" : "Save to My Recipes"}
               </button>
               <button type="button" onclick="convertCookbookRecipe(null, true)" class="w-full bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-extrabold text-xs py-3 px-3 rounded-xl shadow transition">
-                🛒 Save & Open Mom's Shopping List
+                🛒 ${isDawn ? "Save & Open Mom's Shopping List" : "Save & Open Grocery List"}
               </button>
             </div>
           </form>
@@ -2015,7 +2062,7 @@ function renderConverterAndLibraryView() {
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
         <div>
           <div class="flex items-center gap-3">
-            <h3 class="text-xl font-extrabold text-stone-900">Dawn's Saved Family Recipe Box (${filtered.length})</h3>
+            <h3 class="text-xl font-extrabold text-stone-900">${isDawn ? "Dawn's Saved Family Recipe Box" : `${profile.name} Recipe Box`} (${filtered.length})</h3>
             <button onclick="openDropdownManager()" class="text-xs bg-stone-800 hover:bg-stone-900 text-white font-bold px-3 py-1.5 rounded-xl">
               📋 Manage Dropdown List
             </button>
@@ -2029,8 +2076,8 @@ function renderConverterAndLibraryView() {
         </div>
         <div class="flex flex-wrap gap-2">
           <button onclick="state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'all' ? 'bg-amber-900 text-white' : 'bg-stone-100 text-stone-700'}">All (${state.recipes.length})</button>
-          <button onclick="state.recipeFilter='regulars'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900'}">❤️ Dawn's Regulars & Custom</button>
-          <button onclick="state.recipeFilter='fish'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'fish' ? 'bg-sky-800 text-white' : 'bg-sky-100 text-sky-900'}">🐟 Seasoned Salmon & Shrimp (+ Grace Swap)</button>
+          <button onclick="state.recipeFilter='regulars'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900'}">❤️ ${isDawn ? "Dawn's Regulars & Custom" : "Family Regulars & Custom"}</button>
+          ${isDawn || d.seafoodSwapBar ? `<button onclick="state.recipeFilter='fish'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'fish' ? 'bg-sky-800 text-white' : 'bg-sky-100 text-sky-900'}">🐟 Seasoned Salmon & Shrimp (+ Grace Swap)</button>` : ""}
           <button onclick="state.recipeFilter='pioneer'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'pioneer' ? 'bg-amber-900 text-white' : 'bg-amber-100 text-amber-900'}">🤠 Pioneer Woman</button>
           <button onclick="state.recipeFilter='hse'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'hse' ? 'bg-rose-800 text-white' : 'bg-rose-100 text-rose-900'}">✨ How Sweet Eats</button>
           <button onclick="state.recipeFilter='low'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'low' ? 'bg-amber-900 text-white' : 'bg-emerald-100 text-emerald-900'}">⚡ Slow Cooker / Zero Energy</button>
@@ -2390,6 +2437,9 @@ function renderModal() {
     return;
   }
 
+  const profile = getActiveProfile();
+  const d = getActiveDietary();
+  const isDawn = profile.id === "dawn";
   const graceSwap = getGraceSwapConfig();
   const seasoningConfig = getSeafoodSeasoningConfig();
 
@@ -2400,7 +2450,7 @@ function renderModal() {
           <div>
             <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">${r.energyLabel}</span>
             <h2 class="text-2xl font-extrabold text-stone-900 mt-2">${r.title}</h2>
-            <p class="text-xs text-stone-500 mt-1">Prep: <strong>${r.prepTime}</strong> • Cook: <strong>${r.cookTime}</strong> • Serves: <strong>4 Adults: Dawn, Husband, Grace & Mom</strong></p>
+            <p class="text-xs text-stone-500 mt-1">Prep: <strong>${r.prepTime}</strong> • Cook: <strong>${r.cookTime}</strong> • Serves: <strong>${isDawn ? "4 Adults: Dawn, Husband, Grace & Mom" : (profile.members || profile.name)}</strong></p>
           </div>
           <button onclick="closeRecipeModal()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-2">✕</button>
         </div>
@@ -2411,7 +2461,7 @@ function renderModal() {
               <strong>Note:</strong> ${r.cookbookNote}
             </div>
           ` : ""}
-          ${r.hasFishSwap ? `
+          ${(isDawn || d.seafoodSwapBar) && r.hasFishSwap ? `
             <div class="bg-sky-50 border border-sky-200 rounded-xl p-3 text-xs text-sky-950 space-y-2">
               <div>
                 <strong>🍗 Grace's Configured Swap (${graceSwap.label}):</strong> ${graceSwap.cookInstruction}
@@ -2419,13 +2469,13 @@ function renderModal() {
               ${seasoningConfig.boostNote ? `<div class="p-2 rounded-lg bg-amber-100/80 text-amber-950 font-semibold">🔥 ${seasoningConfig.boostNote}</div>` : ""}
             </div>
           ` : ""}
-          ${r.hasPotatoSplit ? `
+          ${isDawn && r.hasPotatoSplit ? `
             <div class="bg-orange-50 border border-orange-200 rounded-xl p-3 text-xs text-orange-950">
               <strong>🍠 Sweet Potato Split (Dawn & Mom vs. Husband & Grace):</strong> ${r.potatoSwapNote}
             </div>
           ` : ""}
           <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-950">
-            <strong>🛒 Mom's Shopping Tip:</strong> ${r.momShoppingTip}
+            <strong>🛒 ${isDawn ? "Mom's Shopping Tip" : "Shopping Tip"}:</strong> ${r.momShoppingTip}
           </div>
         </div>
 
@@ -2480,7 +2530,7 @@ function renderModal() {
           <div class="flex flex-wrap gap-2">
             <button onclick="openEditRecipeModal('${r.id}')" class="bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold px-4 py-2.5 rounded-xl">✏️ Edit Recipe</button>
             <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold px-3.5 py-2.5 rounded-xl">🗑️ Remove</button>
-            <button onclick="closeRecipeModal(); switchTab('grocery');" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl">🛒 Go to Mom's Grocery List</button>
+            <button onclick="closeRecipeModal(); switchTab('grocery');" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl">🛒 ${isDawn ? "Go to Mom's Grocery List" : "Go to Grocery List"}</button>
             <button onclick="closeRecipeModal()" class="bg-stone-900 hover:bg-stone-800 text-white text-sm font-bold px-5 py-2.5 rounded-xl">Done</button>
           </div>
         </div>
