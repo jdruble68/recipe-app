@@ -105,6 +105,7 @@ function getFreshStateForProfile(profile) {
     ] : [],
     checkedHelpers: {},
     recipeFilter: "all",
+    categoryFilter: "all",
     searchQuery: "",
     onlineSearchResults: [...OFFLINE_CHEF_CATALOG],
     isSearchingOnline: false,
@@ -281,6 +282,7 @@ let state = {
   ],
   checkedHelpers: {},
   recipeFilter: "all", // all | regulars | pioneer | hse | fish | low | potato
+  categoryFilter: "all", // all | chicken | beef | pork | seafood | pasta | soup | salad | vegetarian
   searchQuery: "",
   onlineSearchResults: [...OFFLINE_CHEF_CATALOG],
   isSearchingOnline: false,
@@ -1774,6 +1776,31 @@ function renderHelpersView() {
   `;
 }
 
+function matchesCategoryFilter(r, cat) {
+  if (!cat || cat === "all") return true;
+  const text = `${r.title || ""} ${r.category || ""} ${(r.ingredients || []).map(i => i.item || "").join(" ")}`.toLowerCase();
+  if (cat === "chicken") return /\bchicken\b/.test(text);
+  if (cat === "beef") return /\b(beef|steak|sirloin|chuck|meatball|meatloaf|brisket|roast)\b/.test(text);
+  if (cat === "pork") return /\b(pork|sausage|bacon|ham|pepperoni|salami)\b/.test(text);
+  if (cat === "seafood") return /\b(salmon|shrimp|fish|cod|tilapia|tuna|crab|scallop|seafood)\b/.test(text);
+  if (cat === "pasta") return /\b(pasta|spaghetti|penne|rotini|noodle|tagliatelle|lasagna|alfredo|orzo|macaroni)\b/.test(text);
+  if (cat === "soup") return /\b(soup|chili|stew|chowder|gumbo)\b/.test(text);
+  if (cat === "salad") return /\b(salad|bowl|taco|slaw)\b/.test(text);
+  if (cat === "vegetarian") return !/\b(chicken|beef|steak|sirloin|chuck|pork|sausage|bacon|ham|turkey|salmon|shrimp|fish|cod|tilapia|tuna|crab|scallop|meatball|meatloaf|pepperoni|salami)\b/.test(text);
+  return true;
+}
+
+function updateRecipeSearchQuery(val) {
+  state.searchQuery = val;
+  renderApp();
+  const input = document.getElementById("recipe-box-search");
+  if (input) {
+    input.focus();
+    const len = input.value.length;
+    input.setSelectionRange(len, len);
+  }
+}
+
 function renderConverterAndLibraryView() {
   const filtered = state.recipes.filter(r => {
     if (state.recipeFilter === "regulars" && !r.isFamilyRegular) return false;
@@ -1782,9 +1809,15 @@ function renderConverterAndLibraryView() {
     if (state.recipeFilter === "low" && r.energy !== "low") return false;
     if (state.recipeFilter === "potato" && !r.hasPotatoSplit) return false;
     if (state.recipeFilter === "fish" && !r.hasFishSwap) return false;
+    if (!matchesCategoryFilter(r, state.categoryFilter)) return false;
     if (state.searchQuery.trim()) {
       const q = state.searchQuery.toLowerCase();
-      return r.title.toLowerCase().includes(q) || r.ingredients.some(i => i.item.toLowerCase().includes(q));
+      return (
+        r.title.toLowerCase().includes(q) ||
+        (r.category || "").toLowerCase().includes(q) ||
+        (r.chef || "").toLowerCase().includes(q) ||
+        r.ingredients.some(i => i.item.toLowerCase().includes(q))
+      );
     }
     return true;
   });
@@ -2002,6 +2035,36 @@ function renderConverterAndLibraryView() {
           <button onclick="state.recipeFilter='hse'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'hse' ? 'bg-rose-800 text-white' : 'bg-rose-100 text-rose-900'}">✨ How Sweet Eats</button>
           <button onclick="state.recipeFilter='low'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'low' ? 'bg-amber-900 text-white' : 'bg-emerald-100 text-emerald-900'}">⚡ Slow Cooker / Zero Energy</button>
           <button onclick="state.recipeFilter='potato'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'potato' ? 'bg-amber-900 text-white' : 'bg-orange-100 text-orange-900'}">🍠 Sweet Potato Split</button>
+        </div>
+
+        <div class="w-full pt-3 border-t border-stone-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="relative flex-1 max-w-md">
+            <input
+              id="recipe-box-search"
+              type="text"
+              value="${(state.searchQuery || "").replace(/"/g, "&quot;")}"
+              oninput="updateRecipeSearchQuery(this.value)"
+              placeholder="🔍 Search saved recipes by name or ingredient (e.g. chicken, pasta, tacos)..."
+              class="w-full text-xs sm:text-sm rounded-xl border border-stone-300 bg-stone-50 focus:bg-white pl-3.5 pr-16 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-amber-700"
+            />
+            ${state.searchQuery ? `<button onclick="updateRecipeSearchQuery('')" class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-stone-500 hover:text-stone-800 bg-stone-200/80 px-2 py-0.5 rounded-lg">Clear</button>` : ""}
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-stone-400 mr-1">Type:</span>
+            ${[
+              ["all", "All Types"],
+              ["chicken", "🍗 Chicken"],
+              ["beef", "🥩 Beef / Steak"],
+              ["pork", "🥓 Pork"],
+              ["seafood", "🐟 Seafood"],
+              ["pasta", "🍝 Pasta"],
+              ["soup", "🍲 Soup / Chili"],
+              ["salad", "🥗 Salads / Bowls"],
+              ["vegetarian", "🥬 Vegetarian"]
+            ].map(([key, label]) => `
+              <button onclick="state.categoryFilter='${key}'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${state.categoryFilter === key ? 'bg-stone-900 text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${label}</button>
+            `).join("")}
+          </div>
         </div>
       </div>
 
