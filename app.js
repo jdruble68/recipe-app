@@ -3223,18 +3223,18 @@ function renderCookModeModal() {
   }).join("");
 
   return `
-    <div class="fixed inset-0 z-50 bg-stone-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div class="bg-[#f8fafc] rounded-3xl max-w-4xl w-full p-5 sm:p-7 shadow-2xl border border-stone-200 max-h-[95vh] flex flex-col">
-        <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-stone-200">
-          <div>
+    <div class="fixed inset-0 z-50 bg-stone-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto" onclick="if(event.target === this) closeCookMode()">
+      <div class="bg-[#f8fafc] rounded-3xl max-w-4xl w-full p-4 sm:p-7 shadow-2xl border border-stone-200 max-h-[92vh] flex flex-col">
+        <div class="shrink-0 flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-stone-200">
+          <div class="min-w-0 flex-1">
             <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900">👩‍🍳 Cook Mode</span>
-            <h2 class="text-xl sm:text-2xl font-extrabold text-stone-900 mt-1.5">${r.title}</h2>
+            <h2 class="text-lg sm:text-2xl font-extrabold text-stone-900 mt-1.5 leading-snug">${r.title}</h2>
           </div>
-          <div class="flex items-center gap-2">
-            <button onclick="toggleWakeLock()" class="text-xs font-bold px-3.5 py-2 rounded-xl border transition ${wakeLockState.active ? 'bg-amber-100 border-amber-300 text-amber-950' : 'bg-white border-stone-300 text-stone-700'}">
-              ${wakeLockState.active ? "☀️ Screen Awake: ON" : "☀️ Keep Screen Awake"}
+          <div class="flex items-center gap-2 shrink-0">
+            <button type="button" onclick="toggleWakeLock()" class="text-xs font-bold px-3 py-2 rounded-xl border transition ${wakeLockState.active ? 'bg-amber-100 border-amber-300 text-amber-950' : 'bg-white border-stone-300 text-stone-700'}">
+              ${wakeLockState.active ? "☀️ Awake: ON" : "☀️ Keep Awake"}
             </button>
-            <button onclick="closeCookMode()" class="bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold px-4 py-2 rounded-xl">✕ Exit Cook Mode</button>
+            <button type="button" onclick="closeCookMode()" class="bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-xs">✕ Exit</button>
           </div>
         </div>
 
@@ -3247,6 +3247,11 @@ function renderCookModeModal() {
             <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500 mb-2">🔥 Tap Steps to Mark Complete</h3>
             ${stepRowsHtml}
           </div>
+        </div>
+
+        <div class="shrink-0 pt-3 border-t border-stone-200 flex items-center justify-between gap-3">
+          <span class="text-[11px] text-stone-500">Tip: Press <kbd class="px-1.5 py-0.5 bg-stone-200 rounded text-stone-700 font-bold">Esc</kbd> or tap outside to exit</span>
+          <button type="button" onclick="closeCookMode()" class="bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold px-5 py-2.5 rounded-xl">✕ Exit Cook Mode</button>
         </div>
       </div>
     </div>
@@ -3654,5 +3659,15 @@ window.addEventListener("DOMContentLoaded", async () => {
   setInterval(syncFromServerSilently, 20000);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) syncFromServerSilently();
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") {
+      if (cookModeStore.recipeId) closeCookMode();
+      else if (authStore.showModal) closeAuthModal();
+      else if (profileStore.showModal) closeProfileManager();
+      else if (state.showDropdownManager) closeDropdownManager();
+      else if (state.editingRecipeId) closeEditRecipeModal();
+      else if (state.activeRecipeModal) closeRecipeModal();
+    }
   });
 });
