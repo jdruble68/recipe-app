@@ -49,7 +49,7 @@ function getGeminiApiKey() {
 
 function getPreferredGeminiModels() {
   const custom = String(process.env.GEMINI_MODEL || "").trim();
-  const defaults = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  const defaults = ["gemini-3.8-flash", "gemini-2.5-flash"];
   return custom ? [custom, ...defaults.filter(m => m !== custom)] : defaults;
 }
 
@@ -1169,8 +1169,10 @@ async function callGeminiJson(parts, temperature = 0.3) {
         const msg = payload?.error?.message || `Gemini API returned HTTP ${apiRes.status}`;
         const err = new Error(msg);
         err.status = apiRes.status;
-        // Only try fallback model if the model ID itself is unavailable/unsupported
-        if (apiRes.status === 404) {
+        // Try fallback model if this model ID is unavailable or retired
+        const isModelUnavailable = apiRes.status === 404 || /no longer available|not found|not supported/i.test(msg);
+        if (isModelUnavailable) {
+          err.isModelUnavailable = true;
           lastError = err;
           continue;
         }
@@ -1187,7 +1189,7 @@ async function callGeminiJson(parts, temperature = 0.3) {
       if (err.name === "AbortError") {
         throw new Error("Gemini request timed out. Try a clearer or smaller photo and try again.");
       }
-      if (err.status === 404) {
+      if (err.isModelUnavailable) {
         lastError = err;
         continue;
       }
