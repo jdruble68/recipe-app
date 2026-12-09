@@ -326,6 +326,168 @@ function applyLoadedData(parsed) {
   state.recipes = [...customRecipes, ...activeInitials];
 }
 
+let authStore = {
+  user: null,
+  households: [],
+  showModal: false,
+  authTab: "login", // login | register
+  registerMode: "create", // create | join
+  errorMsg: ""
+};
+
+async function loadCurrentUser() {
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/me`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.ok) {
+        authStore.user = data.user || null;
+        authStore.households = data.households || [];
+      }
+    }
+  } catch (_) {}
+}
+
+function openAuthModal(tab = "login") {
+  authStore.showModal = true;
+  authStore.authTab = tab;
+  authStore.errorMsg = "";
+  renderModal();
+}
+
+function closeAuthModal() {
+  authStore.showModal = false;
+  authStore.errorMsg = "";
+  renderModal();
+}
+
+function copyInviteCode(code) {
+  if (!code) return;
+  navigator.clipboard.writeText(code).then(() => {
+    showToast(`🎟️ Copied Household Invite Code: ${code}`);
+  }).catch(() => {
+    showToast(`🎟️ Invite Code: ${code}`);
+  });
+}
+
+async function submitLoginForm(e) {
+  e.preventDefault();
+  authStore.errorMsg = "";
+  const email = e.target.email.value.trim();
+  const password = e.target.password.value;
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      authStore.errorMsg = data.error || "Sign in failed.";
+      renderModal();
+      return;
+    }
+    authStore.user = data.user;
+    authStore.households = data.households || [];
+    authStore.showModal = false;
+    if (data.activeProfileId) {
+      await switchProfile(data.activeProfileId);
+    }
+    await loadProfiles();
+    renderApp();
+    renderModal();
+    showToast(`👋 Welcome back, ${data.user.name}!`);
+  } catch (err) {
+    authStore.errorMsg = err.message || "Network error";
+    renderModal();
+  }
+}
+
+async function submitRegisterForm(e) {
+  e.preventDefault();
+  authStore.errorMsg = "";
+  const name = e.target.name.value.trim();
+  const email = e.target.email.value.trim();
+  const password = e.target.password.value;
+  const mode = authStore.registerMode;
+  const householdName = e.target.householdName ? e.target.householdName.value.trim() : "";
+  const inviteCode = e.target.inviteCode ? e.target.inviteCode.value.trim().toUpperCase() : "";
+
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, email, password, mode, householdName, inviteCode })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      authStore.errorMsg = data.error || "Could not create account.";
+      renderModal();
+      return;
+    }
+    authStore.user = data.user;
+    authStore.households = data.households || [];
+    authStore.showModal = false;
+    if (data.activeProfileId) {
+      await switchProfile(data.activeProfileId);
+    }
+    await loadProfiles();
+    renderApp();
+    renderModal();
+    showToast(mode === "join"
+      ? `🎉 Welcome, ${data.user.name}! Joined household.`
+      : `🎉 Welcome, ${data.user.name}! Your household is ready.`);
+  } catch (err) {
+    authStore.errorMsg = err.message || "Network error";
+    renderModal();
+  }
+}
+
+async function submitJoinHouseholdForm(e) {
+  e.preventDefault();
+  authStore.errorMsg = "";
+  const inviteCode = e.target.joinCode.value.trim().toUpperCase();
+  if (!inviteCode) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/join`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ inviteCode })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      authStore.errorMsg = data.error || "Invalid invite code.";
+      renderModal();
+      return;
+    }
+    authStore.households = data.households || [];
+    await loadProfiles();
+    if (data.joinedProfile?.id) {
+      await switchProfile(data.joinedProfile.id);
+    }
+    authStore.showModal = false;
+    renderApp();
+    renderModal();
+    showToast(`🎉 Joined "${data.joinedProfile?.name}"!`);
+  } catch (err) {
+    authStore.errorMsg = err.message || "Network error";
+    renderModal();
+  }
+}
+
+async function logoutAccount() {
+  try {
+    await fetch(`${API_BASE}/api/auth/logout`, { method: "POST" });
+  } catch (_) {}
+  authStore.user = null;
+  authStore.households = [];
+  authStore.showModal = false;
+  await loadProfiles();
+  renderApp();
+  renderModal();
+  showToast("Signed out.");
+}
+
 async function loadProfiles() {
   try {
     const res = await fetch(`${API_BASE}/api/profiles?profile=${encodeURIComponent(profileStore.activeProfileId)}`, {
@@ -2347,13 +2509,14 @@ function renderProfileManagerModal() {
             ${tags.map(t => `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">${t}</span>`).join("")}
           </div>
           <p class="text-xs text-stone-500 mt-1 truncate">
-            ${p.members ? `Household: ${p.members} • ` : ""}Link: <code class="bg-stone-100 px-1.5 py-0.5 rounded">?profile=${p.id}</code>
+            ${p.members ? `Household: ${p.members} • ` : ""}Invite Code: <code class="bg-[#fdf4f0] text-[#B85028] font-extrabold px-1.5 py-0.5 rounded">${p.inviteCode || "DAWN01"}</code>
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
           ${!isCurrent ? `<button onclick="switchProfile('${p.id}')" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-3 py-1.5 rounded-xl">Open</button>` : ""}
-          <button onclick="copyProfileLink('${p.id}')" class="bg-sky-100 hover:bg-sky-200 text-sky-900 text-xs font-bold px-3 py-1.5 rounded-xl">🔗 Share Link</button>
-          <button onclick="openProfileManager('${p.id}')" class="bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold px-3 py-1.5 rounded-xl">✏️ Edit</button>
+          <button onclick="copyInviteCode('${p.inviteCode || "DAWN01"}')" class="bg-amber-50 hover:bg-amber-100 text-[#B85028] text-xs font-bold px-2.5 py-1.5 rounded-xl">🎟️ Invite</button>
+          <button onclick="copyProfileLink('${p.id}')" class="bg-sky-100 hover:bg-sky-200 text-sky-900 text-xs font-bold px-2.5 py-1.5 rounded-xl">🔗 Link</button>
+          <button onclick="openProfileManager('${p.id}')" class="bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold px-2.5 py-1.5 rounded-xl">✏️ Edit</button>
           ${p.id !== "dawn" ? `<button onclick="deleteProfileById('${p.id}')" class="bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold px-2.5 py-1.5 rounded-xl">🗑️</button>` : ""}
         </div>
       </div>
@@ -2485,9 +2648,152 @@ function renderProfileManagerModal() {
   `;
 }
 
+function renderAuthModal() {
+  const activeProfile = getActiveProfile();
+  const u = authStore.user;
+
+  if (u) {
+    const joinedHtml = (authStore.households.length ? authStore.households : [activeProfile]).map(h => `
+      <div class="flex items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-xl p-3">
+        <div>
+          <div class="font-bold text-sm text-stone-900">${h.emoji || "🍽️"} ${h.name}</div>
+          <div class="text-xs text-stone-500">Invite Code: <code class="font-extrabold text-[#B85028]">${h.inviteCode || "DAWN01"}</code></div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="copyInviteCode('${h.inviteCode || "DAWN01"}')" class="text-xs bg-white border border-stone-300 hover:bg-stone-100 font-bold px-2.5 py-1.5 rounded-lg">🎟️ Copy Code</button>
+          ${h.id !== activeProfile.id ? `<button type="button" onclick="switchProfile('${h.id}'); closeAuthModal();" class="text-xs bg-[#33415C] text-white font-bold px-2.5 py-1.5 rounded-lg">Open</button>` : ""}
+        </div>
+      </div>
+    `).join("");
+
+    return `
+      <div class="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target === this) closeAuthModal()">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200">
+          <div class="flex items-start justify-between gap-3 pb-4 border-b border-stone-200">
+            <div>
+              <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900">✓ Signed In</span>
+              <h2 class="text-xl font-extrabold text-stone-900 mt-1.5">${u.name}</h2>
+              <p class="text-xs text-stone-500">${u.email}</p>
+            </div>
+            <button onclick="closeAuthModal()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-1">✕</button>
+          </div>
+
+          <div class="py-4 space-y-3">
+            ${authStore.errorMsg ? `<div class="bg-red-50 border border-red-200 text-red-800 text-xs font-semibold p-3 rounded-xl">${authStore.errorMsg}</div>` : ""}
+            <div>
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500 mb-2">Your Linked Households</h3>
+              <div class="space-y-2">${joinedHtml}</div>
+            </div>
+
+            <form onsubmit="submitJoinHouseholdForm(event)" class="pt-3 border-t border-stone-100">
+              <label class="block text-xs font-bold text-stone-700 mb-1">Join Another Household via 6-Char Invite Code</label>
+              <div class="flex gap-2">
+                <input name="joinCode" required maxlength="8" placeholder="e.g. DAWN01" class="flex-1 text-sm uppercase font-bold tracking-wider rounded-xl border border-stone-300 px-3 py-2" />
+                <button type="submit" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-4 py-2 rounded-xl">Join</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="pt-3 border-t border-stone-200 flex items-center justify-between">
+            <a href="/privacy" target="_blank" class="text-xs text-stone-500 hover:underline">Privacy Policy</a>
+            <button onclick="logoutAccount()" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-4 py-2 rounded-xl">Sign Out</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const isLogin = authStore.authTab === "login";
+  const isJoin = authStore.registerMode === "join";
+
+  return `
+    <div class="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target === this) closeAuthModal()">
+      <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200">
+        <div class="flex items-start justify-between gap-3 pb-4 border-b border-stone-200">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">👤 Family Account</span>
+            <h2 class="text-xl font-extrabold text-stone-900 mt-1.5">${isLogin ? "Sign In to Family Table" : "Create Account"}</h2>
+            <p class="text-xs text-stone-500 mt-0.5">Sync your household recipes & grocery list across phones.</p>
+          </div>
+          <button onclick="closeAuthModal()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-1">✕</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 mt-4 bg-stone-100 p-1 rounded-xl">
+          <button type="button" onclick="authStore.authTab='login'; authStore.errorMsg=''; renderModal();" class="py-2 rounded-lg text-xs font-bold transition ${isLogin ? "bg-white text-stone-900 shadow-xs" : "text-stone-600"}">Sign In</button>
+          <button type="button" onclick="authStore.authTab='register'; authStore.errorMsg=''; renderModal();" class="py-2 rounded-lg text-xs font-bold transition ${!isLogin ? "bg-white text-stone-900 shadow-xs" : "text-stone-600"}">Create Account</button>
+        </div>
+
+        ${authStore.errorMsg ? `<div class="mt-3 bg-red-50 border border-red-200 text-red-800 text-xs font-semibold p-3 rounded-xl">${authStore.errorMsg}</div>` : ""}
+
+        ${isLogin ? `
+          <form onsubmit="submitLoginForm(event)" class="space-y-3 mt-4">
+            <div>
+              <label class="block text-xs font-bold text-stone-700 mb-1">Email</label>
+              <input type="email" name="email" required placeholder="you@example.com" class="w-full text-sm rounded-xl border border-stone-300 px-3.5 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-stone-700 mb-1">Password</label>
+              <input type="password" name="password" required placeholder="••••••••" class="w-full text-sm rounded-xl border border-stone-300 px-3.5 py-2" />
+            </div>
+            <button type="submit" class="w-full bg-[#33415C] hover:bg-[#B85028] text-white text-sm font-bold py-2.5 rounded-xl transition">Sign In</button>
+          </form>
+        ` : `
+          <form onsubmit="submitRegisterForm(event)" class="space-y-3 mt-4">
+            <div>
+              <label class="block text-xs font-bold text-stone-700 mb-1">Your Name</label>
+              <input type="text" name="name" required placeholder="e.g. Dawn or Mom" class="w-full text-sm rounded-xl border border-stone-300 px-3.5 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-stone-700 mb-1">Email</label>
+              <input type="email" name="email" required placeholder="you@example.com" class="w-full text-sm rounded-xl border border-stone-300 px-3.5 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-stone-700 mb-1">Password (min 6 characters)</label>
+              <input type="password" name="password" required minlength="6" placeholder="••••••••" class="w-full text-sm rounded-xl border border-stone-300 px-3.5 py-2" />
+            </div>
+
+            <div class="pt-1">
+              <label class="block text-xs font-bold text-stone-700 mb-1.5">Household Setup</label>
+              <div class="grid grid-cols-2 gap-2 text-xs font-bold">
+                <button type="button" onclick="authStore.registerMode='create'; renderModal();" class="p-2 rounded-xl border transition ${!isJoin ? "border-[#B85028] bg-[#fdf4f0] text-[#33415C]" : "border-stone-200 text-stone-600"}">✨ New Household</button>
+                <button type="button" onclick="authStore.registerMode='join'; renderModal();" class="p-2 rounded-xl border transition ${isJoin ? "border-[#B85028] bg-[#fdf4f0] text-[#33415C]" : "border-stone-200 text-stone-600"}">🎟️ Join via Invite Code</button>
+              </div>
+            </div>
+
+            ${isJoin ? `
+              <div>
+                <label class="block text-xs font-bold text-stone-700 mb-1">6-Character Household Invite Code</label>
+                <input type="text" name="inviteCode" required maxlength="8" placeholder="e.g. DAWN01" class="w-full text-sm uppercase font-bold tracking-wider rounded-xl border border-stone-300 px-3.5 py-2" />
+              </div>
+            ` : `
+              <div>
+                <label class="block text-xs font-bold text-stone-700 mb-1">Household / Kitchen Name</label>
+                <input type="text" name="householdName" required placeholder="e.g. Smith Family Table" class="w-full text-sm rounded-xl border border-stone-300 px-3.5 py-2" />
+              </div>
+            `}
+
+            <button type="submit" class="w-full bg-[#B85028] hover:bg-[#33415C] text-white text-sm font-bold py-2.5 rounded-xl transition">
+              ${isJoin ? "Create Account & Join Household" : "Create Account & Start Household"}
+            </button>
+          </form>
+        `}
+
+        <div class="mt-4 pt-3 border-t border-stone-100 text-center">
+          <a href="/privacy" target="_blank" class="text-xs text-stone-400 hover:text-stone-600 hover:underline">Privacy Policy</a>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderModal() {
   const modalRoot = document.getElementById("recipe-modal-root");
   if (!modalRoot) return;
+
+  if (authStore.showModal) {
+    modalRoot.innerHTML = renderAuthModal();
+    return;
+  }
 
   if (profileStore.showModal) {
     modalRoot.innerHTML = renderProfileManagerModal();
@@ -2795,8 +3101,18 @@ function renderHeaderForProfile() {
 
   const controlsEl = document.getElementById("header-profile-controls");
   if (controlsEl) {
+    const authBtn = authStore.user
+      ? `<button onclick="openAuthModal()" title="Account & Household Invites" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 transition">👤 ${authStore.user.name}</button>`
+      : `<button onclick="openAuthModal('login')" title="Sign In or Join with Invite Code" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 transition">👤 Sign In</button>`;
+
     if (profileStore.hasPin && !profileStore.isAdminUnlocked) {
+      const hasMultiHouseholds = profileStore.profiles.length > 1;
+      const switcherHtml = hasMultiHouseholds
+        ? `<select onchange="switchProfile(this.value)" title="Switch Household" class="text-xs font-bold rounded-full border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-stone-700 cursor-pointer">${profileStore.profiles.map(p => `<option value="${p.id}" ${p.id === profile.id ? "selected" : ""}>${p.emoji || "🍽️"} ${p.name}</option>`).join("")}</select>`
+        : "";
       controlsEl.innerHTML = `
+        ${switcherHtml}
+        ${authBtn}
         <button onclick="openProfileManager()" title="Admin Login" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-[#33415C] border border-slate-300 transition">
           🔒 Admin
         </button>
@@ -2809,6 +3125,7 @@ function renderHeaderForProfile() {
         <select onchange="switchProfile(this.value)" title="Switch Household Profile" class="text-xs font-bold rounded-full border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-stone-700 cursor-pointer">
           ${optionsHtml}
         </select>
+        ${authBtn}
         <button onclick="openProfileManager()" title="Manage Profiles & Dietary Rules" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#33415C] hover:bg-[#B85028] text-white transition">
           ⚙️ Profiles
         </button>
@@ -2857,7 +3174,8 @@ function renderApp() {
   }
 }
 
-window.addEventListener("DOMContentLoaded", () => {
-  loadState();
+window.addEventListener("DOMContentLoaded", async () => {
+  await loadCurrentUser();
+  await loadState();
   renderApp();
 });

@@ -50,6 +50,33 @@ function initDatabase() {
         );
       `);
 
+      await dbPool.query(`
+        CREATE TABLE IF NOT EXISTS users (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          email TEXT UNIQUE NOT NULL,
+          password_hash TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+      `);
+
+      await dbPool.query(`
+        CREATE TABLE IF NOT EXISTS sessions (
+          token TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          expires_at TIMESTAMPTZ NOT NULL
+        );
+      `);
+
+      await dbPool.query(`
+        CREATE TABLE IF NOT EXISTS household_members (
+          user_id TEXT NOT NULL,
+          profile_id TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'member',
+          PRIMARY KEY (user_id, profile_id)
+        );
+      `);
+
       // One-time migration from local JSON files if Postgres tables are empty
       const existingSettings = await dbPool.query("SELECT value FROM app_settings WHERE key = 'profiles_store'");
       if (existingSettings.rows.length === 0) {
@@ -93,6 +120,7 @@ const DEFAULT_DAWN_PROFILE = {
   emoji: "🤠",
   members: "Dawn, Husband, Grace & Mom",
   subtitle: "❤️ Dawn, Husband, Grace & Mom • 🐟 Seasoned Salmon/Shrimp + Grace's Swap • 🍠 Sweet Potato Split",
+  inviteCode: "DAWN01",
   dietary: {
     glutenFree: true,
     dairyFree: true,
@@ -107,6 +135,72 @@ const DEFAULT_DAWN_PROFILE = {
   stores: ["Aldi", "Publix", "Walmart", "Food Lion"],
   isDefault: true
 };
+
+const AUTH_FILE = path.join(DATA_DIR, "users.json");
+
+function generateInviteCode(seedId = "") {
+  if (seedId === "dawn") return "DAWN01";
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  const bytes = crypto.randomBytes(6);
+  for (let i = 0; i < 6; i++) {
+    code += chars[bytes[i] % chars.length];
+  }
+  return code;
+}
+
+function ensureProfileInviteCodes(store) {
+  let changed = false;
+  const used = new Set();
+  for (const p of store.profiles || []) {
+    if (!p.inviteCode || used.has(p.inviteCode)) {
+      let code = generateInviteCode(p.id);
+      while (used.has(code)) code = generateInviteCode();
+      p.inviteCode = code;
+      changed = true;
+    }
+    used.add(p.inviteCode);
+  }
+  return changed;
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(String(password), salt, 64).toString("hex");
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+  if (!storedHash || !storedHash.includes(":")) return false;
+  const [salt, keyHex] = storedHash.split(":");
+  const derived = crypto.scryptSync(String(password), salt, 64);
+  const keyBuf = Buffer.from(keyHex, "hex");
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+function parseCookies(req) {
+  const header = req.headers.cookie || "";
+  const out = {};
+  header.split(";").forEach(part => {
+    const idx = part.indexOf("=");
+    if (idx > 0) {
+      const k = part.slice(0, idx).trim();
+      const v = decodeURIComponent(part.slice(idx + 1).trim());
+      out[k] = v;
+    }
+  });
+  return out;
+}
+
+function setSessionCookie(res, token) {
+  const maxAge = 60 * 60 * 24 * 30; // 30 days
+  res.setHeader("Set-Cookie", `ft_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}`);
+}
+
+function clearSessionCookie(res) {
+  res.setHeader("Set-Cookie", "ft_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+}
 
 function sanitizeProfileId(rawId) {
   const cleaned = String(rawId || "dawn")
@@ -160,16 +254,27 @@ async function loadProfilesStore() {
     try {
       const res = await dbPool.query("SELECT value FROM app_settings WHERE key = 'profiles_store'");
       if (res.rows.length > 0 && res.rows[0].value && Array.isArray(res.rows[0].value.profiles)) {
-        return {
+        const store = {
           adminPinHash: res.rows[0].value.adminPinHash || null,
           profiles: res.rows[0].value.profiles
         };
+        if (ensureProfileInviteCodes(store)) {
+          await saveProfilesStore(store);
+        }
+        return store;
       }
     } catch (err) {
       console.warn("PostgreSQL loadProfilesStore error:", err.message);
     }
   }
-  return loadProfilesStoreFromFile();
+  const fileStore = loadProfilesStoreFromFile();
+  if (ensureProfileInviteCodes(fileStore)) {
+    try {
+      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(PROFILES_FILE, JSON.stringify(fileStore, null, 2), "utf-8");
+    } catch (_) {}
+  }
+  return fileStore;
 }
 
 async function saveProfilesStore(store) {
@@ -236,6 +341,139 @@ async function deleteProfileState(profileId) {
   const stateFile = getStateFileForProfile(safeId);
   if (fs.existsSync(stateFile)) {
     try { fs.unlinkSync(stateFile); } catch (_) {}
+  }
+}
+
+function loadAuthFile() {
+  try {
+    if (fs.existsSync(AUTH_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(AUTH_FILE, "utf-8"));
+      return {
+        users: parsed.users || [],
+        sessions: parsed.sessions || [],
+        memberships: parsed.memberships || []
+      };
+    }
+  } catch (_) {}
+  return { users: [], sessions: [], memberships: [] };
+}
+
+function saveAuthFile(data) {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(AUTH_FILE, JSON.stringify(data, null, 2), "utf-8");
+}
+
+async function getUserBySession(req) {
+  const cookies = parseCookies(req);
+  const token = cookies.ft_session || req.headers["x-session-token"] || "";
+  if (!token) return null;
+  await initDatabase();
+
+  if (dbPool) {
+    const res = await dbPool.query(
+      `SELECT u.id, u.name, u.email
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token = $1 AND s.expires_at > NOW()`,
+      [token]
+    );
+    return res.rows[0] || null;
+  }
+
+  const auth = loadAuthFile();
+  const sess = auth.sessions.find(s => s.token === token && new Date(s.expiresAt).getTime() > Date.now());
+  if (!sess) return null;
+  const user = auth.users.find(u => u.id === sess.userId);
+  return user ? { id: user.id, name: user.name, email: user.email } : null;
+}
+
+async function getUserHouseholdIds(userId) {
+  if (!userId) return [];
+  await initDatabase();
+  if (dbPool) {
+    const res = await dbPool.query("SELECT profile_id FROM household_members WHERE user_id = $1", [userId]);
+    return res.rows.map(r => r.profile_id);
+  }
+  const auth = loadAuthFile();
+  return auth.memberships.filter(m => m.userId === userId).map(m => m.profileId);
+}
+
+async function addHouseholdMember(userId, profileId, role = "member") {
+  const safeId = sanitizeProfileId(profileId);
+  await initDatabase();
+  if (dbPool) {
+    await dbPool.query(
+      `INSERT INTO household_members (user_id, profile_id, role)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, profile_id) DO NOTHING`,
+      [userId, safeId, role]
+    );
+    return;
+  }
+  const auth = loadAuthFile();
+  if (!auth.memberships.some(m => m.userId === userId && m.profileId === safeId)) {
+    auth.memberships.push({ userId, profileId: safeId, role });
+    saveAuthFile(auth);
+  }
+}
+
+async function createSessionForUser(userId) {
+  const token = crypto.randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30);
+  await initDatabase();
+  if (dbPool) {
+    await dbPool.query("INSERT INTO sessions (token, user_id, expires_at) VALUES ($1, $2, $3)", [token, userId, expiresAt]);
+  } else {
+    const auth = loadAuthFile();
+    auth.sessions.push({ token, userId, expiresAt: expiresAt.toISOString() });
+    saveAuthFile(auth);
+  }
+  return token;
+}
+
+async function findUserByEmail(email) {
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  await initDatabase();
+  if (dbPool) {
+    const res = await dbPool.query("SELECT id, name, email, password_hash FROM users WHERE email = $1", [cleanEmail]);
+    return res.rows[0] || null;
+  }
+  const auth = loadAuthFile();
+  const u = auth.users.find(x => x.email === cleanEmail);
+  return u ? { id: u.id, name: u.name, email: u.email, password_hash: u.passwordHash } : null;
+}
+
+async function createUserRecord({ name, email, password }) {
+  const id = "usr_" + crypto.randomBytes(10).toString("hex");
+  const cleanName = String(name || "").trim();
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  const passwordHash = hashPassword(password);
+  await initDatabase();
+
+  if (dbPool) {
+    await dbPool.query(
+      "INSERT INTO users (id, name, email, password_hash) VALUES ($1, $2, $3, $4)",
+      [id, cleanName, cleanEmail, passwordHash]
+    );
+  } else {
+    const auth = loadAuthFile();
+    auth.users.push({ id, name: cleanName, email: cleanEmail, passwordHash, createdAt: new Date().toISOString() });
+    saveAuthFile(auth);
+  }
+  return { id, name: cleanName, email: cleanEmail };
+}
+
+async function deleteSessionToken(req) {
+  const cookies = parseCookies(req);
+  const token = cookies.ft_session || req.headers["x-session-token"] || "";
+  if (!token) return;
+  await initDatabase();
+  if (dbPool) {
+    await dbPool.query("DELETE FROM sessions WHERE token = $1", [token]);
+  } else {
+    const auth = loadAuthFile();
+    auth.sessions = auth.sessions.filter(s => s.token !== token);
+    saveAuthFile(auth);
   }
 }
 
@@ -791,6 +1029,213 @@ const server = http.createServer(async (req, res) => {
 
   const parsedUrl = new URL(req.url, `http://localhost:${PORT}`);
 
+  // Privacy Policy page (required for Google Play Store)
+  if (parsedUrl.pathname === "/privacy" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Privacy Policy — Family Table</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:40px auto;padding:0 20px;line-height:1.6;color:#1c1917;background:#faf8f5}h1,h2{color:#33415C}a{color:#B85028}</style>
+</head><body>
+<h1>Privacy Policy — Family Table</h1>
+<p><strong>Effective Date:</strong> December 2026</p>
+<p>Family Table is a meal planning and grocery list application designed to help households organize recipes, dietary preferences, and shopping lists.</p>
+<h2>1. Information We Collect</h2>
+<ul>
+  <li><strong>Account Information:</strong> When you create an account, we store your name, email address, and a securely salted/hashed password.</li>
+  <li><strong>Household Data:</strong> Recipes, weekly meal plans, grocery lists, dietary preferences, and preferred store lists you save in the app.</li>
+</ul>
+<h2>2. How We Use Information</h2>
+<p>Your data is used solely to sync your recipes, meal plans, and grocery lists across your household members' devices via your private household invite code. We do not sell or share your personal data with third-party advertisers.</p>
+<h2>3. Data Deletion</h2>
+<p>You can sign out at any time or request deletion of your account and household data by contacting the app administrator.</p>
+<p><a href="/">← Back to Family Table</a></p>
+</body></html>`);
+    return;
+  }
+
+  // API: Auth — Current User & Linked Households
+  if (parsedUrl.pathname === "/api/auth/me" && req.method === "GET") {
+    const user = await getUserBySession(req);
+    if (!user) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, user: null, households: [] }));
+      return;
+    }
+    const store = await loadProfilesStore();
+    const memberIds = await getUserHouseholdIds(user.id);
+    const households = store.profiles.filter(p => memberIds.includes(p.id));
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true, user, households }));
+    return;
+  }
+
+  // API: Auth — Register (Create New Household OR Join via 6-Char Invite Code)
+  if (parsedUrl.pathname === "/api/auth/register" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req);
+      const name = String(body.name || "").trim();
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      const mode = body.mode === "join" ? "join" : "create";
+      const inviteCode = String(body.inviteCode || "").trim().toUpperCase();
+      const householdName = String(body.householdName || "").trim();
+
+      if (!name || !email || !email.includes("@")) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Please enter a valid name and email address." }));
+        return;
+      }
+      if (password.length < 6) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Password must be at least 6 characters." }));
+        return;
+      }
+
+      const existing = await findUserByEmail(email);
+      if (existing) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "An account with this email already exists. Please Sign In." }));
+        return;
+      }
+
+      const store = await loadProfilesStore();
+      let targetProfile = null;
+
+      if (mode === "join") {
+        if (!inviteCode) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "Please enter a 6-character Household Invite Code." }));
+          return;
+        }
+        targetProfile = store.profiles.find(p => (p.inviteCode || "").toUpperCase() === inviteCode);
+        if (!targetProfile) {
+          res.writeHead(404, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: `No household found with invite code "${inviteCode}".` }));
+          return;
+        }
+      } else {
+        const hName = householdName || `${name}'s Family Table`;
+        let newId = sanitizeProfileId(hName);
+        if (store.profiles.some(p => p.id === newId)) {
+          newId = `${newId}-${crypto.randomBytes(2).toString("hex")}`;
+        }
+        let code = generateInviteCode();
+        while (store.profiles.some(p => p.inviteCode === code)) code = generateInviteCode();
+
+        targetProfile = {
+          id: newId,
+          name: hName,
+          emoji: "🍽️",
+          members: name,
+          subtitle: "",
+          inviteCode: code,
+          dietary: {
+            glutenFree: false,
+            dairyFree: false,
+            noSourCream: false,
+            noSeafood: false,
+            vegetarian: false,
+            nutFree: false,
+            lowCarb: false,
+            seafoodSwapBar: false,
+            dislikes: ""
+          },
+          stores: ["Aldi", "Publix", "Walmart", "Food Lion"],
+          isDefault: false
+        };
+        store.profiles.push(targetProfile);
+        await saveProfilesStore(store);
+      }
+
+      const user = await createUserRecord({ name, email, password });
+      await addHouseholdMember(user.id, targetProfile.id, mode === "create" ? "owner" : "member");
+      const token = await createSessionForUser(user.id);
+      setSessionCookie(res, token);
+
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, user, activeProfileId: targetProfile.id, households: [targetProfile] }));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
+  }
+
+  // API: Auth — Login
+  if (parsedUrl.pathname === "/api/auth/login" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req);
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      const userRow = await findUserByEmail(email);
+      if (!userRow || !verifyPassword(password, userRow.password_hash)) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Invalid email or password." }));
+        return;
+      }
+
+      const token = await createSessionForUser(userRow.id);
+      setSessionCookie(res, token);
+
+      const store = await loadProfilesStore();
+      const memberIds = await getUserHouseholdIds(userRow.id);
+      const households = store.profiles.filter(p => memberIds.includes(p.id));
+
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        ok: true,
+        user: { id: userRow.id, name: userRow.name, email: userRow.email },
+        households,
+        activeProfileId: households[0]?.id || "dawn"
+      }));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
+  }
+
+  // API: Auth — Join Additional Household with Invite Code (when already signed in)
+  if (parsedUrl.pathname === "/api/auth/join" && req.method === "POST") {
+    try {
+      const user = await getUserBySession(req);
+      if (!user) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Please sign in first." }));
+        return;
+      }
+      const body = await readJsonBody(req);
+      const inviteCode = String(body.inviteCode || "").trim().toUpperCase();
+      const store = await loadProfilesStore();
+      const targetProfile = store.profiles.find(p => (p.inviteCode || "").toUpperCase() === inviteCode);
+      if (!targetProfile) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: `No household found with invite code "${inviteCode}".` }));
+        return;
+      }
+
+      await addHouseholdMember(user.id, targetProfile.id, "member");
+      const memberIds = await getUserHouseholdIds(user.id);
+      const households = store.profiles.filter(p => memberIds.includes(p.id));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, joinedProfile: targetProfile, households }));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
+  }
+
+  // API: Auth — Logout
+  if (parsedUrl.pathname === "/api/auth/logout" && req.method === "POST") {
+    await deleteSessionToken(req);
+    clearSessionCookie(res);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+
   // Health check endpoint (shows whether PostgreSQL or local JSON is active)
   if (parsedUrl.pathname === "/api/health" && req.method === "GET") {
     await initDatabase();
@@ -803,12 +1248,19 @@ const server = http.createServer(async (req, res) => {
   if (parsedUrl.pathname === "/api/profiles") {
     if (req.method === "GET") {
       const store = await loadProfilesStore();
+      const user = await getUserBySession(req);
       const providedPin = req.headers["x-admin-pin"] || "";
       const isAdminUnlocked = !store.adminPinHash || (Boolean(providedPin) && hashPin(providedPin) === store.adminPinHash);
       const requestedId = sanitizeProfileId(parsedUrl.searchParams.get("profile") || "dawn");
-      const visibleProfiles = isAdminUnlocked
-        ? store.profiles
-        : store.profiles.filter(p => p.id === requestedId);
+      let visibleProfiles;
+      if (isAdminUnlocked) {
+        visibleProfiles = store.profiles;
+      } else if (user) {
+        const memberIds = await getUserHouseholdIds(user.id);
+        visibleProfiles = store.profiles.filter(p => memberIds.includes(p.id) || p.id === requestedId);
+      } else {
+        visibleProfiles = store.profiles.filter(p => p.id === requestedId);
+      }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({
         ok: true,
@@ -823,13 +1275,8 @@ const server = http.createServer(async (req, res) => {
       try {
         const body = await readJsonBody(req);
         const store = await loadProfilesStore();
+        const user = await getUserBySession(req);
         const providedPin = req.headers["x-admin-pin"] || body.adminPin || "";
-        if (store.adminPinHash && hashPin(providedPin) !== store.adminPinHash) {
-          res.writeHead(403, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ ok: false, error: "Invalid Admin PIN" }));
-          return;
-        }
-
         const incoming = body.profile || {};
         const name = String(incoming.name || "").trim();
         if (!name) {
@@ -837,15 +1284,29 @@ const server = http.createServer(async (req, res) => {
           res.end(JSON.stringify({ ok: false, error: "Profile name is required" }));
           return;
         }
-
         const id = sanitizeProfileId(incoming.id || name);
+        const memberIds = user ? await getUserHouseholdIds(user.id) : [];
+        const canEditAsMember = Boolean(user && memberIds.includes(id));
+
+        if (store.adminPinHash && hashPin(providedPin) !== store.adminPinHash && !canEditAsMember) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "Invalid Admin PIN" }));
+          return;
+        }
+
         const existingIdx = store.profiles.findIndex(p => p.id === id);
+        const existingProfile = existingIdx >= 0 ? store.profiles[existingIdx] : null;
+        let inviteCode = existingProfile?.inviteCode || incoming.inviteCode || generateInviteCode(id);
+        if (!existingProfile) {
+          while (store.profiles.some(p => p.inviteCode === inviteCode)) inviteCode = generateInviteCode();
+        }
         const cleanProfile = {
           id,
           name,
           emoji: String(incoming.emoji || "🍽️").trim() || "🍽️",
           members: String(incoming.members || "").trim(),
           subtitle: String(incoming.subtitle || "").trim(),
+          inviteCode,
           dietary: {
             glutenFree: Boolean(incoming.dietary && incoming.dietary.glutenFree),
             dairyFree: Boolean(incoming.dietary && incoming.dietary.dairyFree),
