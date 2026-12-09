@@ -800,12 +800,14 @@ function openCookMode(recipeId) {
   cookModeStore.doneSteps = {};
   cookModeStore.timers = {};
   state.activeRecipeModal = null;
+  document.body.classList.add("overflow-hidden");
   renderModal();
 }
 
 function closeCookMode() {
   clearAllCookTimers();
   cookModeStore.recipeId = null;
+  document.body.classList.remove("overflow-hidden");
   renderModal();
 }
 
@@ -3201,10 +3203,10 @@ function renderCookModeModal() {
       : `${i.item} (${i.amount})`;
     if (!label) return "";
     return `
-      <label onclick="toggleCookIng(${idx})" class="flex items-center gap-3 p-3 rounded-2xl border cursor-pointer transition ${done ? "bg-emerald-50/60 border-emerald-200 opacity-55" : "bg-white border-stone-200 hover:border-[#B85028]"}">
-        <input type="checkbox" ${done ? "checked" : ""} class="w-5 h-5 rounded text-emerald-700 pointer-events-none" />
+      <button type="button" onclick="toggleCookIng(${idx})" class="w-full text-left flex items-center gap-3 p-3 rounded-2xl border cursor-pointer transition ${done ? "bg-emerald-50/70 border-emerald-300 opacity-65" : "bg-white border-stone-200 hover:border-[#B85028]"}">
+        <span class="w-5 h-5 rounded-md shrink-0 flex items-center justify-center border-2 text-xs font-extrabold transition ${done ? "bg-emerald-700 border-emerald-700 text-white" : "bg-white border-stone-300 text-transparent"}">✓</span>
         <span class="text-sm font-semibold text-stone-900 ${done ? "line-through" : ""}">${label}</span>
-      </label>
+      </button>
     `;
   }).join("");
 
@@ -3246,7 +3248,7 @@ function renderCookModeModal() {
   }).join("");
 
   return `
-    <div class="fixed inset-0 z-50 bg-stone-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto" onclick="if(event.target === this) closeCookMode()">
+    <div class="fixed inset-0 z-50 bg-stone-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overscroll-contain" onclick="if(event.target === this) closeCookMode()">
       <div class="bg-[#f8fafc] rounded-3xl max-w-4xl w-full p-4 sm:p-7 shadow-2xl border border-stone-200 max-h-[92vh] flex flex-col">
         <div class="shrink-0 flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-stone-200">
           <div class="min-w-0 flex-1">
@@ -3261,7 +3263,7 @@ function renderCookModeModal() {
           </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-12 gap-5 overflow-y-auto py-4 pr-1 flex-1">
+        <div id="cook-mode-scroll" class="grid grid-cols-1 md:grid-cols-12 gap-5 overflow-y-auto overscroll-contain py-4 pr-1 flex-1">
           <div class="md:col-span-5 space-y-2">
             <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500 mb-2">🥕 Tap Ingredients as You Add Them</h3>
             ${ingRowsHtml}
@@ -3281,7 +3283,11 @@ function renderModal() {
   if (!modalRoot) return;
 
   if (cookModeStore.recipeId) {
+    const prevScrollEl = document.getElementById("cook-mode-scroll");
+    const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
     modalRoot.innerHTML = renderCookModeModal();
+    const nextScrollEl = document.getElementById("cook-mode-scroll");
+    if (nextScrollEl && prevScrollTop) nextScrollEl.scrollTop = prevScrollTop;
     return;
   }
 
