@@ -2508,8 +2508,8 @@ function renderProfileManagerModal() {
             ${isCurrent ? `<span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#33415C] text-white">Active</span>` : ""}
             ${tags.map(t => `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">${t}</span>`).join("")}
           </div>
-          <p class="text-xs text-stone-500 mt-1 truncate">
-            ${p.members ? `Household: ${p.members} • ` : ""}Invite Code: <code class="bg-[#fdf4f0] text-[#B85028] font-extrabold px-1.5 py-0.5 rounded">${p.inviteCode || "DAWN01"}</code>
+          <p class="text-xs text-stone-500 mt-1">
+            ${p.members ? `<span>Household: ${p.members}</span> • ` : ""}<span>Invite Code: <code class="bg-[#fdf4f0] text-[#B85028] font-extrabold px-1.5 py-0.5 rounded select-all">${p.inviteCode || "DAWN01"}</code></span>
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
