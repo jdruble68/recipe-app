@@ -14,7 +14,44 @@ const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
   : (fs.existsSync("/data") ? "/data" : ROOT_DIR);
 const PROFILES_FILE = path.join(DATA_DIR, "profiles.json");
+
+function loadDotEnvIfPresent() {
+  const envPath = path.join(ROOT_DIR, ".env");
+  try {
+    if (!fs.existsSync(envPath)) return;
+    const raw = fs.readFileSync(envPath, "utf8");
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eqIdx = trimmed.indexOf("=");
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if ((val.startsWith("\"") && val.endsWith("\"")) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (key && process.env[key] === undefined) {
+        process.env[key] = val;
+      }
+    }
+  } catch (_) {
+    // Ignore malformed .env
+  }
+}
+
+loadDotEnvIfPresent();
+
 const DATABASE_URL = process.env.DATABASE_URL || "";
+
+function getGeminiApiKey() {
+  return String(process.env.GEMINI_API_KEY || "").trim();
+}
+
+function getPreferredGeminiModels() {
+  const custom = String(process.env.GEMINI_MODEL || "").trim();
+  const defaults = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  return custom ? [custom, ...defaults.filter(m => m !== custom)] : defaults;
+}
 
 let dbPool = null;
 let dbReadyPromise = null;
@@ -542,12 +579,12 @@ async function deleteUserRecord(userId) {
   saveAuthFile(auth);
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = 5 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let body = "";
     req.on("data", chunk => {
       body += chunk;
-      if (body.length > 5 * 1024 * 1024) {
+      if (body.length > maxBytes) {
         req.destroy();
         reject(new Error("Payload too large"));
       }
@@ -1078,6 +1115,297 @@ async function searchRecipesOnline(query) {
   }
 
   return unique.slice(0, 8);
+}
+
+// ============================================================================
+// FRIDGE-TO-MEAL PLANNER (GEMINI VISION + MACRO-BALANCED MEAL GENERATION)
+// ============================================================================
+function extractJsonFromModelText(text) {
+  const raw = String(text || "").trim();
+  if (!raw) throw new Error("Empty response from Gemini");
+  const stripped = raw
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  return JSON.parse(stripped);
+}
+
+async function callGeminiJson(parts, temperature = 0.3) {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    const err = new Error("GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in Railway Variables (or local .env) to enable photo scanning and meal generation.");
+    err.missingKey = true;
+    throw err;
+  }
+
+  const models = getPreferredGeminiModels();
+  let lastError = null;
+
+  for (const model of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 45000);
+
+    try {
+      const apiRes = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            temperature
+          }
+        }),
+        signal: controller.signal
+      });
+      clearTimeout(timeoutId);
+
+      const payload = await apiRes.json().catch(() => null);
+      if (!apiRes.ok) {
+        const msg = payload?.error?.message || `Gemini API returned HTTP ${apiRes.status}`;
+        const err = new Error(msg);
+        err.status = apiRes.status;
+        // Only try fallback model if the model ID itself is unavailable/unsupported
+        if (apiRes.status === 404) {
+          lastError = err;
+          continue;
+        }
+        throw err;
+      }
+
+      const text = (payload?.candidates?.[0]?.content?.parts || [])
+        .map(p => p.text || "")
+        .join("\n")
+        .trim();
+      return extractJsonFromModelText(text);
+    } catch (err) {
+      clearTimeout(timeoutId);
+      if (err.name === "AbortError") {
+        throw new Error("Gemini request timed out. Try a clearer or smaller photo and try again.");
+      }
+      if (err.status === 404) {
+        lastError = err;
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  throw lastError || new Error("No compatible Gemini model responded.");
+}
+
+function formatDietaryRulesForPrompt(dietary = {}) {
+  const rules = [];
+  if (dietary.glutenFree) rules.push("100% Gluten-Free (use certified GF tamari, GF pasta/flour/breadcrumbs; no wheat)");
+  if (dietary.dairyFree) rules.push("100% Dairy-Free (use plant butter, olive oil, unsweetened oat/almond milk, dairy-free cheese or skip dairy)");
+  if (dietary.noSourCream) rules.push("NO sour cream and NO cream cheese");
+  if (dietary.noSeafood) rules.push("NO seafood or fish");
+  if (dietary.vegetarian) rules.push("Vegetarian (no meat, poultry, or fish)");
+  if (dietary.nutFree) rules.push("Nut-Free (no tree nuts or peanuts)");
+  if (dietary.lowCarb) rules.push("Low-Carb friendly (prefer cauliflower rice, zucchini, greens over heavy starch)");
+  if (dietary.dislikes) rules.push(`Avoid these disliked ingredients: ${dietary.dislikes}`);
+  if (dietary.seafoodSwapBar) {
+    rules.push("If any meal uses salmon or shrimp, include a simple chicken/steak swap note for non-seafood eaters.");
+  }
+  return rules.length ? rules.join("\n- ") : "No special restrictions";
+}
+
+async function scanFridgeOrReceiptImage({ imageBase64, mimeType, sourceType = "auto" }) {
+  const cleanBase64 = String(imageBase64 || "").replace(/^data:[^;]+;base64,/i, "").trim();
+  if (!cleanBase64) {
+    throw new Error("Please select or capture a photo first.");
+  }
+
+  const safeMime = /^image\/(jpeg|jpg|png|webp|heic|heif)$/i.test(mimeType || "")
+    ? (mimeType.toLowerCase() === "image/jpg" ? "image/jpeg" : mimeType.toLowerCase())
+    : "image/jpeg";
+
+  const modeHint = sourceType === "receipt"
+    ? "The user indicated this is a GROCERY RECEIPT. Expand store receipt abbreviations into clear, plain English ingredient names and ignore store info, taxes, coupons, totals, and non-food household items."
+    : sourceType === "fridge"
+      ? "The user indicated this is a FRIDGE or PANTRY photo. Identify visible food items, proteins, produce, condiments, dairy/plant alternatives, and leftovers."
+      : "Detect automatically whether this is a fridge/pantry photo or a grocery receipt. For receipts, expand abbreviations into clear ingredient names and skip non-food items, taxes, and totals.";
+
+  const prompt = `You are helping a busy family meal planner identify available food ingredients from an image.
+${modeHint}
+
+Return ONLY valid JSON matching this exact structure:
+{
+  "detectedSource": "fridge" | "receipt" | "pantry",
+  "summary": "Short 1-sentence friendly summary of what was spotted",
+  "items": [
+    {
+      "name": "Plain English ingredient name (e.g. Boneless Skinless Chicken Breast)",
+      "quantity": "Estimated amount or pack size if visible (e.g. '1.5 lbs', '1 bunch', 'about 1/2 bag', or '1')",
+      "category": "Produce" | "Meat & Poultry" | "Seafood" | "Dairy & Plant Alternatives" | "Canned Goods" | "Grains & Pasta" | "Condiments & Sauces" | "Frozen" | "Spices" | "Pantry & Baking"
+    }
+  ]
+}
+
+Rules:
+- Only include actual food/cooking items (no paper towels, soap, taxes, subtotals, dates, or store logos).
+- Deduplicate obvious repeats.
+- Keep item names clean and recipe-friendly.`;
+
+  const result = await callGeminiJson([
+    { text: prompt },
+    { inlineData: { mimeType: safeMime, data: cleanBase64 } }
+  ], 0.2);
+
+  const items = Array.isArray(result.items)
+    ? result.items
+        .map(it => ({
+          name: String(it?.name || "").trim(),
+          quantity: String(it?.quantity || "1").trim() || "1",
+          category: String(it?.category || "Pantry & Baking").trim() || "Pantry & Baking"
+        }))
+        .filter(it => it.name)
+    : [];
+
+  return {
+    detectedSource: String(result.detectedSource || sourceType || "fridge"),
+    summary: String(result.summary || `Found ${items.length} food item(s).`),
+    items
+  };
+}
+
+async function generateFridgeMeals({
+  detectedItems = [],
+  extraNotes = "",
+  goalMode = "glp1",
+  servings = 4,
+  mealCount = 3,
+  dietary = {},
+  profileName = "Family Table"
+}) {
+  const cleanItems = (Array.isArray(detectedItems) ? detectedItems : [])
+    .map(it => typeof it === "string" ? it.trim() : `${it?.quantity ? it.quantity + " " : ""}${it?.name || ""}`.trim())
+    .filter(Boolean);
+
+  if (!cleanItems.length && !String(extraNotes || "").trim()) {
+    throw new Error("Add or scan at least one ingredient before generating meals.");
+  }
+
+  const count = Math.max(1, Math.min(4, Number(mealCount) || 3));
+  const targetServings = Math.max(1, Math.min(8, Number(servings) || 4));
+
+  const goalInstructions = {
+    glp1: "GLP-1 Friendly & Macro-Balanced: Prioritize lean protein (aim for 30g+ protein per serving), high dietary fiber (6g+ when possible), gentle healthy fats, lower added sugar/grease, and satisfying moderate portions that are easy to digest and reheat well for busy parents.",
+    "high-protein": "High-Protein / Lower-Carb Family Meals: Aim for 35g+ protein per serving with non-starchy veggies and lighter carbs.",
+    balanced: "Balanced Weeknight Family Dinners: Practical, comforting, protein-rich meals with veggies and balanced carbs that busy parents can cook in 20-35 minutes."
+  };
+
+  const goalText = goalInstructions[goalMode] || goalInstructions.glp1;
+  const dietaryText = formatDietaryRulesForPrompt(dietary);
+
+  const prompt = `You are a practical chef and registered-dietitian-style meal planner for "${profileName}".
+Available ingredients detected from the user's fridge/receipt:
+${cleanItems.map(x => `- ${x}`).join("\n") || "- (None scanned; use notes below)"}
+${extraNotes ? `\nAdditional items / notes from user:\n${extraNotes}` : ""}
+
+Nutrition & Lifestyle Goal:
+${goalText}
+
+Mandatory Household Dietary Rules (NEVER violate these):
+- ${dietaryText}
+
+Task:
+Create ${count} distinct, realistic, delicious recipes (${targetServings} servings each) that maximize use of the available ingredients above and minimize extra shopping. Assume basic household staples like salt, black pepper, olive oil, and water are on hand unless specialty items are needed.
+
+Return ONLY valid JSON matching this exact schema:
+{
+  "meals": [
+    {
+      "title": "Descriptive recipe title",
+      "prepTime": "10 min",
+      "cookTime": "20 min",
+      "servings": ${targetServings},
+      "summary": "1-sentence appetizing description",
+      "glp1Tip": "Short practical nutrition/GLP-1 or busy-parent prep tip (e.g. portioning or protein-first tip)",
+      "macros": {
+        "calories": 420,
+        "proteinGrams": 36,
+        "carbsGrams": 28,
+        "fatGrams": 16,
+        "fiberGrams": 7
+      },
+      "ingredientsUsingFridge": ["Chicken breast", "Broccoli"],
+      "missingIngredients": [
+        { "item": "Ingredient to buy", "amount": "1 can", "aisle": "Canned Goods" }
+      ],
+      "allIngredients": [
+        { "item": "Full ingredient name", "amount": "1.5 lbs", "aisle": "Meat & Poultry", "note": "Optional prep or GF/DF label note" }
+      ],
+      "steps": [
+        "Clear step 1...",
+        "Clear step 2..."
+      ],
+      "helperTasks": [
+        { "assignee": "Partner / Helper", "task": "Short 5-min early prep task" }
+      ]
+    }
+  ],
+  "combinedMissingList": [
+    { "item": "Missing ingredient name", "amount": "Total amount if making all suggested meals", "aisle": "Produce", "forMeals": ["Meal Title"] }
+  ]
+}
+
+Important:
+- "missingIngredients" MUST ONLY include ingredients NOT already present in the user's available ingredients list (and skip salt/pepper/water).
+- Keep aisle values within: "Produce", "Meat & Poultry", "Seafood", "Dairy & Plant Alternatives", "Canned Goods", "Grains & Pasta", "Condiments & Sauces", "International & Soy", "Frozen", "Spices", "Snacks", "Pantry & Baking".
+- Ensure every recipe strictly obeys all Mandatory Household Dietary Rules.`;
+
+  const result = await callGeminiJson([{ text: prompt }], 0.5);
+  const meals = Array.isArray(result.meals) ? result.meals : [];
+  const combinedMissingList = Array.isArray(result.combinedMissingList) ? result.combinedMissingList : [];
+
+  return {
+    meals: meals.map(m => ({
+      title: String(m?.title || "Fridge Meal Idea").trim(),
+      prepTime: String(m?.prepTime || "15 min"),
+      cookTime: String(m?.cookTime || "20 min"),
+      servings: Number(m?.servings) || targetServings,
+      summary: String(m?.summary || "").trim(),
+      glp1Tip: String(m?.glp1Tip || "").trim(),
+      macros: {
+        calories: Math.round(Number(m?.macros?.calories) || 0),
+        proteinGrams: Math.round(Number(m?.macros?.proteinGrams) || 0),
+        carbsGrams: Math.round(Number(m?.macros?.carbsGrams) || 0),
+        fatGrams: Math.round(Number(m?.macros?.fatGrams) || 0),
+        fiberGrams: Math.round(Number(m?.macros?.fiberGrams) || 0)
+      },
+      ingredientsUsingFridge: Array.isArray(m?.ingredientsUsingFridge) ? m.ingredientsUsingFridge.map(s => String(s || "").trim()).filter(Boolean) : [],
+      missingIngredients: Array.isArray(m?.missingIngredients)
+        ? m.missingIngredients.map(mi => ({
+            item: String(mi?.item || "").trim(),
+            amount: String(mi?.amount || "1").trim() || "1",
+            aisle: String(mi?.aisle || "Pantry & Baking").trim() || "Pantry & Baking"
+          })).filter(mi => mi.item)
+        : [],
+      allIngredients: Array.isArray(m?.allIngredients)
+        ? m.allIngredients.map(ai => ({
+            item: String(ai?.item || "").trim(),
+            amount: String(ai?.amount || "1").trim() || "1",
+            aisle: String(ai?.aisle || "Pantry & Baking").trim() || "Pantry & Baking",
+            note: String(ai?.note || "").trim()
+          })).filter(ai => ai.item)
+        : [],
+      steps: Array.isArray(m?.steps) ? m.steps.map(s => String(s || "").trim()).filter(Boolean) : [],
+      helperTasks: Array.isArray(m?.helperTasks) ? m.helperTasks : []
+    })),
+    combinedMissingList: combinedMissingList
+      .map(ci => ({
+        item: String(ci?.item || "").trim(),
+        amount: String(ci?.amount || "1").trim() || "1",
+        aisle: String(ci?.aisle || "Pantry & Baking").trim() || "Pantry & Baking",
+        forMeals: Array.isArray(ci?.forMeals) ? ci.forMeals.map(s => String(s || "").trim()).filter(Boolean) : []
+      }))
+      .filter(ci => ci.item)
+  };
 }
 
 const server = http.createServer(async (req, res) => {
@@ -1622,6 +1950,44 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: false, error: err.message, results: [] }));
+    }
+    return;
+  }
+
+  // API 3: Fridge-to-Meal Planner — Status, Photo/Receipt Scan, and Meal Generation
+  if (parsedUrl.pathname === "/api/fridge/status" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({
+      ok: true,
+      configured: !!getGeminiApiKey(),
+      model: getPreferredGeminiModels()[0]
+    }));
+    return;
+  }
+
+  if (parsedUrl.pathname === "/api/fridge/scan" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 12 * 1024 * 1024);
+      const data = await scanFridgeOrReceiptImage(body || {});
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, ...data }));
+    } catch (err) {
+      const statusCode = err.message === "Payload too large" ? 413 : (err.missingKey ? 400 : 200);
+      res.writeHead(statusCode, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, missingKey: !!err.missingKey, error: err.message }));
+    }
+    return;
+  }
+
+  if (parsedUrl.pathname === "/api/fridge/generate-meals" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 2 * 1024 * 1024);
+      const data = await generateFridgeMeals(body || {});
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, ...data }));
+    } catch (err) {
+      res.writeHead(err.missingKey ? 400 : 200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, missingKey: !!err.missingKey, error: err.message }));
     }
     return;
   }

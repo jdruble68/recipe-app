@@ -2786,6 +2786,748 @@ function renderCustomRecipeStudioView() {
   `;
 }
 
+// ============================================================================
+// FRIDGE-TO-MEAL PLANNER (PHOTO / RECEIPT -> MACRO MEALS + MISSING GROCERIES)
+// ============================================================================
+let fridgeState = {
+  serverConfigured: null,
+  statusChecked: false,
+  sourceType: "auto", // auto | fridge | receipt
+  imagePreviewUrl: "",
+  imageBase64: "",
+  imageMimeType: "image/jpeg",
+  isScanning: false,
+  scanError: "",
+  scanSummary: "",
+  detectedItems: [],
+  manualItemInput: "",
+  extraNotes: "",
+  goalMode: "glp1", // glp1 | high-protein | balanced
+  servings: 4,
+  mealCount: 3,
+  isGenerating: false,
+  generateError: "",
+  generatedMeals: [],
+  savedMealIndices: {},
+  combinedMissingList: []
+};
+
+function escapeHtml(str) {
+  return String(str == null ? "" : str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+async function checkFridgeServerStatus() {
+  if (fridgeState.statusChecked) return;
+  fridgeState.statusChecked = true;
+  try {
+    const res = await fetch(`${API_BASE}/api/fridge/status`);
+    if (res.ok) {
+      const data = await res.json();
+      fridgeState.serverConfigured = !!data.configured;
+      if (state.activeTab === "fridge") renderApp();
+    }
+  } catch (_) {
+    // Ignore transient offline check
+  }
+}
+
+function setFridgeSourceType(type) {
+  fridgeState.sourceType = type;
+  renderApp();
+}
+
+function setFridgeGoalMode(mode) {
+  fridgeState.goalMode = mode;
+  renderApp();
+}
+
+function setFridgeServings(val) {
+  fridgeState.servings = Number(val) || 4;
+}
+
+function setFridgeMealCount(val) {
+  fridgeState.mealCount = Number(val) || 3;
+}
+
+function clearFridgeSession() {
+  fridgeState.imagePreviewUrl = "";
+  fridgeState.imageBase64 = "";
+  fridgeState.scanError = "";
+  fridgeState.scanSummary = "";
+  fridgeState.detectedItems = [];
+  fridgeState.extraNotes = "";
+  fridgeState.generateError = "";
+  fridgeState.generatedMeals = [];
+  fridgeState.savedMealIndices = {};
+  fridgeState.combinedMissingList = [];
+  renderApp();
+}
+
+function handleFridgePhotoSelected(inputEl) {
+  const file = inputEl && inputEl.files && inputEl.files[0];
+  if (!file) return;
+
+  fridgeState.scanError = "";
+  fridgeState.generateError = "";
+
+  const reader = new FileReader();
+  reader.onerror = () => {
+    fridgeState.scanError = "Could not read that image file. Please try another photo.";
+    renderApp();
+  };
+  reader.onload = ev => {
+    const img = new Image();
+    img.onerror = () => {
+      fridgeState.scanError = "Unsupported image format in this browser. Try JPG or PNG.";
+      renderApp();
+    };
+    img.onload = () => {
+      const maxDim = 1280;
+      let w = img.naturalWidth || img.width;
+      let h = img.naturalHeight || img.height;
+      if (w > maxDim || h > maxDim) {
+        const scale = Math.min(maxDim / w, maxDim / h);
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+      fridgeState.imagePreviewUrl = dataUrl;
+      fridgeState.imageBase64 = dataUrl.split(",")[1] || "";
+      fridgeState.imageMimeType = "image/jpeg";
+      renderApp();
+      scanFridgePhoto();
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+async function scanFridgePhoto() {
+  if (!fridgeState.imageBase64) {
+    showToast("Snap or upload a photo first!");
+    return;
+  }
+  fridgeState.isScanning = true;
+  fridgeState.scanError = "";
+  renderApp();
+
+  try {
+    const res = await fetch(`${API_BASE}/api/fridge/scan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        imageBase64: fridgeState.imageBase64,
+        mimeType: fridgeState.imageMimeType,
+        sourceType: fridgeState.sourceType
+      })
+    });
+    const data = await res.json();
+    if (!data || !data.ok) {
+      if (data && data.missingKey) fridgeState.serverConfigured = false;
+      fridgeState.scanError = (data && data.error) || "Could not scan photo.";
+      return;
+    }
+    fridgeState.serverConfigured = true;
+    fridgeState.scanSummary = data.summary || "";
+    fridgeState.detectedItems = (data.items || []).map((it, idx) => ({
+      id: `fi-${Date.now()}-${idx}`,
+      name: it.name,
+      quantity: it.quantity || "1",
+      category: it.category || classifyGroceryAisle(it.name),
+      selected: true
+    }));
+    showToast(`📸 Spotted ${fridgeState.detectedItems.length} food item(s)!`);
+  } catch (err) {
+    fridgeState.scanError = "Network error while scanning photo. Check your connection and try again.";
+  } finally {
+    fridgeState.isScanning = false;
+    renderApp();
+  }
+}
+
+function toggleFridgeItemSelected(id) {
+  const item = fridgeState.detectedItems.find(i => i.id === id);
+  if (item) {
+    item.selected = !item.selected;
+    renderApp();
+  }
+}
+
+function updateFridgeItemField(id, field, value) {
+  const item = fridgeState.detectedItems.find(i => i.id === id);
+  if (item) {
+    item[field] = value;
+  }
+}
+
+function removeFridgeDetectedItem(id) {
+  fridgeState.detectedItems = fridgeState.detectedItems.filter(i => i.id !== id);
+  renderApp();
+}
+
+function addManualFridgeItem(e) {
+  if (e) e.preventDefault();
+  const input = document.getElementById("fridge-manual-item");
+  const qtyInput = document.getElementById("fridge-manual-qty");
+  const name = input ? input.value.trim() : "";
+  if (!name) return;
+  const qty = qtyInput && qtyInput.value.trim() ? qtyInput.value.trim() : "1";
+
+  fridgeState.detectedItems.push({
+    id: `fi-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    quantity: qty,
+    category: classifyGroceryAisle(name),
+    selected: true
+  });
+  if (input) input.value = "";
+  if (qtyInput) qtyInput.value = "";
+  renderApp();
+}
+
+async function generateMealsFromFridge() {
+  const selectedItems = fridgeState.detectedItems.filter(i => i.selected && i.name.trim());
+  if (!selectedItems.length && !fridgeState.extraNotes.trim()) {
+    showToast("Scan a photo or add at least 1 ingredient first!");
+    return;
+  }
+
+  fridgeState.isGenerating = true;
+  fridgeState.generateError = "";
+  fridgeState.savedMealIndices = {};
+  renderApp();
+
+  try {
+    const profile = getActiveProfile();
+    const res = await fetch(`${API_BASE}/api/fridge/generate-meals`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        detectedItems: selectedItems.map(i => ({ name: i.name.trim(), quantity: i.quantity.trim() })),
+        extraNotes: fridgeState.extraNotes.trim(),
+        goalMode: fridgeState.goalMode,
+        servings: fridgeState.servings,
+        mealCount: fridgeState.mealCount,
+        dietary: getActiveDietary(),
+        profileName: profile.name
+      })
+    });
+    const data = await res.json();
+    if (!data || !data.ok) {
+      if (data && data.missingKey) fridgeState.serverConfigured = false;
+      fridgeState.generateError = (data && data.error) || "Could not generate meals.";
+      return;
+    }
+
+    fridgeState.serverConfigured = true;
+    fridgeState.generatedMeals = data.meals || [];
+    fridgeState.combinedMissingList = (data.combinedMissingList || []).map((ci, idx) => ({
+      id: `cm-${Date.now()}-${idx}`,
+      item: ci.item,
+      amount: ci.amount || "1",
+      aisle: ci.aisle || classifyGroceryAisle(ci.item),
+      forMeals: ci.forMeals || [],
+      selected: true,
+      added: false
+    }));
+    showToast(`✨ Built ${fridgeState.generatedMeals.length} macro-balanced meal ideas!`);
+  } catch (err) {
+    fridgeState.generateError = "Network error while generating meal ideas. Please try again.";
+  } finally {
+    fridgeState.isGenerating = false;
+    renderApp();
+  }
+}
+
+function buildRecipeObjectFromFridgeMeal(meal) {
+  const profile = getActiveProfile();
+  const isDawn = profile.id === "dawn";
+  const rawIngredients = (meal.allIngredients && meal.allIngredients.length)
+    ? meal.allIngredients
+    : [
+        ...(meal.ingredientsUsingFridge || []).map(x => ({ item: x, amount: "from fridge", aisle: classifyGroceryAisle(x), note: "Already on hand" })),
+        ...(meal.missingIngredients || []).map(x => ({ item: x.item, amount: x.amount || "1", aisle: x.aisle || classifyGroceryAisle(x.item), note: "Missing item" }))
+      ];
+
+  const convertedIngredients = rawIngredients.map(ing => {
+    const lineText = `${ing.amount && ing.amount !== "1" ? ing.amount + " " : ""}${ing.item}`;
+    const parsed = parseAndConvertIngredientLine(lineText);
+    return {
+      item: parsed.item,
+      amount: ing.amount || parsed.amount || "1",
+      aisle: ing.aisle || parsed.aisle || classifyGroceryAisle(ing.item),
+      note: ing.note || parsed.note || ""
+    };
+  });
+
+  const combinedText = `${meal.title} ${convertedIngredients.map(i => i.item).join(" ")}`.toLowerCase();
+  const hasSeafood = /\b(salmon|shrimp|cod|tilapia|fish|seafood)\b/.test(combinedText);
+  const macros = meal.macros || {};
+
+  return {
+    id: `fridge-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: `📸 ${meal.title}`,
+    category: "Fridge Planner",
+    isFamilyRegular: true,
+    isPioneerWoman: false,
+    isHowSweetEats: false,
+    energy: "low",
+    energyLabel: fridgeState.goalMode === "glp1" ? "💪 GLP-1 Macro-Balanced" : "📸 Fridge-to-Meal",
+    prepTime: meal.prepTime || "15 min",
+    cookTime: meal.cookTime || "20 min",
+    servings: meal.servings || fridgeState.servings || 4,
+    macros,
+    glp1Tip: meal.glp1Tip || "",
+    cookbookNote: meal.summary || "Generated from your fridge/receipt scan with macro balance and household dietary rules applied.",
+    hasPotatoSplit: false,
+    hasFishSwap: hasSeafood,
+    potatoSwapNote: null,
+    fishSwapNote: hasSeafood ? "Cook Grace's swap protein on a side pan with the same seasoning." : null,
+    optionalSideNote: meal.glp1Tip || "Macro-balanced from your scanned ingredients.",
+    momShoppingTip: isDawn
+      ? "Check sauces & broths for Certified GF and Dairy-Free labels."
+      : "Verify ingredient labels match your household dietary settings.",
+    helperTasks: (meal.helperTasks && meal.helperTasks.length)
+      ? meal.helperTasks
+      : [{ assignee: "Helper", task: "Pull scanned ingredients from the fridge and prep veggies/protein ahead of time." }],
+    ingredients: convertedIngredients,
+    steps: (meal.steps && meal.steps.length) ? meal.steps : ["Combine ingredients and cook until done."]
+  };
+}
+
+function saveFridgeMealToRecipeBox(mealIdx, targetDay = "") {
+  const meal = fridgeState.generatedMeals[mealIdx];
+  if (!meal) return null;
+
+  let savedId = fridgeState.savedMealIndices[mealIdx];
+  if (!savedId || !getRecipeById(savedId)) {
+    const newRecipe = buildRecipeObjectFromFridgeMeal(meal);
+    state.recipes.unshift(newRecipe);
+    savedId = newRecipe.id;
+    fridgeState.savedMealIndices[mealIdx] = savedId;
+  }
+
+  if (targetDay && targetDay !== "none") {
+    state.weeklyPlan[targetDay] = savedId;
+    saveState();
+    renderApp();
+    showToast(`📅 Saved "${meal.title}" & assigned to ${targetDay}!`);
+  } else {
+    saveState();
+    renderApp();
+    openRecipeModal(savedId);
+    showToast(`📚 Saved "${meal.title}" to your Recipe Box!`);
+  }
+  return savedId;
+}
+
+function appendMissingItemsToGroceryList(itemsList) {
+  const existingSet = new Set(
+    (state.customGroceries || []).map(g => String(g.item || "").trim().toLowerCase())
+  );
+  let addedCount = 0;
+
+  for (const mi of itemsList) {
+    const cleanName = String(mi.item || "").trim();
+    if (!cleanName) continue;
+    const key = cleanName.toLowerCase();
+    if (existingSet.has(key)) continue;
+
+    const converted = parseAndConvertIngredientLine(`${mi.amount ? mi.amount + " " : ""}${cleanName}`);
+    state.customGroceries.push({
+      id: `fridge-g-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      item: converted.item || cleanName,
+      amount: mi.amount || "1",
+      aisle: mi.aisle || converted.aisle || classifyGroceryAisle(cleanName),
+      note: mi.forMeals && mi.forMeals.length
+        ? `Fridge Planner (${mi.forMeals.join(", ")})`
+        : "Missing item from Fridge Planner"
+    });
+    existingSet.add(key);
+    addedCount++;
+  }
+
+  if (addedCount > 0) {
+    saveState();
+  }
+  return addedCount;
+}
+
+function addSingleMealMissingToGrocery(mealIdx) {
+  const meal = fridgeState.generatedMeals[mealIdx];
+  if (!meal || !meal.missingIngredients || !meal.missingIngredients.length) {
+    showToast("You already have everything for this meal!");
+    return;
+  }
+  const items = meal.missingIngredients.map(mi => ({
+    ...mi,
+    forMeals: [meal.title]
+  }));
+  const count = appendMissingItemsToGroceryList(items);
+  renderApp();
+  showToast(count > 0
+    ? `🛒 Added ${count} missing item(s) to your Grocery List!`
+    : "Those missing items are already on your Grocery List!");
+}
+
+function toggleCombinedMissingItem(id) {
+  const entry = fridgeState.combinedMissingList.find(c => c.id === id);
+  if (entry) {
+    entry.selected = !entry.selected;
+    renderApp();
+  }
+}
+
+function addSelectedCombinedMissingToGrocery() {
+  const selected = fridgeState.combinedMissingList.filter(c => c.selected);
+  if (!selected.length) {
+    showToast("Select at least one missing item first!");
+    return;
+  }
+  const count = appendMissingItemsToGroceryList(selected);
+  selected.forEach(c => { c.added = true; });
+  renderApp();
+  showToast(count > 0
+    ? `🛒 Added ${count} missing item(s) to ${getActiveProfile().id === "dawn" ? "Mom's List" : "Grocery List"}!`
+    : "All selected items are already on your Grocery List!");
+}
+
+function renderFridgeToMealView() {
+  checkFridgeServerStatus();
+  const profile = getActiveProfile();
+  const d = getActiveDietary();
+  const isDawn = profile.id === "dawn";
+
+  const activeRuleTags = [
+    d.glutenFree ? "100% Gluten-Free" : null,
+    d.dairyFree ? "100% Dairy-Free" : null,
+    d.noSourCream ? "No Sour Cream / Cream Cheese" : null,
+    d.noSeafood ? "No Seafood" : null,
+    d.vegetarian ? "Vegetarian" : null,
+    d.nutFree ? "Nut-Free" : null,
+    d.lowCarb ? "Low-Carb" : null
+  ].filter(Boolean);
+
+  const selectedCount = fridgeState.detectedItems.filter(i => i.selected).length;
+
+  const detectedItemsHtml = fridgeState.detectedItems.length
+    ? fridgeState.detectedItems.map(item => `
+        <div class="flex items-center gap-2 p-2.5 rounded-xl border ${item.selected ? "bg-emerald-50/60 border-emerald-200" : "bg-stone-50 border-stone-200 opacity-60"}">
+          <input type="checkbox" ${item.selected ? "checked" : ""} onchange="toggleFridgeItemSelected('${item.id}')" class="w-4 h-4 rounded text-emerald-700 shrink-0" />
+          <input type="text" value="${escapeHtml(item.name)}" onchange="updateFridgeItemField('${item.id}', 'name', this.value)" class="flex-1 min-w-0 bg-white/90 border border-stone-200 rounded-lg px-2.5 py-1 text-xs font-semibold text-stone-900" />
+          <input type="text" value="${escapeHtml(item.quantity)}" onchange="updateFridgeItemField('${item.id}', 'quantity', this.value)" placeholder="Qty" class="w-24 bg-white/90 border border-stone-200 rounded-lg px-2 py-1 text-xs text-stone-700" />
+          <span class="hidden sm:inline text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-600 shrink-0">${escapeHtml(item.category)}</span>
+          <button type="button" onclick="removeFridgeDetectedItem('${item.id}')" title="Remove item" class="text-stone-400 hover:text-red-600 text-sm font-bold px-1.5">✕</button>
+        </div>
+      `).join("")
+    : `<p class="text-xs text-stone-500 italic py-2">No items scanned yet. Snap a fridge/receipt photo above or type ingredients you already have below.</p>`;
+
+  const mealCardsHtml = fridgeState.generatedMeals.map((meal, idx) => {
+    const m = meal.macros || {};
+    const savedId = fridgeState.savedMealIndices[idx];
+    const isSaved = !!(savedId && getRecipeById(savedId));
+    const dayOptions = DAYS_OF_WEEK.map(day => `<option value="${day.key}">${day.key}</option>`).join("");
+
+    return `
+      <div class="bg-white rounded-3xl border border-stone-200 shadow-sm p-5 flex flex-col justify-between gap-4">
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <span class="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#B85028]">
+                ${fridgeState.goalMode === "glp1" ? "💪 GLP-1 Friendly" : fridgeState.goalMode === "high-protein" ? "🥩 High Protein" : "🍽️ Balanced Dinner"}
+              </span>
+              <h3 class="text-lg font-extrabold text-stone-900 mt-2">${escapeHtml(meal.title)}</h3>
+              <p class="text-xs text-stone-500 mt-0.5">
+                Prep <strong>${escapeHtml(meal.prepTime)}</strong> • Cook <strong>${escapeHtml(meal.cookTime)}</strong> • Serves <strong>${meal.servings}</strong>
+              </p>
+            </div>
+          </div>
+
+          ${meal.summary ? `<p class="text-xs text-stone-700 leading-relaxed">${escapeHtml(meal.summary)}</p>` : ""}
+
+          <!-- Macros per Serving -->
+          <div class="grid grid-cols-5 gap-1.5 bg-slate-50 border border-slate-200 rounded-2xl p-2.5 text-center">
+            <div>
+              <div class="text-xs font-extrabold text-stone-900">${m.calories || 0}</div>
+              <div class="text-[10px] font-semibold text-stone-500">Cal</div>
+            </div>
+            <div>
+              <div class="text-xs font-extrabold text-emerald-700">${m.proteinGrams || 0}g</div>
+              <div class="text-[10px] font-semibold text-stone-500">Protein</div>
+            </div>
+            <div>
+              <div class="text-xs font-extrabold text-sky-700">${m.fiberGrams || 0}g</div>
+              <div class="text-[10px] font-semibold text-stone-500">Fiber</div>
+            </div>
+            <div>
+              <div class="text-xs font-extrabold text-amber-700">${m.carbsGrams || 0}g</div>
+              <div class="text-[10px] font-semibold text-stone-500">Carbs</div>
+            </div>
+            <div>
+              <div class="text-xs font-extrabold text-stone-700">${m.fatGrams || 0}g</div>
+              <div class="text-[10px] font-semibold text-stone-500">Fat</div>
+            </div>
+          </div>
+
+          ${meal.glp1Tip ? `
+            <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 text-xs text-emerald-950">
+              <strong>✨ Smart Portion / GLP-1 Tip:</strong> ${escapeHtml(meal.glp1Tip)}
+            </div>
+          ` : ""}
+
+          ${meal.ingredientsUsingFridge && meal.ingredientsUsingFridge.length ? `
+            <div>
+              <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-800 mb-1">✅ Uses From Your Fridge / Receipt</div>
+              <div class="flex flex-wrap gap-1">
+                ${meal.ingredientsUsingFridge.map(x => `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">${escapeHtml(x)}</span>`).join("")}
+              </div>
+            </div>
+          ` : ""}
+
+          <div>
+            <div class="text-[11px] font-bold uppercase tracking-wider text-amber-800 mb-1">
+              🛒 Missing Items Needed (${(meal.missingIngredients || []).length})
+            </div>
+            ${(meal.missingIngredients && meal.missingIngredients.length)
+              ? `<ul class="space-y-1 text-xs text-stone-700">
+                  ${meal.missingIngredients.map(mi => `
+                    <li class="flex items-center justify-between gap-2 bg-amber-50/70 border border-amber-200/80 rounded-lg px-2.5 py-1">
+                      <span class="font-semibold">${escapeHtml(mi.item)}</span>
+                      <span class="text-amber-900 font-bold shrink-0">${escapeHtml(mi.amount)}</span>
+                    </li>
+                  `).join("")}
+                </ul>`
+              : `<p class="text-xs font-semibold text-emerald-700">🎉 Zero extra shopping needed — you have everything!</p>`
+            }
+          </div>
+
+          ${meal.steps && meal.steps.length ? `
+            <details class="text-xs text-stone-700 bg-stone-50 rounded-xl p-2.5 border border-stone-200">
+              <summary class="font-bold text-stone-800 cursor-pointer">👩‍🍳 View Quick Cooking Steps (${meal.steps.length})</summary>
+              <ol class="mt-2 space-y-1.5 list-decimal list-inside">
+                ${meal.steps.map(s => `<li>${escapeHtml(s)}</li>`).join("")}
+              </ol>
+            </details>
+          ` : ""}
+        </div>
+
+        <div class="pt-3 border-t border-stone-100 space-y-2">
+          <div class="flex flex-wrap gap-2">
+            <button onclick="saveFridgeMealToRecipeBox(${idx})" class="flex-1 ${isSaved ? "bg-emerald-700 hover:bg-emerald-800" : "bg-[#33415C] hover:bg-[#B85028]"} text-white text-xs font-bold py-2 px-3 rounded-xl transition">
+              ${isSaved ? "✅ Open Saved Recipe" : "📚 Save to Recipe Box"}
+            </button>
+            ${meal.missingIngredients && meal.missingIngredients.length ? `
+              <button onclick="addSingleMealMissingToGrocery(${idx})" class="bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold py-2 px-3 rounded-xl transition">
+                🛒 + Missing
+              </button>
+            ` : ""}
+          </div>
+          <select onchange="if(this.value){ saveFridgeMealToRecipeBox(${idx}, this.value); }" class="w-full text-xs rounded-xl border border-stone-300 px-3 py-2 bg-stone-50 font-semibold text-stone-700">
+            <option value="">📅 Save & Assign to Weekly Plan Day...</option>
+            ${dayOptions}
+          </select>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  const combinedMissingHtml = fridgeState.combinedMissingList.length
+    ? `
+      <div class="bg-white rounded-3xl border border-amber-200 shadow-sm p-6 mt-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone-100">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">🛒 Smart Missing-Item Shopping List</span>
+            <h3 class="text-lg font-extrabold text-stone-900 mt-1.5">Only What You Don't Already Have</h3>
+            <p class="text-xs text-stone-500">Uncheck anything you already have in the pantry, then push the rest straight to ${isDawn ? "Mom's List" : "your Grocery List"}.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="addSelectedCombinedMissingToGrocery()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold px-4 py-2.5 rounded-xl shadow-xs transition">
+              🛒 Add Selected to ${isDawn ? "Mom's List" : "Grocery List"}
+            </button>
+            <button onclick="switchTab('grocery')" class="bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold px-3.5 py-2.5 rounded-xl transition">
+              Open List →
+            </button>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 mt-4">
+          ${fridgeState.combinedMissingList.map(ci => `
+            <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${ci.selected ? "bg-amber-50/50 border-amber-200" : "bg-stone-50 border-stone-200 opacity-60"}">
+              <input type="checkbox" ${ci.selected ? "checked" : ""} onchange="toggleCombinedMissingItem('${ci.id}')" class="mt-0.5 w-4 h-4 rounded text-emerald-700" />
+              <div class="min-w-0 flex-1 text-xs">
+                <div class="font-bold text-stone-900">${escapeHtml(ci.item)} <span class="text-[#B85028]">(${escapeHtml(ci.amount)})</span></div>
+                <div class="text-[11px] text-stone-500">${escapeHtml(ci.aisle)}${ci.forMeals && ci.forMeals.length ? ` • For: ${escapeHtml(ci.forMeals.join(", "))}` : ""}</div>
+              </div>
+              ${ci.added ? `<span class="text-[10px] font-extrabold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Added</span>` : ""}
+            </label>
+          `).join("")}
+        </div>
+      </div>
+    `
+    : "";
+
+  return `
+    <div class="max-w-6xl mx-auto space-y-6">
+      <!-- Hero / Upload Card -->
+      <div class="bg-gradient-to-br from-[#33415C] via-[#2a364d] to-slate-900 text-slate-50 rounded-3xl p-6 sm:p-8 shadow-md">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-500 text-stone-950">
+            📸 Fridge-to-Meal Planner • GLP-1 & Busy Parent Mode
+          </span>
+          ${(fridgeState.imagePreviewUrl || fridgeState.detectedItems.length || fridgeState.generatedMeals.length) ? `
+            <button onclick="clearFridgeSession()" class="text-xs font-bold text-slate-200 hover:text-white underline">
+              🔄 Start Fresh
+            </button>
+          ` : ""}
+        </div>
+
+        <h2 class="text-2xl sm:text-3xl font-extrabold mt-3">Snap Your Fridge or Receipt → Macro-Balanced Dinners</h2>
+        <p class="text-xs sm:text-sm text-slate-200/90 mt-1 max-w-3xl">
+          Take a quick photo of an open fridge shelf or grocery receipt. We'll extract what you already have, build high-protein/high-fiber meals tailored to <strong>${escapeHtml(profile.name)}</strong>, and generate a <strong>missing-item only</strong> shopping list.
+        </p>
+
+        ${activeRuleTags.length ? `
+          <div class="flex flex-wrap items-center gap-1.5 mt-3">
+            <span class="text-[11px] font-bold text-slate-300 mr-1">Auto-Enforced Rules:</span>
+            ${activeRuleTags.map(t => `<span class="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-white/15 text-emerald-200">✓ ${escapeHtml(t)}</span>`).join("")}
+          </div>
+        ` : ""}
+
+        ${fridgeState.serverConfigured === false ? `
+          <div class="mt-4 bg-amber-500/20 border border-amber-300/60 text-amber-100 rounded-2xl p-3.5 text-xs">
+            <strong>🔑 Server Setup Needed:</strong> <code>GEMINI_API_KEY</code> is not detected on the server yet. Add <code>GEMINI_API_KEY</code> in Railway Variables (or local <code>.env</code>) and redeploy to activate AI photo scanning.
+          </div>
+        ` : ""}
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mt-6">
+          <!-- Left: Photo Capture / Upload -->
+          <div class="lg:col-span-5 bg-white/10 border border-white/15 rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-100">1. Photo Type</span>
+              <div class="inline-flex rounded-xl bg-slate-900/50 p-1 text-[11px] font-bold">
+                <button type="button" onclick="setFridgeSourceType('auto')" class="px-2.5 py-1 rounded-lg ${fridgeState.sourceType === 'auto' ? 'bg-[#B85028] text-white' : 'text-slate-300 hover:text-white'}">Auto</button>
+                <button type="button" onclick="setFridgeSourceType('fridge')" class="px-2.5 py-1 rounded-lg ${fridgeState.sourceType === 'fridge' ? 'bg-[#B85028] text-white' : 'text-slate-300 hover:text-white'}">🧊 Fridge</button>
+                <button type="button" onclick="setFridgeSourceType('receipt')" class="px-2.5 py-1 rounded-lg ${fridgeState.sourceType === 'receipt' ? 'bg-[#B85028] text-white' : 'text-slate-300 hover:text-white'}">🧾 Receipt</button>
+              </div>
+            </div>
+
+            ${fridgeState.imagePreviewUrl ? `
+              <div class="relative rounded-xl overflow-hidden border border-white/20 bg-slate-950/40">
+                <img src="${fridgeState.imagePreviewUrl}" alt="Scanned fridge or receipt" class="w-full max-h-56 object-contain mx-auto" />
+              </div>
+            ` : `
+              <div class="rounded-xl border-2 border-dashed border-white/25 bg-slate-950/20 p-6 text-center text-xs text-slate-200/80">
+                <div class="text-3xl mb-1.5">📸</div>
+                Snap a fridge shelf, pantry bin, or paper grocery receipt.
+              </div>
+            `}
+
+            <div class="grid grid-cols-2 gap-2">
+              <label class="cursor-pointer bg-[#B85028] hover:bg-[#9e4320] text-white text-xs font-extrabold py-2.5 px-3 rounded-xl text-center shadow transition">
+                📷 Snap Photo
+                <input type="file" accept="image/*" capture="environment" onchange="handleFridgePhotoSelected(this)" class="hidden" />
+              </label>
+              <label class="cursor-pointer bg-white/15 hover:bg-white/25 text-white text-xs font-bold py-2.5 px-3 rounded-xl text-center border border-white/20 transition">
+                🖼️ Upload Image
+                <input type="file" accept="image/*" onchange="handleFridgePhotoSelected(this)" class="hidden" />
+              </label>
+            </div>
+
+            ${fridgeState.imageBase64 ? `
+              <button type="button" onclick="scanFridgePhoto()" ${fridgeState.isScanning ? "disabled" : ""} class="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-stone-950 text-xs font-extrabold py-2.5 px-3 rounded-xl transition">
+                ${fridgeState.isScanning ? "⏳ Reading photo with Gemini..." : "🔍 Re-Scan Photo"}
+              </button>
+            ` : ""}
+
+            ${fridgeState.scanError ? `
+              <div class="bg-red-500/20 border border-red-300/60 text-red-100 rounded-xl p-2.5 text-xs">
+                ⚠️ ${escapeHtml(fridgeState.scanError)}
+              </div>
+            ` : ""}
+          </div>
+
+          <!-- Right: Goal + Scanned Pantry Checklist -->
+          <div class="lg:col-span-7 bg-white text-stone-900 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="font-extrabold text-sm sm:text-base text-stone-900">2. What You Have (${selectedCount} selected)</h3>
+                ${fridgeState.scanSummary ? `<p class="text-xs text-emerald-700 font-medium">${escapeHtml(fridgeState.scanSummary)}</p>` : ""}
+              </div>
+            </div>
+
+            <div class="max-h-56 overflow-y-auto space-y-2 pr-1">
+              ${detectedItemsHtml}
+            </div>
+
+            <!-- Manual Add / Edit -->
+            <form onsubmit="addManualFridgeItem(event)" class="flex flex-col sm:flex-row gap-2 pt-2 border-t border-stone-100">
+              <input id="fridge-manual-item" type="text" placeholder="+ Add ingredient on hand (e.g. Salmon fillets, Spinach, Eggs)..." class="flex-1 text-xs rounded-xl border border-stone-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
+              <input id="fridge-manual-qty" type="text" placeholder="Qty (e.g. 1 lb)" class="sm:w-28 text-xs rounded-xl border border-stone-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
+              <button type="submit" class="bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold px-3.5 py-2 rounded-xl shrink-0">+ Add</button>
+            </form>
+
+            <!-- Meal Goal & Servings -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-stone-100">
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] font-bold text-stone-600 mb-1">Nutrition & Macro Focus</label>
+                <select onchange="setFridgeGoalMode(this.value)" class="w-full text-xs font-bold rounded-xl border border-stone-300 px-3 py-2 bg-stone-50 text-stone-900">
+                  <option value="glp1" ${fridgeState.goalMode === "glp1" ? "selected" : ""}>💪 GLP-1 Friendly (High Protein + Fiber, Lighter Portions)</option>
+                  <option value="high-protein" ${fridgeState.goalMode === "high-protein" ? "selected" : ""}>🥩 High-Protein / Lower-Carb</option>
+                  <option value="balanced" ${fridgeState.goalMode === "balanced" ? "selected" : ""}>🍽️ Balanced Busy-Parent Weeknight Dinner</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-stone-600 mb-1">Servings</label>
+                <select onchange="setFridgeServings(this.value)" class="w-full text-xs font-bold rounded-xl border border-stone-300 px-3 py-2 bg-stone-50 text-stone-900">
+                  <option value="2" ${fridgeState.servings === 2 ? "selected" : ""}>2 Servings</option>
+                  <option value="4" ${fridgeState.servings === 4 ? "selected" : ""}>4 Servings (Family)</option>
+                  <option value="6" ${fridgeState.servings === 6 ? "selected" : ""}>6 Servings (+ Leftovers)</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <input type="text" value="${escapeHtml(fridgeState.extraNotes)}" oninput="fridgeState.extraNotes = this.value" placeholder="Optional preferences (e.g. 'under 25 mins', 'use air fryer', 'make soup')..." class="w-full text-xs rounded-xl border border-stone-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
+            </div>
+
+            <button type="button" onclick="generateMealsFromFridge()" ${fridgeState.isGenerating ? "disabled" : ""} class="w-full bg-[#B85028] hover:bg-[#9e4320] disabled:opacity-60 text-white font-extrabold text-sm py-3 px-4 rounded-xl shadow transition">
+              ${fridgeState.isGenerating ? "⏳ Generating Macro-Balanced Meals & Missing List..." : "✨ Generate Macro-Balanced Meals & Missing List"}
+            </button>
+
+            ${fridgeState.generateError ? `
+              <div class="bg-red-50 border border-red-200 text-red-800 rounded-xl p-2.5 text-xs">
+                ⚠️ ${escapeHtml(fridgeState.generateError)}
+              </div>
+            ` : ""}
+          </div>
+        </div>
+      </div>
+
+      ${fridgeState.generatedMeals.length ? `
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h3 class="text-xl font-extrabold text-stone-900">3. Macro-Balanced Meal Ideas (${fridgeState.generatedMeals.length})</h3>
+            <span class="text-xs font-semibold text-stone-500">Macros shown are estimates per serving</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            ${mealCardsHtml}
+          </div>
+          ${combinedMissingHtml}
+        </div>
+      ` : ""}
+    </div>
+  `;
+}
+
 function isImageAvatar(val) {
   const s = String(val || "").trim();
   return s.startsWith("/") || s.startsWith("http://") || s.startsWith("https://") || s.startsWith("data:image/");
@@ -3478,6 +4220,20 @@ function renderModal() {
         </div>
 
         <div class="space-y-3 my-4">
+          ${r.macros && (r.macros.calories || r.macros.proteinGrams) ? `
+            <div class="grid grid-cols-5 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-center">
+              <div><div class="text-xs font-extrabold text-stone-900">${r.macros.calories || 0}</div><div class="text-[10px] text-stone-500">Cal/srv</div></div>
+              <div><div class="text-xs font-extrabold text-emerald-700">${r.macros.proteinGrams || 0}g</div><div class="text-[10px] text-stone-500">Protein</div></div>
+              <div><div class="text-xs font-extrabold text-sky-700">${r.macros.fiberGrams || 0}g</div><div class="text-[10px] text-stone-500">Fiber</div></div>
+              <div><div class="text-xs font-extrabold text-amber-700">${r.macros.carbsGrams || 0}g</div><div class="text-[10px] text-stone-500">Carbs</div></div>
+              <div><div class="text-xs font-extrabold text-stone-700">${r.macros.fatGrams || 0}g</div><div class="text-[10px] text-stone-500">Fat</div></div>
+            </div>
+          ` : ""}
+          ${r.glp1Tip ? `
+            <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-950">
+              <strong>💪 Smart Portion / GLP-1 Tip:</strong> ${escapeHtml(r.glp1Tip)}
+            </div>
+          ` : ""}
           ${r.cookbookNote ? `
             <div class="${r.isHowSweetEats ? 'bg-rose-50 border-rose-200 text-rose-950' : 'bg-slate-50 border-slate-200 text-[#33415C]'} border rounded-xl p-3 text-xs">
               <strong>Note:</strong> ${r.cookbookNote}
@@ -3656,7 +4412,8 @@ function renderApp() {
     { id: "grocery", label: isDawn ? "🛒 Mom's List" : "🛒 Grocery List" },
     { id: "helpers", label: "🤝 Prep Tasks" },
     { id: "converter", label: "📚 Recipe Box & Search" },
-    { id: "create", label: "✨ Create Recipe" }
+    { id: "create", label: "✨ Create Recipe" },
+    { id: "fridge", label: "📸 Fridge to Meals" }
   ];
 
   const navEl = document.getElementById("nav-tabs");
@@ -3683,6 +4440,8 @@ function renderApp() {
     mainEl.innerHTML = renderHelpersView();
   } else if (state.activeTab === "create") {
     mainEl.innerHTML = renderCustomRecipeStudioView();
+  } else if (state.activeTab === "fridge") {
+    mainEl.innerHTML = renderFridgeToMealView();
   } else {
     mainEl.innerHTML = renderConverterAndLibraryView();
   }
