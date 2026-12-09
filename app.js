@@ -2144,68 +2144,35 @@ function renderPlannerView() {
   if (d.lowCarb) dietLabels.push("Low-Carb");
 
   return `
-    <!-- Quick Action Bar -->
-    <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-3xl p-6 mb-5 shadow-md">
-      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <div class="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-full bg-[#B85028]/60 text-[#fdf4f0] text-xs font-semibold mb-2">
-            ${isDawn
-              ? `<span>❤️ Dawn's Family Meal Hub</span> • <span>100% GF & DF</span> • <span>🍗 Grace's Swap</span> • <span>🛒 Mom's Auto-List</span>`
-              : `<span>${profile.emoji || "🍽️"} ${profile.name}</span> • <span>${dietLabels.length ? dietLabels.join(" • ") : "Custom Meal Hub"}</span> • <span>🛒 Auto-List</span>`
-            }
+    <!-- Minimal Compact Action & Summary Bar -->
+    <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+          <h2 class="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">${isDawn ? "Weekly Dinner Plan" : `${profile.name} Plan`}</h2>
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+            <span class="bg-white/10 px-2.5 py-0.5 rounded-full">📅 <strong>${plannedCount}</strong> Dinners</span>
+            ${isDawn || d.seafoodSwapBar ? `
+              <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🐟 <strong>${fishSwapCount}</strong> Seafood</span>
+              <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🍠 <strong>${potatoSplitCount}</strong> Potato Splits</span>
+            ` : `
+              <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🥗 ${dietLabels.length ? dietLabels.join(", ") : "Standard"}</span>
+            `}
+            <span class="bg-white/10 px-2.5 py-0.5 rounded-full">⚡ <strong>${lowEnergyCount}</strong> Slow-Cooker</span>
           </div>
-          <h2 class="text-2xl font-extrabold tracking-tight">${isDawn ? "Dawn's Weekly Family Dinner Plan" : `${profile.name} Weekly Dinner Plan`}</h2>
-          <p class="text-[#fdf4f0]/90 text-sm mt-1 max-w-2xl">
-            ${isDawn
-              ? `Built for <strong>Dawn</strong>, <strong>Husband</strong>, <strong>Grace</strong>, and <strong>Mom</strong>: 100% Gluten-Free & Dairy-Free, boldly seasoned salmon & shrimp with Grace's non-seafood swap, Sweet Potato splits for Dawn & Mom, and zero sour cream or cream cheese!`
-              : `Tailored for <strong>${profile.members || profile.name}</strong>${dietLabels.length ? ` (${dietLabels.join(", ")})` : ""}${d.dislikes ? ` — avoiding <strong>${d.dislikes}</strong>` : ""}. Plan your week and auto-build an aisle-sorted grocery list!`
-            }
-          </p>
         </div>
-        <div class="flex flex-wrap gap-2.5 shrink-0">
-          <button onclick="autoPlanWeek('family-regulars')" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-extrabold text-sm px-4 py-2.5 rounded-xl shadow transition flex items-center gap-1.5">
-            ❤️ ${isDawn ? "Our Family Regulars Week" : "Family Favorites Week"}
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button onclick="autoPlanWeek('family-regulars')" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
+            ❤️ ${isDawn ? "Regulars Week" : "Favorites Week"}
           </button>
-          <button onclick="autoPlanWeek('exam-week')" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-sm px-4 py-2.5 rounded-xl shadow transition flex items-center gap-1.5">
-            ⚡ ${isDawn ? "Heavy School/Work Week" : "Quick & Easy Week"}
+          <button onclick="autoPlanWeek('exam-week')" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
+            ⚡ ${isDawn ? "Busy Week" : "Quick Week"}
           </button>
-          <button onclick="openDropdownManager()" class="bg-white/15 hover:bg-white/25 text-white font-semibold text-sm px-4 py-2.5 rounded-xl border border-white/20 transition flex items-center gap-1.5">
-            📋 Edit / Remove List (${state.recipes.length})
+          <button onclick="openDropdownManager()" class="bg-white/15 hover:bg-white/25 text-white font-semibold text-xs px-3 py-1.5 rounded-xl border border-white/20 transition flex items-center gap-1">
+            📋 Edit List (${state.recipes.length})
           </button>
-          <button onclick="startFreshWeek()" title="Clear grocery & prep checkmarks for a fresh week" class="bg-white/10 hover:bg-white/20 text-white font-semibold text-sm px-3.5 py-2.5 rounded-xl border border-white/15 transition flex items-center gap-1.5">
-            🔄 Start Fresh Week
+          <button onclick="startFreshWeek()" title="Clear grocery & prep checkmarks for a fresh week" class="bg-white/10 hover:bg-white/20 text-white font-semibold text-xs px-2.5 py-1.5 rounded-xl border border-white/15 transition flex items-center gap-1">
+            🔄 Fresh Week
           </button>
-        </div>
-      </div>
-
-      <!-- Summary Pills -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 pt-4 border-t border-white/15 text-xs">
-        <div class="bg-white/10 rounded-xl p-3">
-          <span class="text-slate-200 block">Planned Dinners</span>
-          <strong class="text-lg text-white">${plannedCount} Nights</strong> <span class="text-[#fdf4f0]/80">${isDawn ? "(GF/DF & No Sour Cream)" : "(This Week)"}</span>
-        </div>
-        ${isDawn || d.seafoodSwapBar ? `
-          <div class="bg-white/10 rounded-xl p-3">
-            <span class="text-slate-200 block">🐟 Salmon/Shrimp + Grace Swap</span>
-            <strong class="text-lg text-white">${fishSwapCount} Nights</strong> <span class="text-[#fdf4f0]/80">(${graceSwap.label.split(' ')[1]})</span>
-          </div>
-          <div class="bg-white/10 rounded-xl p-3">
-            <span class="text-slate-200 block">🍠 Sweet Potato Splits</span>
-            <strong class="text-lg text-white">${potatoSplitCount} Nights</strong> <span class="text-[#fdf4f0]/80">(Dawn & Mom)</span>
-          </div>
-        ` : `
-          <div class="bg-white/10 rounded-xl p-3">
-            <span class="text-slate-200 block">🥗 Active Dietary Mode</span>
-            <strong class="text-sm text-white">${dietLabels.length ? dietLabels.join(", ") : "Standard"}</strong>
-          </div>
-          <div class="bg-white/10 rounded-xl p-3">
-            <span class="text-slate-200 block">🚫 Flagged / Avoid</span>
-            <strong class="text-sm text-white">${d.dislikes || "None set"}</strong>
-          </div>
-        `}
-        <div class="bg-white/10 rounded-xl p-3">
-          <span class="text-slate-200 block">⚡ Crockpot / Low-Effort</span>
-          <strong class="text-lg text-white">${lowEnergyCount} Nights</strong> <span class="text-[#fdf4f0]/80">${isDawn ? "(School Relief)" : "(Easy Nights)"}</span>
         </div>
       </div>
     </div>
