@@ -1246,7 +1246,12 @@ async function handleImportFromUrl(e) {
     importStructuredRecipeIntoApp(data.recipe, targetDay, true);
     urlInput.value = "";
   } catch (err) {
-    showToast("⚠️ " + err.message + " (Tip: make sure launch_meal_planner.bat is running, or paste the ingredients below!)");
+    const isBlocked = /403|401|429/.test(err.message || "");
+    if (isBlocked) {
+      showToast("⚠️ That site blocks automated importing (" + err.message + "). Copy the ingredients from the page and paste them into ✨ Create Recipe!");
+    } else {
+      showToast("⚠️ " + err.message + " — You can copy & paste the ingredients into ✨ Create Recipe instead.");
+    }
   }
 }
 
