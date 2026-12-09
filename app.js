@@ -3248,11 +3248,6 @@ function renderCookModeModal() {
             ${stepRowsHtml}
           </div>
         </div>
-
-        <div class="shrink-0 pt-3 border-t border-stone-200 flex items-center justify-between gap-3">
-          <span class="text-[11px] text-stone-500">Tip: Press <kbd class="px-1.5 py-0.5 bg-stone-200 rounded text-stone-700 font-bold">Esc</kbd> or tap outside to exit</span>
-          <button type="button" onclick="closeCookMode()" class="bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold px-5 py-2.5 rounded-xl">✕ Exit Cook Mode</button>
-        </div>
       </div>
     </div>
   `;
