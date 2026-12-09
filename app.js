@@ -287,6 +287,8 @@ let state = {
     Sunday: "pw-italian-meatloaf"
   },
   checkedGroceries: {},
+  pantryStaples: {},
+  showPantrySection: false,
   customGroceries: [
     { id: "c1", item: "Country Crock Plant Butter (Sticks with Olive/Avocado Oil)", amount: "2 packs", aisle: "Dairy & Plant Alternatives", note: "100% DF/GF staple for Dawn's recipes" }
   ],
@@ -311,6 +313,7 @@ function applyLoadedData(parsed) {
     ...parsed,
     activeTab: currentTab || parsed.activeTab || "planner",
     familyPrefs: { ...state.familyPrefs, ...(parsed.familyPrefs || {}) },
+    pantryStaples: parsed.pantryStaples || {},
     deletedRecipeIds: parsed.deletedRecipeIds || [],
     editedRecipes: parsed.editedRecipes || {},
     onlineSearchResults: state.onlineSearchResults,
@@ -684,6 +687,7 @@ function saveState() {
         familyPrefs: state.familyPrefs,
         weeklyPlan: state.weeklyPlan,
         checkedGroceries: state.checkedGroceries,
+        pantryStaples: state.pantryStaples || {},
         customGroceries: state.customGroceries,
         storeOverrides: state.storeOverrides,
         checkedHelpers: state.checkedHelpers,
@@ -692,6 +696,197 @@ function saveState() {
       })
     }).catch(() => {});
   } catch (_) {}
+}
+
+// ============================================================================
+// 1. LIVE AUTO-SYNC, WAKE LOCK, PANTRY STAPLES & START FRESH WEEK
+// ============================================================================
+let wakeLockState = {
+  sentinel: null,
+  active: false
+};
+
+async function toggleWakeLock() {
+  if (!("wakeLock" in navigator)) {
+    showToast("Screen Wake Lock isn't supported in this browser—works on Chrome/Android & Safari 16.4+!");
+    return;
+  }
+  if (wakeLockState.active && wakeLockState.sentinel) {
+    try { await wakeLockState.sentinel.release(); } catch (_) {}
+    wakeLockState.sentinel = null;
+    wakeLockState.active = false;
+    renderApp();
+    if (cookModeStore.recipeId) renderModal();
+    showToast("🌙 Screen Wake Lock turned off.");
+    return;
+  }
+  try {
+    wakeLockState.sentinel = await navigator.wakeLock.request("screen");
+    wakeLockState.active = true;
+    wakeLockState.sentinel.addEventListener("release", () => {
+      wakeLockState.active = false;
+      wakeLockState.sentinel = null;
+      renderApp();
+    });
+    renderApp();
+    if (cookModeStore.recipeId) renderModal();
+    showToast("☀️ Screen will stay awake while shopping or cooking!");
+  } catch (err) {
+    showToast("Could not lock screen awake: " + err.message);
+  }
+}
+
+let lastSyncSnapshot = "";
+async function syncFromServerSilently() {
+  if (document.hidden) return;
+  const activeTag = document.activeElement?.tagName?.toLowerCase();
+  if (activeTag === "input" || activeTag === "textarea" || activeTag === "select") return;
+  if (authStore.showModal || profileStore.showModal || state.editingRecipeId || state.showDropdownManager || cookModeStore.recipeId) return;
+
+  const activeProfile = getActiveProfile();
+  try {
+    const res = await fetch(`${API_BASE}/api/state?profile=${encodeURIComponent(activeProfile.id)}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.ok && data.state) {
+      const incomingJson = JSON.stringify(data.state);
+      if (incomingJson !== lastSyncSnapshot) {
+        lastSyncSnapshot = incomingJson;
+        applyLoadedData(data.state);
+        localStorage.setItem(getProfileStorageKey(activeProfile.id), JSON.stringify(state));
+        renderApp();
+      }
+    }
+  } catch (_) {}
+}
+
+function startFreshWeek() {
+  state.checkedGroceries = {};
+  state.checkedHelpers = {};
+  saveState();
+  renderApp();
+  showToast("🔄 Cleared all grocery & prep checkmarks for a fresh week!");
+}
+
+function togglePantryStaple(itemName) {
+  const key = String(itemName || "").toLowerCase().trim();
+  if (!key) return;
+  if (!state.pantryStaples) state.pantryStaples = {};
+  if (state.pantryStaples[key]) {
+    delete state.pantryStaples[key];
+    showToast(`🛒 Moved "${itemName}" back to Active Shopping List`);
+  } else {
+    state.pantryStaples[key] = true;
+    showToast(`🏠 Marked "${itemName}" as In Pantry`);
+  }
+  saveState();
+  renderApp();
+}
+
+// ============================================================================
+// 2. ONE-TAP COOK MODE WITH LIVE COUNTDOWN TIMERS
+// ============================================================================
+let cookModeStore = {
+  recipeId: null,
+  checkedIngs: {},
+  doneSteps: {},
+  timers: {}
+};
+
+function openCookMode(recipeId) {
+  clearAllCookTimers();
+  cookModeStore.recipeId = recipeId;
+  cookModeStore.checkedIngs = {};
+  cookModeStore.doneSteps = {};
+  cookModeStore.timers = {};
+  state.activeRecipeModal = null;
+  renderModal();
+}
+
+function closeCookMode() {
+  clearAllCookTimers();
+  cookModeStore.recipeId = null;
+  renderModal();
+}
+
+function clearAllCookTimers() {
+  Object.values(cookModeStore.timers || {}).forEach(t => {
+    if (t.intervalId) clearInterval(t.intervalId);
+  });
+  cookModeStore.timers = {};
+}
+
+function toggleCookIng(idx) {
+  cookModeStore.checkedIngs[idx] = !cookModeStore.checkedIngs[idx];
+  renderModal();
+}
+
+function toggleCookStep(idx) {
+  cookModeStore.doneSteps[idx] = !cookModeStore.doneSteps[idx];
+  renderModal();
+}
+
+function startOrToggleStepTimer(timerKey, seconds, label) {
+  const existing = cookModeStore.timers[timerKey];
+  if (existing && existing.running) {
+    clearInterval(existing.intervalId);
+    existing.running = false;
+    existing.intervalId = null;
+    renderModal();
+    return;
+  }
+  const startSec = existing && existing.remainingSec > 0 ? existing.remainingSec : seconds;
+  const intervalId = setInterval(() => {
+    const t = cookModeStore.timers[timerKey];
+    if (!t || !t.running) return;
+    t.remainingSec -= 1;
+    if (t.remainingSec <= 0) {
+      clearInterval(t.intervalId);
+      t.remainingSec = 0;
+      t.running = false;
+      t.intervalId = null;
+      showToast(`⏰ Timer finished: ${t.label}!`);
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        osc.frequency.value = 880;
+        osc.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => osc.stop(), 350);
+      } catch (_) {}
+    }
+    if (cookModeStore.recipeId) renderModal();
+  }, 1000);
+
+  cookModeStore.timers[timerKey] = {
+    label,
+    remainingSec: startSec,
+    running: true,
+    intervalId
+  };
+  renderModal();
+}
+
+function formatTimerSeconds(sec) {
+  const hrs = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (hrs > 0) return `${hrs}:${String(mins).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return `${mins}:${String(s).padStart(2, "0")}`;
+}
+
+function extractStepTimer(stepText) {
+  const minMatch = stepText.match(/(\d+)(?:\s*-\s*\d+)?\s*(?:minutes?|mins?)\b/i);
+  if (minMatch) {
+    const mins = parseInt(minMatch[1], 10);
+    if (mins > 0 && mins <= 180) return { seconds: mins * 60, label: `${mins} min` };
+  }
+  const hrMatch = stepText.match(/(\d+)(?:\s*-\s*\d+)?\s*(?:hours?|hrs?)\b/i);
+  if (hrMatch) {
+    const hrs = parseInt(hrMatch[1], 10);
+    if (hrs > 0 && hrs <= 12) return { seconds: hrs * 3600, label: `${hrs} hr` };
+  }
+  return null;
 }
 
 async function switchProfile(profileId) {
@@ -1855,11 +2050,14 @@ function renderPlannerView() {
               }">${recipe.energyLabel}</span>
             </div>
             <div class="flex items-center gap-1.5">
+              <button onclick="openCookMode('${recipe.id}')" title="Start distraction-free Cook Mode" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold px-2.5 py-1.5 rounded-lg transition">
+                👩‍🍳 Cook
+              </button>
               <button onclick="swapSingleDay('${d.key}')" title="Pick a different random meal for ${d.key}" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold px-2.5 py-1.5 rounded-lg transition">
                 🎲 Swap
               </button>
-              <button onclick="openRecipeModal('${recipe.id}')" class="text-xs bg-[#B85028] hover:bg-[#B85028] text-white font-semibold px-3 py-1.5 rounded-lg transition">
-                📖 Full Recipe
+              <button onclick="openRecipeModal('${recipe.id}')" class="text-xs bg-[#B85028] hover:bg-[#33415C] text-white font-semibold px-3 py-1.5 rounded-lg transition">
+                📖 Recipe
               </button>
             </div>
           </div>
@@ -1972,7 +2170,10 @@ function renderPlannerView() {
             ⚡ ${isDawn ? "Heavy School/Work Week" : "Quick & Easy Week"}
           </button>
           <button onclick="openDropdownManager()" class="bg-white/15 hover:bg-white/25 text-white font-semibold text-sm px-4 py-2.5 rounded-xl border border-white/20 transition flex items-center gap-1.5">
-            📋 Edit / Remove Dropdown List (${state.recipes.length})
+            📋 Edit / Remove List (${state.recipes.length})
+          </button>
+          <button onclick="startFreshWeek()" title="Clear grocery & prep checkmarks for a fresh week" class="bg-white/10 hover:bg-white/20 text-white font-semibold text-sm px-3.5 py-2.5 rounded-xl border border-white/15 transition flex items-center gap-1.5">
+            🔄 Start Fresh Week
           </button>
         </div>
       </div>
@@ -2024,9 +2225,27 @@ function renderGroceryView() {
   const stores = getActiveStores();
   const viewMode = state.groceryViewMode || "aisle";
   const groups = viewMode === "store" ? buildGroceryByStore() : buildGroceryGroups();
+  const pantryMap = state.pantryStaples || {};
+
+  // Separate active shopping items from items marked as "Already in Pantry"
+  const activeGroups = {};
+  const pantryItems = [];
+  Object.entries(groups).forEach(([groupName, items]) => {
+    const active = [];
+    items.forEach(g => {
+      const pKey = String(g.item || "").toLowerCase().trim();
+      if (pantryMap[pKey]) {
+        pantryItems.push({ ...g, groupName });
+      } else {
+        active.push(g);
+      }
+    });
+    if (active.length > 0) activeGroups[groupName] = active;
+  });
+
   const groupKeys = viewMode === "store"
-    ? stores.filter(s => groups[s] && groups[s].length).concat(Object.keys(groups).filter(k => !stores.includes(k)))
-    : Object.keys(groups).sort();
+    ? stores.filter(s => activeGroups[s] && activeGroups[s].length).concat(Object.keys(activeGroups).filter(k => !stores.includes(k)))
+    : Object.keys(activeGroups).sort();
 
   const safetyTips = [];
   Object.entries(state.weeklyPlan).forEach(([day, rId]) => {
@@ -2037,7 +2256,7 @@ function renderGroceryView() {
   });
 
   const aisleCardsHtml = groupKeys.map(groupName => {
-    const items = groups[groupName];
+    const items = activeGroups[groupName];
     return `
       <div class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
         <div class="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-stone-100">
@@ -2055,6 +2274,7 @@ function renderGroceryView() {
             const checked = !!state.checkedGroceries[g.key];
             const itemAisle = g.aisle || groupName;
             const assignedStore = getStoreForGroceryItem(g.item, itemAisle);
+            const escapedItem = g.item.replace(/'/g, "\\'");
             return `
               <li class="flex items-start justify-between gap-2 p-2 rounded-xl hover:bg-stone-50 transition ${checked ? "opacity-50 bg-stone-50" : ""}">
                 <label class="flex items-start gap-3 cursor-pointer flex-1 min-w-0">
@@ -2073,7 +2293,8 @@ function renderGroceryView() {
                   </div>
                 </label>
                 <div class="flex items-center gap-1 shrink-0">
-                  <select onchange="setItemStoreOverride('${g.item.replace(/'/g, "\\'")}', this.value)" title="Assign preferred store" class="text-[11px] font-semibold rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[#33415C] px-1.5 py-1 cursor-pointer">
+                  <button onclick="togglePantryStaple('${escapedItem}')" title="Mark as Already in Pantry" class="text-[11px] bg-stone-100 hover:bg-amber-100 text-stone-600 hover:text-amber-900 px-1.5 py-1 rounded-lg transition">🏠</button>
+                  <select onchange="setItemStoreOverride('${escapedItem}', this.value)" title="Assign preferred store" class="text-[11px] font-semibold rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[#33415C] px-1.5 py-1 cursor-pointer">
                     ${stores.map(s => `<option value="${s}" ${assignedStore === s ? "selected" : ""}>${s}</option>`).join("")}
                   </select>
                   ${g.isCustom ? `
@@ -2087,6 +2308,37 @@ function renderGroceryView() {
       </div>
     `;
   }).join("");
+
+  const pantrySectionHtml = pantryItems.length > 0 ? `
+    <div class="mt-6 bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <h3 class="font-bold text-stone-900 text-sm flex items-center gap-2">
+            <span>🏠</span> Already in Pantry / Check Before Buying (${pantryItems.length})
+          </h3>
+          <p class="text-xs text-stone-500 mt-0.5">Hidden from your active store list so you don't re-buy spices & staples you already own.</p>
+        </div>
+        <button onclick="state.showPantrySection = !state.showPantrySection; renderApp();" class="text-xs font-bold bg-stone-100 hover:bg-stone-200 text-stone-700 px-3 py-1.5 rounded-xl">
+          ${state.showPantrySection ? "Hide Pantry Items" : "Show Pantry Items"}
+        </button>
+      </div>
+      ${state.showPantrySection ? `
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 mt-4 pt-3 border-t border-stone-100">
+          ${pantryItems.map(g => `
+            <div class="flex items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 text-xs">
+              <div class="min-w-0">
+                <div class="font-semibold text-stone-800 truncate">${g.item}</div>
+                <div class="text-[11px] text-stone-500">Recipe needs: ${g.amounts.join(" + ")}</div>
+              </div>
+              <button onclick="togglePantryStaple('${g.item.replace(/'/g, "\\'")}')" class="shrink-0 text-[11px] font-bold bg-white border border-stone-300 hover:bg-emerald-50 text-emerald-800 px-2.5 py-1 rounded-lg">
+                + Buy This Week
+              </button>
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
+    </div>
+  ` : "";
 
   return `
     ${renderFamilyConfigBar()}
@@ -2112,6 +2364,9 @@ function renderGroceryView() {
             <button onclick="setGroceryViewMode('aisle')" class="text-xs font-bold px-3 py-1.5 rounded-lg transition ${viewMode === 'aisle' ? 'bg-[#33415C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">📍 By Aisle</button>
             <button onclick="setGroceryViewMode('store')" class="text-xs font-bold px-3 py-1.5 rounded-lg transition ${viewMode === 'store' ? 'bg-[#33415C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">🏪 By Store</button>
           </div>
+          <button onclick="toggleWakeLock()" title="Keep phone screen lit while shopping" class="text-xs font-bold px-3 py-2.5 rounded-xl border transition ${wakeLockState.active ? 'bg-amber-100 border-amber-300 text-amber-900' : 'bg-stone-100 hover:bg-stone-200 border-stone-200 text-stone-700'}">
+            ${wakeLockState.active ? "☀️ Screen Awake: ON" : "☀️ Keep Awake"}
+          </button>
           <button onclick="copyGroceryListToClipboard()" class="bg-[#B85028] hover:bg-[#33415C] text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-sm transition">
             📋 ${isDawn ? "Copy / Text List to Mom" : "Copy Full List"}
           </button>
@@ -2163,6 +2418,7 @@ function renderGroceryView() {
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
       ${aisleCardsHtml}
     </div>
+    ${pantrySectionHtml}
   `;
 }
 
@@ -2910,9 +3166,101 @@ function renderAuthModal() {
   `;
 }
 
+function renderCookModeModal() {
+  const r = getRecipeById(cookModeStore.recipeId);
+  if (!r) return "";
+
+  const graceSwap = getGraceSwapConfig();
+  const ingRowsHtml = r.ingredients.map((i, idx) => {
+    const done = !!cookModeStore.checkedIngs[idx];
+    const label = i.isGraceSwap
+      ? (graceSwap.groceryItem ? `🍗 ${graceSwap.groceryItem} (${graceSwap.groceryAmount})` : null)
+      : `${i.item} (${i.amount})`;
+    if (!label) return "";
+    return `
+      <label onclick="toggleCookIng(${idx})" class="flex items-center gap-3 p-3 rounded-2xl border cursor-pointer transition ${done ? "bg-emerald-50/60 border-emerald-200 opacity-55" : "bg-white border-stone-200 hover:border-[#B85028]"}">
+        <input type="checkbox" ${done ? "checked" : ""} class="w-5 h-5 rounded text-emerald-700 pointer-events-none" />
+        <span class="text-sm font-semibold text-stone-900 ${done ? "line-through" : ""}">${label}</span>
+      </label>
+    `;
+  }).join("");
+
+  const stepRowsHtml = (r.steps || []).map((step, idx) => {
+    const done = !!cookModeStore.doneSteps[idx];
+    const timerInfo = extractStepTimer(step);
+    const timerKey = `step-${idx}`;
+    const activeTimer = cookModeStore.timers[timerKey];
+
+    let timerBtnHtml = "";
+    if (timerInfo) {
+      const display = activeTimer
+        ? (activeTimer.running
+            ? `⏸️ ${formatTimerSeconds(activeTimer.remainingSec)}`
+            : activeTimer.remainingSec === 0
+            ? "✅ Done! (Restart)"
+            : `▶️ Resume ${formatTimerSeconds(activeTimer.remainingSec)}`)
+        : `⏱️ Start ${timerInfo.label} Timer`;
+      timerBtnHtml = `
+        <button type="button" onclick="event.stopPropagation(); startOrToggleStepTimer('${timerKey}', ${timerInfo.seconds}, '${timerInfo.label}')" class="mt-2 inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1.5 rounded-xl transition ${activeTimer?.running ? "bg-[#B85028] text-white animate-pulse" : "bg-amber-100 hover:bg-amber-200 text-amber-950"}">
+          ${display}
+        </button>
+      `;
+    }
+
+    return `
+      <div onclick="toggleCookStep(${idx})" class="p-4 rounded-2xl border-2 cursor-pointer transition ${done ? "bg-emerald-50/60 border-emerald-200 opacity-60" : "bg-white border-stone-200 hover:border-[#33415C]"}">
+        <div class="flex items-start gap-3">
+          <span class="w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-xs font-extrabold ${done ? "bg-emerald-700 text-white" : "bg-[#33415C] text-white"}">
+            ${done ? "✓" : idx + 1}
+          </span>
+          <div class="flex-1">
+            <p class="text-base leading-relaxed font-medium text-stone-900 ${done ? "line-through" : ""}">${step}</p>
+            ${timerBtnHtml}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <div class="fixed inset-0 z-50 bg-stone-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <div class="bg-[#f8fafc] rounded-3xl max-w-4xl w-full p-5 sm:p-7 shadow-2xl border border-stone-200 max-h-[95vh] flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-stone-200">
+          <div>
+            <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900">👩‍🍳 Cook Mode</span>
+            <h2 class="text-xl sm:text-2xl font-extrabold text-stone-900 mt-1.5">${r.title}</h2>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="toggleWakeLock()" class="text-xs font-bold px-3.5 py-2 rounded-xl border transition ${wakeLockState.active ? 'bg-amber-100 border-amber-300 text-amber-950' : 'bg-white border-stone-300 text-stone-700'}">
+              ${wakeLockState.active ? "☀️ Screen Awake: ON" : "☀️ Keep Screen Awake"}
+            </button>
+            <button onclick="closeCookMode()" class="bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold px-4 py-2 rounded-xl">✕ Exit Cook Mode</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-5 overflow-y-auto py-4 pr-1 flex-1">
+          <div class="md:col-span-5 space-y-2">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500 mb-2">🥕 Tap Ingredients as You Add Them</h3>
+            ${ingRowsHtml}
+          </div>
+          <div class="md:col-span-7 space-y-3">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500 mb-2">🔥 Tap Steps to Mark Complete</h3>
+            ${stepRowsHtml}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderModal() {
   const modalRoot = document.getElementById("recipe-modal-root");
   if (!modalRoot) return;
+
+  if (cookModeStore.recipeId) {
+    modalRoot.innerHTML = renderCookModeModal();
+    return;
+  }
 
   if (authStore.showModal) {
     modalRoot.innerHTML = renderAuthModal();
@@ -3168,9 +3516,10 @@ function renderModal() {
             </select>
           </div>
           <div class="flex flex-wrap gap-2">
+            <button onclick="openCookMode('${r.id}')" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl">👩‍🍳 Start Cook Mode</button>
             <button onclick="openEditRecipeModal('${r.id}')" class="bg-[#fdf4f0] hover:bg-slate-200 text-[#33415C] text-xs font-bold px-4 py-2.5 rounded-xl">✏️ Edit Recipe</button>
             <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold px-3.5 py-2.5 rounded-xl">🗑️ Remove</button>
-            <button onclick="closeRecipeModal(); switchTab('grocery');" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl">🛒 ${isDawn ? "Go to Mom's Grocery List" : "Go to Grocery List"}</button>
+            <button onclick="closeRecipeModal(); switchTab('grocery');" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-4 py-2.5 rounded-xl">🛒 ${isDawn ? "Mom's List" : "Grocery List"}</button>
             <button onclick="closeRecipeModal()" class="bg-stone-900 hover:bg-stone-800 text-white text-sm font-bold px-5 py-2.5 rounded-xl">Done</button>
           </div>
         </div>
@@ -3302,4 +3651,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   await loadCurrentUser();
   await loadState();
   renderApp();
+  setInterval(syncFromServerSilently, 20000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) syncFromServerSilently();
+  });
 });
