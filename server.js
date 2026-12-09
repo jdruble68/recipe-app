@@ -477,6 +477,71 @@ async function deleteSessionToken(req) {
   }
 }
 
+async function updateUserRecord(userId, { name, newPassword }) {
+  await initDatabase();
+  if (dbPool) {
+    if (name && newPassword) {
+      await dbPool.query("UPDATE users SET name = $1, password_hash = $2 WHERE id = $3", [name, hashPassword(newPassword), userId]);
+    } else if (name) {
+      await dbPool.query("UPDATE users SET name = $1 WHERE id = $2", [name, userId]);
+    } else if (newPassword) {
+      await dbPool.query("UPDATE users SET password_hash = $1 WHERE id = $2", [hashPassword(newPassword), userId]);
+    }
+    const res = await dbPool.query("SELECT id, name, email FROM users WHERE id = $1", [userId]);
+    return res.rows[0] || null;
+  }
+  const auth = loadAuthFile();
+  const u = auth.users.find(x => x.id === userId);
+  if (!u) return null;
+  if (name) u.name = name;
+  if (newPassword) u.passwordHash = hashPassword(newPassword);
+  saveAuthFile(auth);
+  return { id: u.id, name: u.name, email: u.email };
+}
+
+async function listAllUsersWithHouseholds() {
+  await initDatabase();
+  if (dbPool) {
+    const usersRes = await dbPool.query("SELECT id, name, email, created_at FROM users ORDER BY created_at ASC");
+    const memRes = await dbPool.query("SELECT user_id, profile_id, role FROM household_members");
+    const byUser = {};
+    for (const m of memRes.rows) {
+      if (!byUser[m.user_id]) byUser[m.user_id] = [];
+      byUser[m.user_id].push(m.profile_id);
+    }
+    return usersRes.rows.map(u => ({
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      createdAt: u.created_at,
+      households: byUser[u.id] || []
+    }));
+  }
+  const auth = loadAuthFile();
+  return auth.users.map(u => ({
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    createdAt: u.createdAt,
+    households: auth.memberships.filter(m => m.userId === u.id).map(m => m.profileId)
+  }));
+}
+
+async function deleteUserRecord(userId) {
+  await initDatabase();
+  if (dbPool) {
+    await dbPool.query("DELETE FROM sessions WHERE user_id = $1", [userId]);
+    await dbPool.query("DELETE FROM household_members WHERE user_id = $1", [userId]);
+    await dbPool.query("DELETE FROM users WHERE id = $1", [userId]);
+    return;
+  }
+  const auth = loadAuthFile();
+  auth.sessions = auth.sessions.filter(s => s.userId !== userId);
+  auth.memberships = auth.memberships.filter(m => m.userId !== userId);
+  auth.users = auth.users.filter(u => u.id !== userId);
+  saveAuthFile(auth);
+}
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     let body = "";
@@ -1233,6 +1298,96 @@ const server = http.createServer(async (req, res) => {
     clearSessionCookie(res);
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true }));
+    return;
+  }
+
+  // API: Auth — Update Own Account (Name / Password)
+  if (parsedUrl.pathname === "/api/auth/update-profile" && req.method === "POST") {
+    try {
+      const user = await getUserBySession(req);
+      if (!user) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Please sign in first." }));
+        return;
+      }
+      const body = await readJsonBody(req);
+      const name = String(body.name || "").trim();
+      const newPassword = String(body.newPassword || "");
+      if (!name) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Name cannot be empty." }));
+        return;
+      }
+      if (newPassword && newPassword.length < 6) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "New password must be at least 6 characters." }));
+        return;
+      }
+      const updated = await updateUserRecord(user.id, { name, newPassword: newPassword || null });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, user: updated }));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
+  }
+
+  // API: Admin — List or Delete Registered User Accounts
+  if (parsedUrl.pathname === "/api/admin/users") {
+    const store = await loadProfilesStore();
+    const providedPin = req.headers["x-admin-pin"] || "";
+    if (store.adminPinHash && hashPin(providedPin) !== store.adminPinHash) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: "Invalid Admin PIN" }));
+      return;
+    }
+    if (req.method === "GET") {
+      const users = await listAllUsersWithHouseholds();
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, users }));
+      return;
+    }
+    if (req.method === "DELETE") {
+      const targetId = String(parsedUrl.searchParams.get("id") || "").trim();
+      if (!targetId) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Missing user id" }));
+        return;
+      }
+      await deleteUserRecord(targetId);
+      const users = await listAllUsersWithHouseholds();
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, users }));
+      return;
+    }
+  }
+
+  // API: Admin — Reset Any User's Password
+  if (parsedUrl.pathname === "/api/admin/users/reset-password" && req.method === "POST") {
+    try {
+      const store = await loadProfilesStore();
+      const body = await readJsonBody(req);
+      const providedPin = req.headers["x-admin-pin"] || body.adminPin || "";
+      if (store.adminPinHash && hashPin(providedPin) !== store.adminPinHash) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Invalid Admin PIN" }));
+        return;
+      }
+      const userId = String(body.userId || "").trim();
+      const newPassword = String(body.newPassword || "");
+      if (!userId || newPassword.length < 6) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Password must be at least 6 characters." }));
+        return;
+      }
+      await updateUserRecord(userId, { name: null, newPassword });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
     return;
   }
 

@@ -332,8 +332,95 @@ let authStore = {
   showModal: false,
   authTab: "login", // login | register
   registerMode: "create", // create | join
-  errorMsg: ""
+  errorMsg: "",
+  adminUsers: [],
+  adminUsersLoaded: false
 };
+
+async function loadAdminUsers() {
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/users`, {
+      headers: profileStore.adminPin ? { "X-Admin-Pin": profileStore.adminPin } : {}
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.ok) {
+        authStore.adminUsers = data.users || [];
+        authStore.adminUsersLoaded = true;
+        if (profileStore.showModal) renderModal();
+      }
+    }
+  } catch (_) {}
+}
+
+async function submitUpdateAccountForm(e) {
+  e.preventDefault();
+  authStore.errorMsg = "";
+  const name = e.target.accountName.value.trim();
+  const newPassword = e.target.newPassword.value;
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/update-profile`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, newPassword })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      authStore.errorMsg = data.error || "Could not update account.";
+      renderModal();
+      return;
+    }
+    authStore.user = data.user;
+    if (e.target.newPassword) e.target.newPassword.value = "";
+    renderApp();
+    renderModal();
+    showToast("✅ Account updated!");
+  } catch (err) {
+    authStore.errorMsg = err.message || "Network error";
+    renderModal();
+  }
+}
+
+async function adminResetUserPassword(userId, userEmail) {
+  const newPassword = prompt(`Enter a new password (min 6 chars) for ${userEmail}:`);
+  if (!newPassword) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/users/reset-password`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(profileStore.adminPin ? { "X-Admin-Pin": profileStore.adminPin } : {})
+      },
+      body: JSON.stringify({ userId, newPassword })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      showToast(data.error || "Could not reset password.");
+      return;
+    }
+    showToast(`🔑 Password updated for ${userEmail}`);
+  } catch (err) {
+    showToast("Error resetting password.");
+  }
+}
+
+async function adminDeleteUser(userId, userEmail) {
+  if (!confirm(`Remove account "${userEmail}"? (Their household recipes will remain intact.)`)) return;
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/users?id=${encodeURIComponent(userId)}`, {
+      method: "DELETE",
+      headers: profileStore.adminPin ? { "X-Admin-Pin": profileStore.adminPin } : {}
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      authStore.adminUsers = data.users || [];
+      renderModal();
+      showToast(`🗑️ Removed account ${userEmail}`);
+    }
+  } catch (_) {
+    showToast("Error removing account.");
+  }
+}
 
 async function loadCurrentUser() {
   try {
@@ -529,6 +616,7 @@ async function unlockAdminMode(e) {
     profileStore.isAdminUnlocked = true;
     profileStore.profiles = data.profiles || profileStore.profiles;
     showToast("🔓 Admin mode unlocked!");
+    loadAdminUsers();
     renderModal();
     renderApp();
   } catch (_) {
@@ -2641,6 +2729,33 @@ function renderProfileManagerModal() {
                 </div>
               </div>
             </form>
+
+            <div class="mt-4 pt-4 border-t border-stone-200">
+              <div class="flex items-center justify-between mb-2">
+                <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500">👥 Registered User Accounts (${authStore.adminUsers.length})</h3>
+                <button type="button" onclick="loadAdminUsers()" class="text-[11px] font-bold text-[#33415C] hover:underline">↻ Refresh Accounts</button>
+              </div>
+              ${!authStore.adminUsersLoaded ? `
+                <button type="button" onclick="loadAdminUsers()" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold px-3 py-2 rounded-xl">Load Registered Accounts</button>
+              ` : authStore.adminUsers.length === 0 ? `
+                <p class="text-xs text-stone-400">No user accounts registered yet.</p>
+              ` : `
+                <div class="space-y-2">
+                  ${authStore.adminUsers.map(au => `
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-xs">
+                      <div>
+                        <div class="font-bold text-stone-900">${au.name} <span class="font-normal text-stone-500">(${au.email})</span></div>
+                        <div class="text-[11px] text-stone-500">Households: ${au.households.length ? au.households.join(", ") : "None"}</div>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="adminResetUserPassword('${au.id}', '${au.email.replace(/'/g, "\\'")}')" class="bg-amber-50 hover:bg-amber-100 text-[#B85028] font-bold px-2.5 py-1 rounded-lg">🔑 Reset PW</button>
+                        <button type="button" onclick="adminDeleteUser('${au.id}', '${au.email.replace(/'/g, "\\'")}')" class="bg-red-50 hover:bg-red-100 text-red-700 font-bold px-2.5 py-1 rounded-lg">🗑️</button>
+                      </div>
+                    </div>
+                  `).join("")}
+                </div>
+              `}
+            </div>
           </div>
         `}
       </div>
@@ -2691,6 +2806,15 @@ function renderAuthModal() {
                 <input name="joinCode" required maxlength="8" placeholder="e.g. DAWN01" class="flex-1 text-sm uppercase font-bold tracking-wider rounded-xl border border-stone-300 px-3 py-2" />
                 <button type="submit" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-4 py-2 rounded-xl">Join</button>
               </div>
+            </form>
+
+            <form onsubmit="submitUpdateAccountForm(event)" class="pt-3 border-t border-stone-100 space-y-2">
+              <label class="block text-xs font-bold text-stone-700">✏️ Edit My Name / Change Password</label>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input type="text" name="accountName" required value="${(u.name || "").replace(/"/g, "&quot;")}" placeholder="Display Name" class="text-xs rounded-xl border border-stone-300 px-3 py-2" />
+                <input type="password" name="newPassword" minlength="6" placeholder="New password (optional)" class="text-xs rounded-xl border border-stone-300 px-3 py-2" />
+              </div>
+              <button type="submit" class="bg-stone-800 hover:bg-stone-700 text-white text-xs font-bold px-4 py-2 rounded-xl">Save Account Changes</button>
             </form>
           </div>
 
