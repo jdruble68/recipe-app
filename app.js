@@ -2807,6 +2807,57 @@ function renderCustomRecipeStudioView() {
   `;
 }
 
+function isImageAvatar(val) {
+  const s = String(val || "").trim();
+  return s.startsWith("/") || s.startsWith("http://") || s.startsWith("https://") || s.startsWith("data:image/");
+}
+
+function getProfileAvatarUrl(profile) {
+  if (!profile) return null;
+  if (isImageAvatar(profile.emoji)) return profile.emoji.trim();
+  if (profile.id === "dawn" && (!profile.emoji || profile.emoji === "🤠")) return "/dawn-avatar.png";
+  return null;
+}
+
+function renderProfileBadgeHtml(profile, sizeClasses = "w-7 h-7 text-base") {
+  const imgUrl = getProfileAvatarUrl(profile);
+  if (imgUrl) {
+    return `<span class="${sizeClasses} inline-flex items-center justify-center rounded-xl bg-stone-900 overflow-hidden shrink-0"><img src="${imgUrl}" alt="${(profile.name || "").replace(/"/g, "&quot;")}" class="w-full h-full object-cover" /></span>`;
+  }
+  return `<span class="text-xl">${profile?.emoji || "🍽️"}</span>`;
+}
+
+function handleProfileEmojiPaste(e) {
+  const items = e.clipboardData?.items;
+  if (!items) return;
+  for (const item of items) {
+    if (item.type && item.type.startsWith("image/")) {
+      e.preventDefault();
+      const file = item.getAsFile();
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          const size = 128;
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, size, size);
+          const dataUrl = canvas.toDataURL("image/png");
+          const input = e.target;
+          if (input) input.value = dataUrl;
+          showToast("🖼️ Pasted custom image avatar! Click Save Profile.");
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+  }
+}
+
 function renderProfileManagerModal() {
   const active = getActiveProfile();
   const isNew = profileStore.editingProfileId === "__new__";
@@ -2847,7 +2898,7 @@ function renderProfileManagerModal() {
       <div class="p-4 rounded-2xl border ${isCurrent ? "border-rose-500 bg-slate-50/60" : "border-stone-200 bg-white"} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="text-xl">${p.emoji || "🍽️"}</span>
+            ${renderProfileBadgeHtml(p, "w-8 h-8")}
             <h4 class="font-extrabold text-stone-900 text-sm">${p.name}</h4>
             ${isCurrent ? `<span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#33415C] text-white">Active</span>` : ""}
             ${tags.map(t => `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">${t}</span>`).join("")}
@@ -2880,8 +2931,8 @@ function renderProfileManagerModal() {
           <input name="profileName" required value="${(editing.name || "").replace(/"/g, "&quot;")}" placeholder="e.g. Grace's Table" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
         </div>
         <div>
-          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Emoji</label>
-          <input name="profileEmoji" value="${(editing.emoji || "🍽️").replace(/"/g, "&quot;")}" placeholder="🍽️" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Emoji or Paste Image (Ctrl+V)</label>
+          <input name="profileEmoji" onpaste="handleProfileEmojiPaste(event)" value="${(editing.id === "dawn" && (!editing.emoji || editing.emoji === "🤠") ? "/dawn-avatar.png" : (editing.emoji || "🍽️")).replace(/"/g, "&quot;")}" placeholder="🍽️ or paste image" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
         </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3536,7 +3587,14 @@ function renderHeaderForProfile() {
   document.title = `${profile.name} — Meal Planner & Grocery Hub`;
 
   const emojiEl = document.getElementById("header-emoji");
-  if (emojiEl) emojiEl.textContent = profile.emoji || "🍽️";
+  if (emojiEl) {
+    const avatarUrl = getProfileAvatarUrl(profile);
+    if (avatarUrl) {
+      emojiEl.innerHTML = `<img src="${avatarUrl}" alt="${(profile.name || "Avatar").replace(/"/g, "&quot;")}" class="w-full h-full object-cover" />`;
+    } else {
+      emojiEl.textContent = profile.emoji || "🍽️";
+    }
+  }
 
   const titleEl = document.getElementById("header-title");
   if (titleEl) titleEl.textContent = profile.name;
@@ -3581,7 +3639,7 @@ function renderHeaderForProfile() {
     if (profileStore.hasPin && !profileStore.isAdminUnlocked) {
       const hasMultiHouseholds = profileStore.profiles.length > 1;
       const switcherHtml = hasMultiHouseholds
-        ? `<select onchange="switchProfile(this.value)" title="Switch Household" class="text-xs font-bold rounded-full border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-stone-700 cursor-pointer">${profileStore.profiles.map(p => `<option value="${p.id}" ${p.id === profile.id ? "selected" : ""}>${p.emoji || "🍽️"} ${p.name}</option>`).join("")}</select>`
+        ? `<select onchange="switchProfile(this.value)" title="Switch Household" class="text-xs font-bold rounded-full border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-stone-700 cursor-pointer">${profileStore.profiles.map(p => `<option value="${p.id}" ${p.id === profile.id ? "selected" : ""}>${isImageAvatar(p.emoji) || p.id === "dawn" ? "👩🏻‍🦱" : (p.emoji || "🍽️")} ${p.name}</option>`).join("")}</select>`
         : "";
       controlsEl.innerHTML = `
         ${switcherHtml}
@@ -3592,7 +3650,7 @@ function renderHeaderForProfile() {
       `;
     } else {
       const optionsHtml = profileStore.profiles.map(p =>
-        `<option value="${p.id}" ${p.id === profile.id ? "selected" : ""}>${p.emoji || "🍽️"} ${p.name}</option>`
+        `<option value="${p.id}" ${p.id === profile.id ? "selected" : ""}>${isImageAvatar(p.emoji) || p.id === "dawn" ? "👩🏻‍🦱" : (p.emoji || "🍽️")} ${p.name}</option>`
       ).join("");
       controlsEl.innerHTML = `
         <select onchange="switchProfile(this.value)" title="Switch Household Profile" class="text-xs font-bold rounded-full border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-stone-700 cursor-pointer">
