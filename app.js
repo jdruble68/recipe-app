@@ -1230,7 +1230,7 @@ async function handleImportFromUrl(e) {
   const urlInput = document.getElementById("import-url-input");
   const daySelect = document.getElementById("import-url-day");
   const targetUrl = urlInput ? urlInput.value.trim() : "";
-  const targetDay = daySelect ? daySelect.value : "Friday";
+  const targetDay = daySelect ? daySelect.value : "none";
 
   if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
     showToast("Please paste a valid web link starting with http:// or https://");
@@ -1245,7 +1245,7 @@ async function handleImportFromUrl(e) {
     if (!data.ok || !data.recipe) {
       throw new Error(data.error || "Could not pull structured recipe from that URL.");
     }
-    importStructuredRecipeIntoApp(data.recipe, targetDay, true);
+    importStructuredRecipeIntoApp(data.recipe, targetDay, targetDay !== "none");
     urlInput.value = "";
   } catch (err) {
     const isBlocked = /403|401|429/.test(err.message || "");
@@ -1321,21 +1321,24 @@ function importStructuredRecipeIntoApp(rawRecipe, targetDay = "Friday", goToGroc
       : ["Prepare and cook using Dawn's 100% GF/DF converted ingredients listed above."]
   };
 
+  const scheduled = Boolean(targetDay && targetDay !== "none");
   state.recipes.unshift(newRecipe);
-  if (targetDay && targetDay !== "none") {
+  if (scheduled) {
     state.weeklyPlan[targetDay] = newRecipe.id;
   }
   saveState();
 
-  if (goToGrocery) {
+  if (goToGrocery && scheduled) {
     state.activeTab = "grocery";
     renderApp();
     window.scrollTo({ top: 0, behavior: "smooth" });
-    showToast(`🛒 Imported "${rawRecipe.title}", put on ${targetDay}, and updated Mom's Shopping List!`);
+    showToast(`🛒 Imported "${rawRecipe.title}", put on ${targetDay}, and updated Grocery List!`);
   } else {
     renderApp();
     openRecipeModal(newRecipe.id);
-    showToast(`✨ Imported "${rawRecipe.title}" and added to ${targetDay}!`);
+    showToast(scheduled
+      ? `✨ Imported "${rawRecipe.title}" and added to ${targetDay}!`
+      : `📚 Saved "${rawRecipe.title}" to your Recipe Box!`);
   }
 }
 
@@ -2125,7 +2128,7 @@ function renderPlannerView() {
         <div class="mt-4 pt-3 border-t border-stone-100">
           <div class="flex items-center justify-between mb-1">
             <label class="block text-[11px] font-semibold text-stone-400 uppercase tracking-wider">Choose a Different Dinner for ${d.key}:</label>
-            <button onclick="openDropdownManager()" class="text-[11px] font-bold text-[#B85028] hover:underline">✏️ Edit/Remove List</button>
+            <button onclick="setDayRecipe('${d.key}', 'leftovers'); showToast('Removed from ${d.key} (recipe stays in your Recipe Box).')" class="text-[11px] font-bold text-[#B85028] hover:underline">✕ Remove from ${d.key}</button>
           </div>
           <select onchange="setDayRecipe('${d.key}', this.value)" class="w-full text-xs rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-stone-700 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
             ${optionsHtml}
@@ -2593,6 +2596,7 @@ function renderConverterAndLibraryView() {
               <div class="flex flex-col sm:flex-row gap-2">
                 <input id="import-url-input" type="url" placeholder="https://www.thepioneerwoman.com/food-cooking/recipes/..." class="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
                 <select id="import-url-day" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-stone-800">
+                  <option value="none" selected>📚 Recipe Box Only (No Day)</option>
                   ${dayOptionsHtml}
                 </select>
                 <button type="submit" class="bg-[#B85028] hover:bg-[#33415C] text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow-xs shrink-0 transition">
@@ -2745,6 +2749,7 @@ function renderCustomRecipeStudioView() {
             <div>
               <label class="block text-xs font-semibold text-slate-200 mb-1">Put on Which Day?</label>
               <select id="conv-day" class="w-full rounded-xl bg-[#33415C] border border-[#B85028] px-3 py-2.5 text-xs font-bold text-white">
+                <option value="none" selected>📚 Recipe Box Only (No Day)</option>
                 ${dayOptionsHtml}
               </select>
             </div>
