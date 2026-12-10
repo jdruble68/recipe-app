@@ -1506,6 +1506,7 @@ function importStructuredRecipeIntoApp(rawRecipe, targetDay = "Friday", goToGroc
     prepTime: rawRecipe.prepTime || "15 min",
     cookTime: rawRecipe.cookTime || "25 min",
     servings: 4,
+    macros: rawRecipe.macros || null,
     hasPotatoSplit: hasPotato,
     hasFishSwap: hasSeafood,
     potatoSwapNote: hasPotato ? "Prepare Sweet Potatoes for Dawn & Mom, and regular potatoes for Husband & Grace." : null,

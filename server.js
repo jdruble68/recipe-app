@@ -957,7 +957,82 @@ function extractInstagramShortcode(urlStr) {
   return { kind, code: m[2] };
 }
 
+function extractInstagramEmbedContext(html) {
+  const result = {
+    username: "",
+    caption: "",
+    slideUrls: []
+  };
+
+  const ctxMatch = html.match(/"contextJSON"\s*:\s*("\{[\s\S]*?\}")\s*[,}]/);
+  if (ctxMatch && ctxMatch[1]) {
+    try {
+      const innerStr = JSON.parse(ctxMatch[1]);
+      const ctx = JSON.parse(innerStr);
+      const media = (ctx && ctx.gql_data && ctx.gql_data.shortcode_media) || (ctx && ctx.context && ctx.context.media) || null;
+      if (media) {
+        if (media.owner && media.owner.username) {
+          result.username = media.owner.username;
+        }
+        const capEdges = media.edge_media_to_caption && media.edge_media_to_caption.edges;
+        if (Array.isArray(capEdges) && capEdges[0] && capEdges[0].node && capEdges[0].node.text) {
+          result.caption = String(capEdges[0].node.text).trim();
+        }
+        const sidecarEdges = media.edge_sidecar_to_children && media.edge_sidecar_to_children.edges;
+        if (Array.isArray(sidecarEdges) && sidecarEdges.length > 0) {
+          result.slideUrls = sidecarEdges
+            .map(e => e && e.node && e.node.display_url)
+            .filter(Boolean);
+        } else if (media.display_url) {
+          result.slideUrls = [media.display_url];
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (!result.slideUrls.length) {
+    const imgMatch = html.match(/<img[^>]+class=["'][^"']*EmbeddedMediaImage[^"']*["'][^>]+src=["']([^"']+)["']/i);
+    if (imgMatch && imgMatch[1]) {
+      result.slideUrls = [decodeHtmlEntities(imgMatch[1])];
+    }
+  }
+
+  return result;
+}
+
+async function fetchImageAsInlinePart(imageUrl) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(imageUrl, {
+      signal: controller.signal,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+      }
+    });
+    if (!res.ok) return null;
+    const contentType = (res.headers.get("content-type") || "image/jpeg").split(";")[0].trim().toLowerCase();
+    const mimeType = /^image\/(jpeg|png|webp|heic|heif)$/.test(contentType) ? contentType : "image/jpeg";
+    const arrayBuf = await res.arrayBuffer();
+    if (!arrayBuf || arrayBuf.byteLength < 1000 || arrayBuf.byteLength > 8 * 1024 * 1024) return null;
+    return {
+      mimeType,
+      data: Buffer.from(arrayBuf).toString("base64")
+    };
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 function extractMetaDescriptionAndBodyText(html) {
+  // Strip script and style tags first so inline JS/CSS never leaks into extracted caption text
+  const strippedHtml = html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ");
+
   const chunks = [];
   const metaPatterns = [
     /<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i,
@@ -971,8 +1046,8 @@ function extractMetaDescriptionAndBodyText(html) {
     if (m && m[1]) chunks.push(decodeHtmlEntities(m[1].trim()));
   }
 
-  // Instagram /embed/captioned/ often places full caption inside Caption div
-  const captionMatches = [...html.matchAll(/class=["'][^"']*Caption[^"']*["'][^>]*>([\s\S]*?)<\/div>/gi)];
+  // Instagram /embed/captioned/ places visible caption inside Caption div
+  const captionMatches = [...strippedHtml.matchAll(/class=["'][^"']*Caption[^"']*["'][^>]*>([\s\S]*?)<\/div>/gi)];
   for (const cm of captionMatches) {
     const cleaned = decodeHtmlEntities(cm[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/[ \t]+/g, " ").trim());
     if (cleaned.length > 20) chunks.push(cleaned);
@@ -990,14 +1065,23 @@ function extractMetaDescriptionAndBodyText(html) {
   return chunks.join("\n\n").trim();
 }
 
-async function parseUnstructuredRecipeWithGemini({ rawText = "", imageBase64 = "", mimeType = "image/jpeg", sourceUrl = "", defaultChef = "Social Recipe" }) {
+async function parseUnstructuredRecipeWithGemini({
+  rawText = "",
+  imageBase64 = "",
+  mimeType = "image/jpeg",
+  extraImages = [],
+  slideHint = "",
+  sourceUrl = "",
+  defaultChef = "Social Recipe"
+}) {
   const parts = [];
-  const prompt = `You are extracting a structured cooking recipe from an Instagram Reel, TikTok, social media caption, or recipe screenshot.
-${sourceUrl ? `Source URL: ${sourceUrl}\n` : ""}${rawText ? `\nExtracted Text / Caption:\n${rawText.slice(0, 12000)}\n` : ""}
+  const prompt = `You are extracting a structured cooking recipe from an Instagram post/carousel, Reel, TikTok, social media caption, or recipe screenshot.
+${sourceUrl ? `Source URL: ${sourceUrl}\n` : ""}${slideHint ? `${slideHint}\n` : ""}${rawText ? `\nPost Caption / Extracted Text:\n${rawText.slice(0, 12000)}\n` : ""}
 Task:
-1. Determine if there is an actual food/drink recipe (or enough dish + ingredient details to reconstruct the recipe steps cleanly).
-2. If the text ONLY says things like "Comment RECIPE and I'll DM it to you" or is a login wall with zero dish/ingredient info, set "hasRecipe" to false and explain briefly in "reason".
-3. Otherwise set "hasRecipe" to true and extract clean ingredient lines (with quantities) and clear numbered-style step strings.
+1. Read BOTH the text caption AND any attached post/slide images carefully (many Instagram creators put the full recipe & macros on the carousel slide images!).
+2. Determine if there is an actual food/drink recipe (or enough dish + ingredient details across the slides/caption to reconstruct the recipe cleanly).
+3. If multiple recipes appear across different slides, prioritize the slide indicated by the user's link/slideHint (or the first complete recipe card shown).
+4. Only set "hasRecipe" to false if there are NO recipe slides/screenshots AND the text has zero dish/ingredient info (e.g. purely a login wall).
 
 Return ONLY valid JSON matching this exact schema:
 {
@@ -1007,6 +1091,13 @@ Return ONLY valid JSON matching this exact schema:
   "chef": "Creator handle or site name (e.g. '@creator' or '${defaultChef}')",
   "prepTime": "15 min",
   "cookTime": "25 min",
+  "macros": {
+    "calories": 0,
+    "proteinGrams": 0,
+    "carbsGrams": 0,
+    "fatGrams": 0,
+    "fiberGrams": 0
+  },
   "ingredients": [
     "1.5 lbs boneless skinless chicken thighs",
     "2 tbsp olive oil"
@@ -1027,15 +1118,25 @@ Return ONLY valid JSON matching this exact schema:
     parts.push({ inlineData: { mimeType: safeMime, data: cleanBase64 } });
   }
 
+  for (const imgObj of (extraImages || [])) {
+    if (imgObj && imgObj.data) {
+      if (imgObj.label) parts.push({ text: imgObj.label });
+      parts.push({ inlineData: { mimeType: imgObj.mimeType || "image/jpeg", data: imgObj.data } });
+    }
+  }
+
   const parsed = await callGeminiJson(parts, 0.2);
   if (!parsed || !parsed.hasRecipe || !Array.isArray(parsed.ingredients) || parsed.ingredients.length < 2) {
     const err = new Error(
       parsed?.reason ||
-      "Instagram/social post didn't expose the full recipe publicly (many creators hide it behind 'Comment RECIPE' or Instagram login). Copy the caption or take a quick screenshot and use Paste Caption / Screenshot!"
+      "Instagram/social post didn't expose the full recipe publicly (many creators hide it behind 'Comment RECIPE' or Instagram login). Take a quick screenshot of the recipe or paste the caption below!"
     );
     err.needsCaptionFallback = true;
     throw err;
   }
+
+  const m = parsed.macros || {};
+  const hasMacros = Number(m.calories) > 0 || Number(m.proteinGrams) > 0;
 
   return {
     title: String(parsed.title || "Imported Social Recipe").trim(),
@@ -1043,6 +1144,13 @@ Return ONLY valid JSON matching this exact schema:
     sourceUrl: sourceUrl || "Social Import",
     prepTime: String(parsed.prepTime || "15 min").trim(),
     cookTime: String(parsed.cookTime || "25 min").trim(),
+    macros: hasMacros ? {
+      calories: Math.round(Number(m.calories) || 0),
+      proteinGrams: Math.round(Number(m.proteinGrams) || 0),
+      carbsGrams: Math.round(Number(m.carbsGrams) || 0),
+      fatGrams: Math.round(Number(m.fatGrams) || 0),
+      fiberGrams: Math.round(Number(m.fiberGrams) || 0)
+    } : null,
     ingredients: parsed.ingredients.map(i => String(i || "").trim()).filter(Boolean),
     steps: Array.isArray(parsed.steps) && parsed.steps.length
       ? parsed.steps.map(s => String(s || "").trim()).filter(Boolean)
@@ -1054,22 +1162,83 @@ async function scrapeSocialRecipeUrl(targetUrl) {
   const ig = extractInstagramShortcode(targetUrl);
   let collectedText = "";
   let defaultChef = "Instagram";
+  let extraImages = [];
+  let slideHint = "";
 
   if (ig) {
+    let requestedSlideIdx = 0; // 1-based if ?img_index=N is present
+    try {
+      const uObj = new URL(targetUrl);
+      const idxParam = parseInt(uObj.searchParams.get("img_index") || "", 10);
+      if (idxParam >= 1) requestedSlideIdx = idxParam;
+    } catch (_) {}
+
     const candidateUrls = [
       `https://www.instagram.com/${ig.kind}/${ig.code}/embed/captioned/`,
       `https://www.instagram.com/p/${ig.code}/embed/captioned/`,
       targetUrl
     ];
+
+    let embedCtx = { username: "", caption: "", slideUrls: [] };
     for (const u of candidateUrls) {
       try {
         const html = await fetchHtml(u);
-        const extracted = extractMetaDescriptionAndBodyText(html);
-        if (extracted && extracted.length > collectedText.length) {
-          collectedText = extracted;
+        const ctx = extractInstagramEmbedContext(html);
+        if (ctx.username && !embedCtx.username) embedCtx.username = ctx.username;
+        if (ctx.caption && ctx.caption.length > embedCtx.caption.length) embedCtx.caption = ctx.caption;
+        if (ctx.slideUrls.length > embedCtx.slideUrls.length) embedCtx.slideUrls = ctx.slideUrls;
+
+        if (!embedCtx.caption) {
+          const fallbackText = extractMetaDescriptionAndBodyText(html);
+          if (fallbackText && fallbackText.length > collectedText.length) {
+            collectedText = fallbackText;
+          }
         }
-        if (collectedText.length > 250) break;
+        if (embedCtx.caption && embedCtx.slideUrls.length) break;
       } catch (_) {}
+    }
+
+    if (embedCtx.username) {
+      defaultChef = `@${embedCtx.username} (Instagram)`;
+    }
+    if (embedCtx.caption) {
+      collectedText = `${embedCtx.username ? "@" + embedCtx.username + ": " : ""}${embedCtx.caption}`;
+    }
+
+    // Many Instagram food posts put the recipe text on carousel slides ("Full recipes in the slides!")
+    if (embedCtx.slideUrls.length > 0) {
+      const total = embedCtx.slideUrls.length;
+      const indicesToFetch = [];
+
+      if (requestedSlideIdx >= 1 && requestedSlideIdx <= total) {
+        slideHint = `User specifically linked to Carousel Slide #${requestedSlideIdx} of ${total} (img_index=${requestedSlideIdx}). Extract the recipe corresponding to Slide #${requestedSlideIdx} (using an adjacent slide only if the dish title/photo and its ingredients/directions span two paired slides).`;
+        indicesToFetch.push(requestedSlideIdx);
+        if (requestedSlideIdx + 1 <= total) indicesToFetch.push(requestedSlideIdx + 1);
+        if (requestedSlideIdx - 1 >= 1) indicesToFetch.push(requestedSlideIdx - 1);
+      } else if (total > 1) {
+        slideHint = `This Instagram post is a ${total}-slide carousel. Check the attached slides for the recipe card.`;
+        // Slide 1 is usually the cover photo; Slides 2-4 typically hold the recipe card
+        for (const candidateIdx of [2, 3, 4, 1]) {
+          if (candidateIdx <= total && indicesToFetch.length < 3) {
+            indicesToFetch.push(candidateIdx);
+          }
+        }
+      } else {
+        indicesToFetch.push(1);
+      }
+
+      const downloaded = await Promise.all(
+        indicesToFetch.map(async slideNum => {
+          const part = await fetchImageAsInlinePart(embedCtx.slideUrls[slideNum - 1]);
+          if (!part) return null;
+          return {
+            label: `[Instagram Slide #${slideNum} of ${total}${slideNum === requestedSlideIdx ? " — USER SELECTED SLIDE" : ""}]`,
+            mimeType: part.mimeType,
+            data: part.data
+          };
+        })
+      );
+      extraImages = downloaded.filter(Boolean);
     }
   } else {
     defaultChef = new URL(targetUrl).hostname.replace(/^www\./, "");
@@ -1094,9 +1263,9 @@ async function scrapeSocialRecipeUrl(targetUrl) {
     }
   }
 
-  if (!collectedText || collectedText.length < 25) {
+  if ((!collectedText || collectedText.length < 25) && extraImages.length === 0) {
     const err = new Error(
-      "Instagram hid this post's caption behind a login wall. Tap '...' -> Copy text (or screenshot the caption) in Instagram, then paste it right below!"
+      "Instagram hid this post behind a login wall. Take a quick screenshot of the recipe slide/caption in Instagram and attach it below!"
     );
     err.needsCaptionFallback = true;
     throw err;
@@ -1104,6 +1273,8 @@ async function scrapeSocialRecipeUrl(targetUrl) {
 
   return await parseUnstructuredRecipeWithGemini({
     rawText: collectedText,
+    extraImages,
+    slideHint,
     sourceUrl: targetUrl,
     defaultChef
   });
@@ -2188,6 +2359,17 @@ const server = http.createServer(async (req, res) => {
       if (!rawText && !imageBase64) {
         res.writeHead(400, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: false, error: "Paste a recipe caption or attach a screenshot first." }));
+        return;
+      }
+
+      // If the user pasted a URL into the caption box (with no screenshot attached), scrape the URL + slides automatically!
+      const urlInTextMatch = rawText.match(/https?:\/\/[^\s"'<>]+/i);
+      const nonUrlChars = rawText.replace(/https?:\/\/[^\s"'<>]+/gi, "").trim();
+      if (!imageBase64 && urlInTextMatch && nonUrlChars.length < 30) {
+        const cleanDetectedUrl = urlInTextMatch[0].replace(/[),.;!?]+$/, "");
+        const recipe = await scrapeRecipeFromUrl(cleanDetectedUrl);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, recipe }));
         return;
       }
 
