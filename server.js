@@ -927,17 +927,18 @@ function extractInstructions(inst) {
   return [];
 }
 
-async function fetchHtml(targetUrl) {
+async function fetchHtml(targetUrl, customHeaders = null) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 9000);
   try {
+    const defaultHeaders = {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "en-US,en;q=0.9"
+    };
     const res = await fetch(targetUrl, {
       signal: controller.signal,
-      headers: {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9"
-      }
+      headers: customHeaders || defaultHeaders
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.text();
@@ -957,6 +958,29 @@ function extractInstagramShortcode(urlStr) {
   return { kind, code: m[2] };
 }
 
+function extractJsonStringValueAfterKey(source, keyToken) {
+  const keyIdx = source.indexOf(keyToken);
+  if (keyIdx === -1) return null;
+  const colonIdx = source.indexOf(":", keyIdx + keyToken.length);
+  if (colonIdx === -1) return null;
+  const quoteStart = source.indexOf('"', colonIdx + 1);
+  if (quoteStart === -1) return null;
+
+  let i = quoteStart + 1;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === '"') {
+      return source.slice(quoteStart, i + 1);
+    }
+    i++;
+  }
+  return null;
+}
+
 function extractInstagramEmbedContext(html) {
   const result = {
     username: "",
@@ -964,10 +988,10 @@ function extractInstagramEmbedContext(html) {
     slideUrls: []
   };
 
-  const ctxMatch = html.match(/"contextJSON"\s*:\s*("\{[\s\S]*?\}")\s*[,}]/);
-  if (ctxMatch && ctxMatch[1]) {
+  const rawJsonLiteral = extractJsonStringValueAfterKey(html, '"contextJSON"');
+  if (rawJsonLiteral) {
     try {
-      const innerStr = JSON.parse(ctxMatch[1]);
+      const innerStr = JSON.parse(rawJsonLiteral);
       const ctx = JSON.parse(innerStr);
       const media = (ctx && ctx.gql_data && ctx.gql_data.shortcode_media) || (ctx && ctx.context && ctx.context.media) || null;
       if (media) {
@@ -991,7 +1015,8 @@ function extractInstagramEmbedContext(html) {
   }
 
   if (!result.slideUrls.length) {
-    const imgMatch = html.match(/<img[^>]+class=["'][^"']*EmbeddedMediaImage[^"']*["'][^>]+src=["']([^"']+)["']/i);
+    const imgMatch = html.match(/<img[^>]+class=["'][^"']*EmbeddedMediaImage[^"']*["'][^>]+src=["']([^"']+)["']/i) ||
+                     html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
     if (imgMatch && imgMatch[1]) {
       result.slideUrls = [decodeHtmlEntities(imgMatch[1])];
     }
@@ -1173,16 +1198,31 @@ async function scrapeSocialRecipeUrl(targetUrl) {
       if (idxParam >= 1) requestedSlideIdx = idxParam;
     } catch (_) {}
 
-    const candidateUrls = [
-      `https://www.instagram.com/${ig.kind}/${ig.code}/embed/captioned/`,
-      `https://www.instagram.com/p/${ig.code}/embed/captioned/`,
-      targetUrl
+    const igEmbedHeaders = {
+      "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "en-US,en;q=0.9",
+      "Referer": "https://www.wordpress.com/",
+      "Sec-Fetch-Dest": "iframe",
+      "Sec-Fetch-Mode": "navigate",
+      "Sec-Fetch-Site": "cross-site"
+    };
+
+    const igBotHeaders = {
+      "User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    };
+
+    const attempts = [
+      { url: `https://www.instagram.com/${ig.kind}/${ig.code}/embed/captioned/`, headers: igEmbedHeaders },
+      { url: `https://www.instagram.com/p/${ig.code}/embed/captioned/`, headers: igEmbedHeaders },
+      { url: `https://www.instagram.com/${ig.kind}/${ig.code}/`, headers: igBotHeaders }
     ];
 
     let embedCtx = { username: "", caption: "", slideUrls: [] };
-    for (const u of candidateUrls) {
+    for (const attempt of attempts) {
       try {
-        const html = await fetchHtml(u);
+        const html = await fetchHtml(attempt.url, attempt.headers);
         const ctx = extractInstagramEmbedContext(html);
         if (ctx.username && !embedCtx.username) embedCtx.username = ctx.username;
         if (ctx.caption && ctx.caption.length > embedCtx.caption.length) embedCtx.caption = ctx.caption;
@@ -1194,7 +1234,8 @@ async function scrapeSocialRecipeUrl(targetUrl) {
             collectedText = fallbackText;
           }
         }
-        if (embedCtx.caption && embedCtx.slideUrls.length) break;
+        if (embedCtx.caption && embedCtx.slideUrls.length > 1) break;
+        if (embedCtx.caption && embedCtx.slideUrls.length === 1 && attempt.headers === igEmbedHeaders) break;
       } catch (_) {}
     }
 
