@@ -1186,14 +1186,228 @@ function detectPotatoInIngredients(ingLines) {
 }
 
 // ============================================================================
-// ONLINE CHEF SEARCH & LIVE URL IMPORTER ACTIONS
+// ONLINE CHEF SEARCH, INSTAGRAM / SOCIAL IMPORTER & SHARE TARGET ACTIONS
 // ============================================================================
+let socialImportState = {
+  open: false,
+  captionText: "",
+  sourceUrl: "",
+  imagePreviewUrl: "",
+  imageBase64: "",
+  imageMimeType: "image/jpeg",
+  targetDay: "none",
+  isParsing: false,
+  errorMsg: "",
+  infoBanner: ""
+};
+
+function extractFirstUrlFromText(text) {
+  const m = String(text || "").match(/https?:\/\/[^\s"'<>]+/i);
+  return m ? m[0].replace(/[),.;!?]+$/, "") : "";
+}
+
+function toggleSocialCaptionBox(forceOpen = null) {
+  socialImportState.open = forceOpen === null ? !socialImportState.open : !!forceOpen;
+  socialImportState.errorMsg = "";
+  renderApp();
+}
+
+function handleSocialScreenshotSelected(inputEl) {
+  const file = inputEl && inputEl.files && inputEl.files[0];
+  if (!file) return;
+  processSocialScreenshotFile(file);
+}
+
+function processSocialScreenshotFile(file) {
+  if (!file) return;
+  socialImportState.errorMsg = "";
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1280;
+      let w = img.naturalWidth || img.width;
+      let h = img.naturalHeight || img.height;
+      if (w > maxDim || h > maxDim) {
+        const scale = Math.min(maxDim / w, maxDim / h);
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+      socialImportState.imagePreviewUrl = dataUrl;
+      socialImportState.imageBase64 = dataUrl.split(",")[1] || "";
+      socialImportState.imageMimeType = "image/jpeg";
+      socialImportState.open = true;
+      renderApp();
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearSocialScreenshot() {
+  socialImportState.imagePreviewUrl = "";
+  socialImportState.imageBase64 = "";
+  renderApp();
+}
+
+async function handleParseSocialCaptionOrScreenshot(e) {
+  if (e) e.preventDefault();
+  const txtEl = document.getElementById("social-caption-input");
+  const dayEl = document.getElementById("social-caption-day");
+  if (txtEl) socialImportState.captionText = txtEl.value;
+  if (dayEl) socialImportState.targetDay = dayEl.value;
+
+  const captionText = socialImportState.captionText.trim();
+  const imageBase64 = socialImportState.imageBase64;
+  if (!captionText && !imageBase64) {
+    showToast("Paste the Instagram/TikTok caption text or attach a screenshot first!");
+    return;
+  }
+
+  socialImportState.isParsing = true;
+  socialImportState.errorMsg = "";
+  renderApp();
+
+  try {
+    const res = await fetch(`${API_BASE}/api/parse-social-recipe`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        captionText,
+        imageBase64,
+        mimeType: socialImportState.imageMimeType,
+        sourceUrl: socialImportState.sourceUrl
+      })
+    });
+    const data = await res.json();
+    if (!data || !data.ok || !data.recipe) {
+      socialImportState.errorMsg = (data && data.error) || "Could not extract a recipe from that caption/screenshot.";
+      return;
+    }
+
+    const chosenDay = socialImportState.targetDay || "none";
+    socialImportState.captionText = "";
+    socialImportState.sourceUrl = "";
+    socialImportState.imagePreviewUrl = "";
+    socialImportState.imageBase64 = "";
+    socialImportState.infoBanner = "";
+    socialImportState.open = false;
+    importStructuredRecipeIntoApp(data.recipe, chosenDay, chosenDay !== "none");
+  } catch (err) {
+    socialImportState.errorMsg = "Network error while parsing social recipe. Please try again.";
+  } finally {
+    socialImportState.isParsing = false;
+    renderApp();
+  }
+}
+
+async function importFromUrlDirect(rawInput, targetDay = "none") {
+  const extractedUrl = extractFirstUrlFromText(rawInput) || String(rawInput || "").trim();
+  if (!extractedUrl || !/^https?:\/\//i.test(extractedUrl)) {
+    showToast("Please paste a valid link starting with http:// or https://");
+    return false;
+  }
+
+  const isSocial = /instagram\.com|instagr\.am|tiktok\.com|facebook\.com|fb\.watch|youtube\.com\/shorts/i.test(extractedUrl);
+  showToast(isSocial
+    ? "📱 Pulling social post & extracting recipe with Gemini..."
+    : "🌐 Connecting to recipe page and extracting ingredients...");
+
+  try {
+    const res = await fetch(`${API_BASE}/api/fetch-recipe?url=${encodeURIComponent(extractedUrl)}`);
+    const data = await res.json();
+    if (!data.ok || !data.recipe) {
+      if (data && data.needsCaptionFallback) {
+        socialImportState.open = true;
+        socialImportState.sourceUrl = extractedUrl;
+        socialImportState.targetDay = targetDay;
+        socialImportState.infoBanner = data.error || "Instagram hid the caption behind login — paste the copied caption or upload a screenshot right here!";
+        state.activeTab = "converter";
+        renderApp();
+        showToast("📱 Instagram hid the caption — paste the text or screenshot in the box below!");
+        return false;
+      }
+      throw new Error((data && data.error) || "Could not pull structured recipe from that URL.");
+    }
+    importStructuredRecipeIntoApp(data.recipe, targetDay, targetDay !== "none");
+    return true;
+  } catch (err) {
+    if (isSocial) {
+      socialImportState.open = true;
+      socialImportState.sourceUrl = extractedUrl;
+      socialImportState.targetDay = targetDay;
+      socialImportState.infoBanner = "Instagram blocked direct link access — paste the copied caption or screenshot right below and Gemini will pull the recipe!";
+      state.activeTab = "converter";
+      renderApp();
+    }
+    showToast("⚠️ " + err.message);
+    return false;
+  }
+}
+
+async function handleIncomingAndroidShareTarget() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const sharedUrlParam = (params.get("url") || "").trim();
+    const sharedTextParam = (params.get("text") || "").trim();
+    const sharedTitleParam = (params.get("title") || "").trim();
+    const isShareFlag = params.get("share") === "1";
+
+    if (!isShareFlag && !sharedUrlParam && !sharedTextParam) return;
+
+    // Clean share params out of address bar so refreshing doesn't re-import
+    const cleanParams = new URLSearchParams(window.location.search);
+    ["share", "url", "text", "title"].forEach(k => cleanParams.delete(k));
+    const cleanSearch = cleanParams.toString();
+    const cleanUrl = window.location.pathname + (cleanSearch ? `?${cleanSearch}` : "");
+    window.history.replaceState({}, "", cleanUrl);
+
+    const combinedText = [sharedTitleParam, sharedTextParam, sharedUrlParam].filter(Boolean).join("\n");
+    const detectedUrl = sharedUrlParam || extractFirstUrlFromText(combinedText);
+    const nonUrlText = combinedText.replace(/https?:\/\/[^\s]+/gi, "").trim();
+
+    state.activeTab = "converter";
+    renderApp();
+
+    // Case 1: User shared a full caption text (e.g. copied/shared text with ingredients)
+    if (nonUrlText.length > 80) {
+      socialImportState.open = true;
+      socialImportState.captionText = combinedText;
+      socialImportState.sourceUrl = detectedUrl || "Android Share";
+      renderApp();
+      await handleParseSocialCaptionOrScreenshot();
+      return;
+    }
+
+    // Case 2: User shared a link from Instagram, Chrome, Pinterest, TikTok, etc.
+    if (detectedUrl) {
+      const urlInput = document.getElementById("import-url-input");
+      if (urlInput) urlInput.value = detectedUrl;
+      await importFromUrlDirect(detectedUrl, "none");
+    }
+  } catch (_) {}
+}
+
 async function handleSearchOnlineChefRecipes(e) {
   if (e) e.preventDefault();
   const input = document.getElementById("online-search-input");
   const query = input ? input.value.trim() : "";
   if (!query) {
-    showToast("Type a chef or dish name (e.g., 'Pioneer Woman Salisbury Steak' or 'Ina Garten Chicken')!");
+    showToast("Type a chef or dish name, or paste a recipe/Instagram link!");
+    return;
+  }
+
+  // If Dawn pastes an Instagram, Pinterest, or recipe URL into the Search box, route straight to URL importer!
+  const pastedUrl = extractFirstUrlFromText(query);
+  if (pastedUrl) {
+    const ok = await importFromUrlDirect(pastedUrl, "none");
+    if (ok && input) input.value = "";
     return;
   }
 
@@ -1229,32 +1443,11 @@ async function handleImportFromUrl(e) {
   if (e) e.preventDefault();
   const urlInput = document.getElementById("import-url-input");
   const daySelect = document.getElementById("import-url-day");
-  const targetUrl = urlInput ? urlInput.value.trim() : "";
+  const rawVal = urlInput ? urlInput.value.trim() : "";
   const targetDay = daySelect ? daySelect.value : "none";
 
-  if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
-    showToast("Please paste a valid web link starting with http:// or https://");
-    return;
-  }
-
-  showToast("🌐 Connecting to recipe page and extracting ingredients...");
-
-  try {
-    const res = await fetch(`${API_BASE}/api/fetch-recipe?url=${encodeURIComponent(targetUrl)}`);
-    const data = await res.json();
-    if (!data.ok || !data.recipe) {
-      throw new Error(data.error || "Could not pull structured recipe from that URL.");
-    }
-    importStructuredRecipeIntoApp(data.recipe, targetDay, targetDay !== "none");
-    urlInput.value = "";
-  } catch (err) {
-    const isBlocked = /403|401|429/.test(err.message || "");
-    if (isBlocked) {
-      showToast("⚠️ That site blocks automated importing (" + err.message + "). Copy the ingredients from the page and paste them into ✨ Create Recipe!");
-    } else {
-      showToast("⚠️ " + err.message + " — You can copy & paste the ingredients into ✨ Create Recipe instead.");
-    }
-  }
+  const ok = await importFromUrlDirect(rawVal, targetDay);
+  if (ok && urlInput) urlInput.value = "";
 }
 
 function importCatalogResultByIndex(idx, targetDay = "Friday", goToGrocery = false) {
@@ -2578,26 +2771,26 @@ function renderConverterAndLibraryView() {
       <div class="bg-gradient-to-r from-slate-100 via-[#fdf4f0] to-orange-50/60 px-6 py-4 border-b border-slate-200/80">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-extrabold uppercase tracking-wider text-[#33415C] bg-white/90 border border-slate-300/70 px-3 py-1 rounded-full shadow-2xs">
-            🌐 Pull Any Recipe Online
+            🌐 Pull Any Recipe Online + 📱 Instagram Share
           </span>
           <span class="text-xs text-emerald-800 bg-emerald-100/80 px-2.5 py-1 rounded-full font-bold">✓ Auto-Converts for ${profile.name}</span>
         </div>
-        <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Search Any Chef or Paste Any Recipe Link</h2>
+        <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Paste Any Recipe / Instagram Link or Share Straight from Android</h2>
         <p class="text-xs text-stone-700 mt-0.5">
-          Paste a link from <strong>ThePioneerWoman.com</strong>, <strong>HowSweetEats.com</strong>, <strong>Food Network</strong>, <strong>AllRecipes</strong>, <strong>Skinnytaste</strong>, <strong>The Defined Dish</strong>, or <strong>Pinterest</strong>—or search by dish name below!
+          Paste a link from <strong>Instagram Reels</strong>, <strong>TikTok</strong>, <strong>Pinterest</strong>, <strong>ThePioneerWoman.com</strong>, <strong>HowSweetEats.com</strong>, <strong>AllRecipes</strong>, or tap <strong>Share → Family Table</strong> right inside Instagram on Android!
         </p>
       </div>
 
       <div class="p-5 sm:p-6">
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
-          <!-- Option 1: Paste Any Recipe URL -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+          <!-- Option 1: Paste Any Recipe or Instagram URL -->
           <form onsubmit="handleImportFromUrl(event)" class="bg-slate-50/90 border border-slate-300/80 rounded-2xl p-4 flex flex-col justify-between">
             <div>
               <label class="block text-xs font-extrabold text-[#33415C] uppercase tracking-wider mb-1.5">
-                🔗 Option 1: Paste Any Recipe Website or Pinterest URL
+                🔗 Option 1: Paste Website, Pinterest, Instagram, or TikTok Link
               </label>
               <div class="flex flex-col sm:flex-row gap-2">
-                <input id="import-url-input" type="url" placeholder="https://www.thepioneerwoman.com/food-cooking/recipes/..." class="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
+                <input id="import-url-input" type="text" placeholder="Paste Instagram Reel, Pinterest, or recipe URL..." class="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
                 <select id="import-url-day" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-stone-800">
                   <option value="none" selected>📚 Recipe Box Only (No Day)</option>
                   ${dayOptionsHtml}
@@ -2607,18 +2800,23 @@ function renderConverterAndLibraryView() {
                 </button>
               </div>
             </div>
-            <p class="text-[11px] text-[#33415C]/75 mt-2">
-              Automatically extracts ingredients, applies ${profile.name} swaps, and adds to your shopping list.
-            </p>
+            <div class="flex flex-wrap items-center justify-between gap-2 mt-2">
+              <p class="text-[11px] text-[#33415C]/75">
+                Extracts ingredients & applies ${profile.name} swaps automatically.
+              </p>
+              <button type="button" onclick="toggleSocialCaptionBox()" class="text-[11px] font-extrabold text-[#B85028] hover:underline">
+                ${socialImportState.open ? "▲ Hide Caption/Screenshot Box" : "📱 IG Blocked? Paste Caption / Screenshot"}
+              </button>
+            </div>
           </form>
 
-          <!-- Option 2: Search Any Chef or Dish Name -->
+          <!-- Option 2: Search Any Chef or Dish Name (also accepts pasted links!) -->
           <form onsubmit="handleSearchOnlineChefRecipes(event)" class="bg-sky-50/60 border border-sky-200 rounded-2xl p-4">
             <label class="block text-xs font-extrabold text-sky-950 uppercase tracking-wider mb-1.5">
-              🔍 Option 2: Search Online by Chef or Dish Name
+              🔍 Option 2: Search by Chef / Dish (or Paste Any Link Here Too!)
             </label>
             <div class="flex gap-2">
-              <input id="online-search-input" type="text" placeholder="Try: Salisbury Steak, Chicken Tortilla Soup, Lemon Chicken..." class="flex-1 rounded-xl border border-sky-200 bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-sky-600" />
+              <input id="online-search-input" type="text" placeholder="Search dish/chef OR paste an Instagram/recipe link..." class="flex-1 rounded-xl border border-sky-200 bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-sky-600" />
               <button type="submit" class="bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs px-4 py-2 rounded-xl shrink-0">
                 ${state.isSearchingOnline ? "Searching..." : "🔍 Search"}
               </button>
@@ -2633,6 +2831,52 @@ function renderConverterAndLibraryView() {
             </div>
           </form>
         </div>
+
+        ${socialImportState.open ? `
+          <form onsubmit="handleParseSocialCaptionOrScreenshot(event)" class="mb-5 bg-gradient-to-r from-[#fdf4f0] to-amber-50/70 border border-[#B85028]/40 rounded-2xl p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#B85028] text-white">📱 Instagram / TikTok Caption & Screenshot Importer</span>
+                <p class="text-xs text-stone-700 mt-1">
+                  ${socialImportState.infoBanner ? escapeHtml(socialImportState.infoBanner) : "When an Instagram Reel hides its caption behind login or puts ingredients on screen, paste the copied caption OR upload a screenshot and Gemini will build the full GF/DF recipe!"}
+                </p>
+              </div>
+              <button type="button" onclick="toggleSocialCaptionBox(false)" class="text-xs font-bold text-stone-500 hover:text-stone-800">✕ Close</button>
+            </div>
+
+            <textarea id="social-caption-input" rows="4" oninput="socialImportState.captionText = this.value" placeholder="Paste the copied Instagram/TikTok caption text here (optional if uploading a screenshot)..." class="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs sm:text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#B85028]">${escapeHtml(socialImportState.captionText)}</textarea>
+
+            ${socialImportState.imagePreviewUrl ? `
+              <div class="flex items-center gap-3 bg-white rounded-xl p-2 border border-stone-200">
+                <img src="${socialImportState.imagePreviewUrl}" alt="Reel screenshot" class="h-16 w-16 object-cover rounded-lg border border-stone-200" />
+                <div class="text-xs text-stone-700 flex-1">Screenshot attached & ready for Gemini</div>
+                <button type="button" onclick="clearSocialScreenshot()" class="text-xs font-bold text-red-700 hover:underline px-2">Remove</button>
+              </div>
+            ` : ""}
+
+            ${socialImportState.errorMsg ? `
+              <div class="bg-red-50 border border-red-200 text-red-800 rounded-xl p-2.5 text-xs">
+                ⚠️ ${escapeHtml(socialImportState.errorMsg)}
+              </div>
+            ` : ""}
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="cursor-pointer bg-white hover:bg-stone-100 border border-stone-300 text-stone-800 text-xs font-bold px-3.5 py-2 rounded-xl transition">
+                📸 Attach Reel/Caption Screenshot
+                <input type="file" accept="image/*" onchange="handleSocialScreenshotSelected(this)" class="hidden" />
+              </label>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="social-caption-day" onchange="socialImportState.targetDay = this.value" class="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold text-stone-800">
+                  <option value="none" ${socialImportState.targetDay === "none" ? "selected" : ""}>📚 Recipe Box Only</option>
+                  ${dayOptionsHtml}
+                </select>
+                <button type="submit" ${socialImportState.isParsing ? "disabled" : ""} class="bg-[#33415C] hover:bg-[#B85028] disabled:opacity-60 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-xs transition">
+                  ${socialImportState.isParsing ? "⏳ Extracting with Gemini..." : "✨ Extract Recipe with Gemini"}
+                </button>
+              </div>
+            </div>
+          </form>
+        ` : ""}
 
         <!-- Search Results Grid -->
         <div class="bg-stone-100/80 border border-stone-200/90 rounded-2xl p-3">
@@ -4628,12 +4872,12 @@ window.addEventListener("DOMContentLoaded", async () => {
   await loadCurrentUser();
   await loadState();
   renderApp();
+  handleIncomingAndroidShareTarget();
   setInterval(syncFromServerSilently, 20000);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) syncFromServerSilently();
   });
   document.addEventListener("paste", e => {
-    if (state.activeTab !== "fridge") return;
     if (profileStore.showModal || authStore.showModal) return;
     const items = e.clipboardData && e.clipboardData.items;
     if (!items) return;
@@ -4641,10 +4885,18 @@ window.addEventListener("DOMContentLoaded", async () => {
       if (item.type && item.type.startsWith("image/")) {
         const file = item.getAsFile();
         if (file) {
-          e.preventDefault();
-          showToast("📋 Pasted screenshot — scanning with Gemini...");
-          processFridgeImageFile(file);
-          return;
+          if (state.activeTab === "fridge") {
+            e.preventDefault();
+            showToast("📋 Pasted screenshot — scanning with Gemini...");
+            processFridgeImageFile(file);
+            return;
+          }
+          if (state.activeTab === "converter") {
+            e.preventDefault();
+            showToast("📋 Attached screenshot to Social Recipe Importer!");
+            processSocialScreenshotFile(file);
+            return;
+          }
         }
       }
     }

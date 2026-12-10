@@ -946,7 +946,174 @@ async function fetchHtml(targetUrl) {
   }
 }
 
+function isSocialPostUrl(urlStr) {
+  return /(?:^|\.)(?:instagram\.com|instagr\.am|tiktok\.com|facebook\.com|fb\.watch|youtube\.com\/shorts)/i.test(String(urlStr || ""));
+}
+
+function extractInstagramShortcode(urlStr) {
+  const m = String(urlStr || "").match(/instagram\.com\/(?:[^/]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/i);
+  if (!m) return null;
+  const kind = m[1].toLowerCase() === "reels" ? "reel" : m[1].toLowerCase();
+  return { kind, code: m[2] };
+}
+
+function extractMetaDescriptionAndBodyText(html) {
+  const chunks = [];
+  const metaPatterns = [
+    /<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i,
+    /<meta[^>]*name=["']twitter:title["'][^>]*content=["']([^"']+)["']/i,
+    /<meta[^>]*property=["']og:description["'][^>]*content=["']([^"']+)["']/i,
+    /<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i,
+    /<meta[^>]*name=["']twitter:description["'][^>]*content=["']([^"']+)["']/i
+  ];
+  for (const re of metaPatterns) {
+    const m = html.match(re);
+    if (m && m[1]) chunks.push(decodeHtmlEntities(m[1].trim()));
+  }
+
+  // Instagram /embed/captioned/ often places full caption inside Caption div
+  const captionMatches = [...html.matchAll(/class=["'][^"']*Caption[^"']*["'][^>]*>([\s\S]*?)<\/div>/gi)];
+  for (const cm of captionMatches) {
+    const cleaned = decodeHtmlEntities(cm[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/[ \t]+/g, " ").trim());
+    if (cleaned.length > 20) chunks.push(cleaned);
+  }
+
+  // JSON caption fields sometimes embedded in scripts
+  const jsonCaptionMatches = [...html.matchAll(/"caption"\s*:\s*\{[^{}]*"text"\s*:\s*"((?:\\.|[^"\\]){25,})"/gi)];
+  for (const jm of jsonCaptionMatches) {
+    try {
+      const unescaped = JSON.parse(`"${jm[1]}"`);
+      chunks.push(unescaped);
+    } catch (_) {}
+  }
+
+  return chunks.join("\n\n").trim();
+}
+
+async function parseUnstructuredRecipeWithGemini({ rawText = "", imageBase64 = "", mimeType = "image/jpeg", sourceUrl = "", defaultChef = "Social Recipe" }) {
+  const parts = [];
+  const prompt = `You are extracting a structured cooking recipe from an Instagram Reel, TikTok, social media caption, or recipe screenshot.
+${sourceUrl ? `Source URL: ${sourceUrl}\n` : ""}${rawText ? `\nExtracted Text / Caption:\n${rawText.slice(0, 12000)}\n` : ""}
+Task:
+1. Determine if there is an actual food/drink recipe (or enough dish + ingredient details to reconstruct the recipe steps cleanly).
+2. If the text ONLY says things like "Comment RECIPE and I'll DM it to you" or is a login wall with zero dish/ingredient info, set "hasRecipe" to false and explain briefly in "reason".
+3. Otherwise set "hasRecipe" to true and extract clean ingredient lines (with quantities) and clear numbered-style step strings.
+
+Return ONLY valid JSON matching this exact schema:
+{
+  "hasRecipe": true,
+  "reason": "",
+  "title": "Clean Recipe Title (no hashtags or 'Comment RECIPE' clutter)",
+  "chef": "Creator handle or site name (e.g. '@creator' or '${defaultChef}')",
+  "prepTime": "15 min",
+  "cookTime": "25 min",
+  "ingredients": [
+    "1.5 lbs boneless skinless chicken thighs",
+    "2 tbsp olive oil"
+  ],
+  "steps": [
+    "Step 1...",
+    "Step 2..."
+  ]
+}`;
+
+  parts.push({ text: prompt });
+
+  const cleanBase64 = String(imageBase64 || "").replace(/^data:[^;]+;base64,/i, "").trim();
+  if (cleanBase64) {
+    const safeMime = /^image\/(jpeg|jpg|png|webp|heic|heif)$/i.test(mimeType || "")
+      ? (mimeType.toLowerCase() === "image/jpg" ? "image/jpeg" : mimeType.toLowerCase())
+      : "image/jpeg";
+    parts.push({ inlineData: { mimeType: safeMime, data: cleanBase64 } });
+  }
+
+  const parsed = await callGeminiJson(parts, 0.2);
+  if (!parsed || !parsed.hasRecipe || !Array.isArray(parsed.ingredients) || parsed.ingredients.length < 2) {
+    const err = new Error(
+      parsed?.reason ||
+      "Instagram/social post didn't expose the full recipe publicly (many creators hide it behind 'Comment RECIPE' or Instagram login). Copy the caption or take a quick screenshot and use Paste Caption / Screenshot!"
+    );
+    err.needsCaptionFallback = true;
+    throw err;
+  }
+
+  return {
+    title: String(parsed.title || "Imported Social Recipe").trim(),
+    chef: String(parsed.chef || defaultChef).trim(),
+    sourceUrl: sourceUrl || "Social Import",
+    prepTime: String(parsed.prepTime || "15 min").trim(),
+    cookTime: String(parsed.cookTime || "25 min").trim(),
+    ingredients: parsed.ingredients.map(i => String(i || "").trim()).filter(Boolean),
+    steps: Array.isArray(parsed.steps) && parsed.steps.length
+      ? parsed.steps.map(s => String(s || "").trim()).filter(Boolean)
+      : ["Prepare and cook using your household swaps listed above."]
+  };
+}
+
+async function scrapeSocialRecipeUrl(targetUrl) {
+  const ig = extractInstagramShortcode(targetUrl);
+  let collectedText = "";
+  let defaultChef = "Instagram";
+
+  if (ig) {
+    const candidateUrls = [
+      `https://www.instagram.com/${ig.kind}/${ig.code}/embed/captioned/`,
+      `https://www.instagram.com/p/${ig.code}/embed/captioned/`,
+      targetUrl
+    ];
+    for (const u of candidateUrls) {
+      try {
+        const html = await fetchHtml(u);
+        const extracted = extractMetaDescriptionAndBodyText(html);
+        if (extracted && extracted.length > collectedText.length) {
+          collectedText = extracted;
+        }
+        if (collectedText.length > 250) break;
+      } catch (_) {}
+    }
+  } else {
+    defaultChef = new URL(targetUrl).hostname.replace(/^www\./, "");
+    try {
+      const html = await fetchHtml(targetUrl);
+      collectedText = extractMetaDescriptionAndBodyText(html);
+    } catch (_) {}
+
+    // TikTok public oEmbed often contains the full video caption even when direct HTML is gated
+    if (/tiktok\.com/i.test(targetUrl)) {
+      defaultChef = "TikTok";
+      try {
+        const oembedRes = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(targetUrl)}`);
+        if (oembedRes.ok) {
+          const oembed = await oembedRes.json();
+          if (oembed && oembed.title) {
+            collectedText = `${oembed.author_name ? "@" + oembed.author_name + ": " : ""}${oembed.title}\n${collectedText}`;
+            if (oembed.author_name) defaultChef = `@${oembed.author_name} (TikTok)`;
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  if (!collectedText || collectedText.length < 25) {
+    const err = new Error(
+      "Instagram hid this post's caption behind a login wall. Tap '...' -> Copy text (or screenshot the caption) in Instagram, then paste it right below!"
+    );
+    err.needsCaptionFallback = true;
+    throw err;
+  }
+
+  return await parseUnstructuredRecipeWithGemini({
+    rawText: collectedText,
+    sourceUrl: targetUrl,
+    defaultChef
+  });
+}
+
 async function scrapeRecipeFromUrl(targetUrl) {
+  if (isSocialPostUrl(targetUrl)) {
+    return await scrapeSocialRecipeUrl(targetUrl);
+  }
+
   let html = await fetchHtml(targetUrl);
 
   // If Dawn pasted a Pinterest pin link, check if Pinterest links out to a real recipe blog URL
@@ -1019,6 +1186,25 @@ async function scrapeRecipeFromUrl(targetUrl) {
       ingredients: liMatches.slice(0, 18),
       steps: ["Prepare ingredients using Dawn's automatic GF/DF and No-Sour-Cream swaps.", `Full original directions at: ${targetUrl}`]
     };
+  }
+
+  // 3. Gemini AI fallback for blogs/pages with custom HTML layout
+  if (getGeminiApiKey()) {
+    const plainBody = decodeHtmlEntities(
+      html
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+    ).slice(0, 12000);
+    if (plainBody.length > 80) {
+      return await parseUnstructuredRecipeWithGemini({
+        rawText: `${title}\n\n${plainBody}`,
+        sourceUrl: targetUrl,
+        defaultChef: new URL(targetUrl).hostname.replace(/^www\./, "")
+      });
+    }
   }
 
   throw new Error("Could not find structured recipe ingredients on that page. Try pasting another recipe link or using Chef Search!");
@@ -1923,7 +2109,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // API 1: Scrape any Recipe URL
+  // API 1: Scrape any Recipe URL (Blogs, Pinterest, Instagram, TikTok, etc.)
   if (parsedUrl.pathname === "/api/fetch-recipe") {
     const targetUrl = parsedUrl.searchParams.get("url");
     if (!targetUrl) {
@@ -1937,7 +2123,47 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ ok: true, recipe }));
     } catch (err) {
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: false, error: err.message }));
+      res.end(JSON.stringify({
+        ok: false,
+        needsCaptionFallback: !!err.needsCaptionFallback,
+        missingKey: !!err.missingKey,
+        error: err.message
+      }));
+    }
+    return;
+  }
+
+  // API 1b: Parse Pasted Instagram/Social Caption or Screenshot via Gemini
+  if (parsedUrl.pathname === "/api/parse-social-recipe" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 12 * 1024 * 1024);
+      const rawText = String(body?.captionText || "").trim();
+      const imageBase64 = String(body?.imageBase64 || "").trim();
+      const mimeType = String(body?.mimeType || "image/jpeg").trim();
+      const sourceUrl = String(body?.sourceUrl || "").trim();
+
+      if (!rawText && !imageBase64) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Paste a recipe caption or attach a screenshot first." }));
+        return;
+      }
+
+      const recipe = await parseUnstructuredRecipeWithGemini({
+        rawText,
+        imageBase64,
+        mimeType,
+        sourceUrl,
+        defaultChef: "Instagram / Social"
+      });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, recipe }));
+    } catch (err) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        ok: false,
+        missingKey: !!err.missingKey,
+        error: err.message
+      }));
     }
     return;
   }
