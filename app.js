@@ -1198,7 +1198,9 @@ let socialImportState = {
   targetDay: "none",
   isParsing: false,
   errorMsg: "",
-  infoBanner: ""
+  infoBanner: "",
+  multiRecipes: [],
+  multiChef: ""
 };
 
 function extractFirstUrlFromText(text) {
@@ -1306,13 +1308,54 @@ async function handleParseSocialCaptionOrScreenshot(e) {
     socialImportState.imageBase64 = "";
     socialImportState.infoBanner = "";
     socialImportState.open = false;
-    importStructuredRecipeIntoApp(data.recipe, chosenDay, chosenDay !== "none");
+    const list = (Array.isArray(data.recipes) && data.recipes.length) ? data.recipes : [data.recipe];
+    handleImportedRecipesBatch(list, chosenDay);
   } catch (err) {
     socialImportState.errorMsg = "Network error while parsing social recipe. Please try again.";
   } finally {
     socialImportState.isParsing = false;
     renderApp();
   }
+}
+
+function handleImportedRecipesBatch(recipesList, targetDay = "none") {
+  if (!Array.isArray(recipesList) || recipesList.length === 0) return;
+
+  if (recipesList.length === 1) {
+    socialImportState.multiRecipes = [];
+    socialImportState.multiChef = "";
+    importStructuredRecipeIntoApp(recipesList[0], targetDay, targetDay !== "none");
+    return;
+  }
+
+  socialImportState.multiRecipes = recipesList;
+  socialImportState.multiChef = recipesList[0].chef || "Carousel Post";
+  state.onlineSearchResults = recipesList;
+  state.activeTab = "converter";
+  renderApp();
+  showToast(`🎉 Found ${recipesList.length} recipes in that post! Save all ${recipesList.length} or pick individual cards below.`);
+}
+
+function saveAllMultiImportedRecipes() {
+  const list = socialImportState.multiRecipes || [];
+  if (!list.length) return;
+
+  for (let i = list.length - 1; i >= 0; i--) {
+    const newObj = buildImportedRecipeObject(list[i]);
+    state.recipes.unshift(newObj);
+  }
+  const count = list.length;
+  socialImportState.multiRecipes = [];
+  socialImportState.multiChef = "";
+  saveState();
+  renderApp();
+  showToast(`📚 Saved all ${count} recipes to your Recipe Box!`);
+}
+
+function dismissMultiImportedBanner() {
+  socialImportState.multiRecipes = [];
+  socialImportState.multiChef = "";
+  renderApp();
 }
 
 async function importFromUrlDirect(rawInput, targetDay = "none") {
@@ -1324,7 +1367,7 @@ async function importFromUrlDirect(rawInput, targetDay = "none") {
 
   const isSocial = /instagram\.com|instagr\.am|tiktok\.com|facebook\.com|fb\.watch|youtube\.com\/shorts/i.test(extractedUrl);
   showToast(isSocial
-    ? "📱 Pulling social post & extracting recipe with Gemini..."
+    ? "📱 Pulling social post & extracting recipe(s) with Gemini..."
     : "🌐 Connecting to recipe page and extracting ingredients...");
 
   try {
@@ -1343,7 +1386,8 @@ async function importFromUrlDirect(rawInput, targetDay = "none") {
       }
       throw new Error((data && data.error) || "Could not pull structured recipe from that URL.");
     }
-    importStructuredRecipeIntoApp(data.recipe, targetDay, targetDay !== "none");
+    const list = (Array.isArray(data.recipes) && data.recipes.length) ? data.recipes : [data.recipe];
+    handleImportedRecipesBatch(list, targetDay);
     return true;
   } catch (err) {
     if (isSocial) {
@@ -1464,7 +1508,7 @@ function importCatalogResultByIndex(idx, targetDay = "Friday", goToGrocery = fal
   importStructuredRecipeIntoApp(item, targetDay, goToGrocery);
 }
 
-function importStructuredRecipeIntoApp(rawRecipe, targetDay = "Friday", goToGrocery = false) {
+function buildImportedRecipeObject(rawRecipe) {
   const rawIngList = rawRecipe.ingredients || [];
   const hasSeafood = detectSeafoodInIngredients(rawIngList);
   const hasPotato = detectPotatoInIngredients(rawIngList);
@@ -1493,8 +1537,8 @@ function importStructuredRecipeIntoApp(rawRecipe, targetDay = "Friday", goToGroc
   const isPW = /pioneer|drummond/i.test(rawRecipe.title + " " + rawRecipe.chef);
   const isHSE = /how sweet|jessica merchant/i.test(rawRecipe.title + " " + rawRecipe.chef);
 
-  const newRecipe = {
-    id: "imported-" + Date.now(),
+  return {
+    id: `imported-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     title: `${isPW ? "🤠 " : isHSE ? "✨ " : "👩‍🍳 "}${rawRecipe.title} (GF/DF)`,
     category: isPW ? "Pioneer Woman" : isHSE ? "How Sweet Eats" : "Family Regulars",
     isFamilyRegular: true,
@@ -1522,7 +1566,10 @@ function importStructuredRecipeIntoApp(rawRecipe, targetDay = "Friday", goToGroc
       ? rawRecipe.steps
       : ["Prepare and cook using Dawn's 100% GF/DF converted ingredients listed above."]
   };
+}
 
+function importStructuredRecipeIntoApp(rawRecipe, targetDay = "none", goToGrocery = false) {
+  const newRecipe = buildImportedRecipeObject(rawRecipe);
   const scheduled = Boolean(targetDay && targetDay !== "none");
   state.recipes.unshift(newRecipe);
   if (scheduled) {
@@ -2715,19 +2762,23 @@ function renderConverterAndLibraryView() {
   const searchResultsHtml = state.onlineSearchResults.map((res, idx) => `
     <div class="bg-white rounded-2xl p-4 border border-stone-300/90 shadow-xs hover:shadow-md hover:border-[#B85028] transition flex flex-col justify-between">
       <div>
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">${res.chef || "Chef Recipe"}</span>
-          <span class="text-xs font-semibold text-stone-500">⏱️ ${res.cookTime || "25 min"}</span>
+        <div class="flex flex-wrap items-center justify-between gap-1.5">
+          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">${escapeHtml(res.chef || "Chef Recipe")}</span>
+          <div class="flex items-center gap-1.5">
+            ${res.macros && (res.macros.proteinGrams || res.macros.calories) ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">💪 ${res.macros.proteinGrams ? res.macros.proteinGrams + "g P" : ""}${res.macros.proteinGrams && res.macros.calories ? " • " : ""}${res.macros.calories ? res.macros.calories + " cal" : ""}</span>` : ""}
+            <span class="text-xs font-semibold text-stone-500">⏱️ ${escapeHtml(res.cookTime || "25 min")}</span>
+          </div>
         </div>
-        <h4 class="font-bold text-stone-900 text-sm mt-1.5">${res.title}</h4>
+        <h4 class="font-bold text-stone-900 text-sm mt-1.5">${escapeHtml(res.title)}</h4>
         <p class="text-xs text-stone-600 mt-1 line-clamp-2">
-          <strong>Ingredients (${res.ingredients.length}):</strong> ${res.ingredients.slice(0, 5).join(", ")}${res.ingredients.length > 5 ? "..." : ""}
+          <strong>Ingredients (${res.ingredients.length}):</strong> ${escapeHtml(res.ingredients.slice(0, 5).join(", "))}${res.ingredients.length > 5 ? "..." : ""}
         </p>
       </div>
       <div class="mt-3 pt-2.5 border-t border-stone-200/80 flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-1.5">
           <span class="text-[11px] font-semibold text-stone-500">Day:</span>
           <select id="search-day-${idx}" class="text-xs rounded-lg border border-stone-300 bg-stone-50 px-2 py-1 font-semibold">
+            <option value="none" selected>📚 Box Only</option>
             ${dayOptionsHtml}
           </select>
         </div>
@@ -2736,7 +2787,7 @@ function renderConverterAndLibraryView() {
             + Pull & View
           </button>
           <button onclick="importCatalogResultByIndex(${idx}, document.getElementById('search-day-${idx}').value, true)" class="text-xs bg-emerald-700 hover:bg-emerald-800 text-white font-bold px-2.5 py-1.5 rounded-lg transition">
-            🛒 Pull & Build Shopping List
+            🛒 Pull & Shop
           </button>
         </div>
       </div>
@@ -2887,9 +2938,27 @@ function renderConverterAndLibraryView() {
           </form>
         ` : ""}
 
-        <!-- Search Results Grid -->
-        <div class="bg-stone-100/80 border border-stone-200/90 rounded-2xl p-3">
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[380px] overflow-y-auto pr-1">
+        <!-- Search / Carousel Results Grid -->
+        <div class="bg-stone-100/80 border border-stone-200/90 rounded-2xl p-3 space-y-3">
+          ${socialImportState.multiRecipes && socialImportState.multiRecipes.length > 1 ? `
+            <div class="bg-emerald-50 border border-emerald-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div>
+                <div class="text-xs sm:text-sm font-extrabold text-emerald-950">
+                  🎉 Found ${socialImportState.multiRecipes.length} Recipes in That Carousel (${escapeHtml(socialImportState.multiChef)})!
+                </div>
+                <p class="text-[11px] text-emerald-800 mt-0.5">
+                  Save all ${socialImportState.multiRecipes.length} at once, or click <strong>+ Pull & View</strong> on just the ones you want below.
+                </p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button type="button" onclick="saveAllMultiImportedRecipes()" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold px-4 py-2 rounded-xl shadow-xs transition">
+                  ✨ Save All ${socialImportState.multiRecipes.length} to Recipe Box
+                </button>
+                <button type="button" onclick="dismissMultiImportedBanner()" class="text-xs font-bold text-emerald-900/70 hover:text-emerald-950 px-2">✕</button>
+              </div>
+            </div>
+          ` : ""}
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[420px] overflow-y-auto pr-1">
             ${searchResultsHtml}
           </div>
         </div>

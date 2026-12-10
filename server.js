@@ -1090,6 +1090,34 @@ function extractMetaDescriptionAndBodyText(html) {
   return chunks.join("\n\n").trim();
 }
 
+function normalizeExtractedRecipeItem(item, sourceUrl, defaultChef) {
+  if (!item || !Array.isArray(item.ingredients)) return null;
+  const ingredients = item.ingredients.map(i => String(i || "").trim()).filter(Boolean);
+  if (ingredients.length < 2) return null;
+
+  const m = item.macros || {};
+  const hasMacros = Number(m.calories) > 0 || Number(m.proteinGrams) > 0;
+
+  return {
+    title: String(item.title || "Imported Social Recipe").trim(),
+    chef: String(item.chef || defaultChef).trim(),
+    sourceUrl: sourceUrl || "Social Import",
+    prepTime: String(item.prepTime || "15 min").trim(),
+    cookTime: String(item.cookTime || "25 min").trim(),
+    macros: hasMacros ? {
+      calories: Math.round(Number(m.calories) || 0),
+      proteinGrams: Math.round(Number(m.proteinGrams) || 0),
+      carbsGrams: Math.round(Number(m.carbsGrams) || 0),
+      fatGrams: Math.round(Number(m.fatGrams) || 0),
+      fiberGrams: Math.round(Number(m.fiberGrams) || 0)
+    } : null,
+    ingredients,
+    steps: Array.isArray(item.steps) && item.steps.length
+      ? item.steps.map(s => String(s || "").trim()).filter(Boolean)
+      : ["Prepare and cook using your household swaps listed above."]
+  };
+}
+
 async function parseUnstructuredRecipeWithGemini({
   rawText = "",
   imageBase64 = "",
@@ -1100,36 +1128,40 @@ async function parseUnstructuredRecipeWithGemini({
   defaultChef = "Social Recipe"
 }) {
   const parts = [];
-  const prompt = `You are extracting a structured cooking recipe from an Instagram post/carousel, Reel, TikTok, social media caption, or recipe screenshot.
+  const prompt = `You are extracting structured cooking recipes from an Instagram post/carousel, Reel, TikTok, social media caption, or recipe screenshot.
 ${sourceUrl ? `Source URL: ${sourceUrl}\n` : ""}${slideHint ? `${slideHint}\n` : ""}${rawText ? `\nPost Caption / Extracted Text:\n${rawText.slice(0, 12000)}\n` : ""}
 Task:
-1. Read BOTH the text caption AND any attached post/slide images carefully (many Instagram creators put the full recipe & macros on the carousel slide images!).
-2. Determine if there is an actual food/drink recipe (or enough dish + ingredient details across the slides/caption to reconstruct the recipe cleanly).
-3. If multiple recipes appear across different slides, prioritize the slide indicated by the user's link/slideHint (or the first complete recipe card shown).
+1. Read BOTH the text caption AND all attached post/slide images carefully (many Instagram creators put recipes & macros on carousel slides, or share roundup posts like "5 Salads" or "5 High-Protein Soups"!).
+2. Extract EVERY distinct food/drink recipe present in the post/slides (up to 8 recipes). If there is only 1 recipe, return 1 item in "recipes". If the post is a roundup of multiple dishes (in the caption and/or across the slides), include ALL of them as separate items in "recipes"!
+3. If the caption gives conversational quantities/instructions (e.g. "use a cup each of diced apples, celery, walnuts..."), convert each dish into clean, practical ingredient lines with quantities and clear preparation steps.
 4. Only set "hasRecipe" to false if there are NO recipe slides/screenshots AND the text has zero dish/ingredient info (e.g. purely a login wall).
 
 Return ONLY valid JSON matching this exact schema:
 {
   "hasRecipe": true,
   "reason": "",
-  "title": "Clean Recipe Title (no hashtags or 'Comment RECIPE' clutter)",
-  "chef": "Creator handle or site name (e.g. '@creator' or '${defaultChef}')",
-  "prepTime": "15 min",
-  "cookTime": "25 min",
-  "macros": {
-    "calories": 0,
-    "proteinGrams": 0,
-    "carbsGrams": 0,
-    "fatGrams": 0,
-    "fiberGrams": 0
-  },
-  "ingredients": [
-    "1.5 lbs boneless skinless chicken thighs",
-    "2 tbsp olive oil"
-  ],
-  "steps": [
-    "Step 1...",
-    "Step 2..."
+  "recipes": [
+    {
+      "title": "Clean Recipe Title (no hashtags or 'Comment RECIPE' clutter)",
+      "chef": "Creator handle or site name (e.g. '@creator' or '${defaultChef}')",
+      "prepTime": "15 min",
+      "cookTime": "25 min",
+      "macros": {
+        "calories": 0,
+        "proteinGrams": 0,
+        "carbsGrams": 0,
+        "fatGrams": 0,
+        "fiberGrams": 0
+      },
+      "ingredients": [
+        "1.5 lbs boneless skinless chicken thighs",
+        "2 tbsp olive oil"
+      ],
+      "steps": [
+        "Step 1...",
+        "Step 2..."
+      ]
+    }
   ]
 }`;
 
@@ -1151,7 +1183,15 @@ Return ONLY valid JSON matching this exact schema:
   }
 
   const parsed = await callGeminiJson(parts, 0.2);
-  if (!parsed || !parsed.hasRecipe || !Array.isArray(parsed.ingredients) || parsed.ingredients.length < 2) {
+  const rawList = Array.isArray(parsed?.recipes)
+    ? parsed.recipes
+    : (parsed && Array.isArray(parsed.ingredients) ? [parsed] : []);
+
+  const cleanRecipes = rawList
+    .map(r => normalizeExtractedRecipeItem(r, sourceUrl, defaultChef))
+    .filter(Boolean);
+
+  if (!parsed || !parsed.hasRecipe || cleanRecipes.length === 0) {
     const err = new Error(
       parsed?.reason ||
       "Instagram/social post didn't expose the full recipe publicly (many creators hide it behind 'Comment RECIPE' or Instagram login). Take a quick screenshot of the recipe or paste the caption below!"
@@ -1160,26 +1200,9 @@ Return ONLY valid JSON matching this exact schema:
     throw err;
   }
 
-  const m = parsed.macros || {};
-  const hasMacros = Number(m.calories) > 0 || Number(m.proteinGrams) > 0;
-
   return {
-    title: String(parsed.title || "Imported Social Recipe").trim(),
-    chef: String(parsed.chef || defaultChef).trim(),
-    sourceUrl: sourceUrl || "Social Import",
-    prepTime: String(parsed.prepTime || "15 min").trim(),
-    cookTime: String(parsed.cookTime || "25 min").trim(),
-    macros: hasMacros ? {
-      calories: Math.round(Number(m.calories) || 0),
-      proteinGrams: Math.round(Number(m.proteinGrams) || 0),
-      carbsGrams: Math.round(Number(m.carbsGrams) || 0),
-      fatGrams: Math.round(Number(m.fatGrams) || 0),
-      fiberGrams: Math.round(Number(m.fiberGrams) || 0)
-    } : null,
-    ingredients: parsed.ingredients.map(i => String(i || "").trim()).filter(Boolean),
-    steps: Array.isArray(parsed.steps) && parsed.steps.length
-      ? parsed.steps.map(s => String(s || "").trim()).filter(Boolean)
-      : ["Prepare and cook using your household swaps listed above."]
+    ...cleanRecipes[0],
+    allRecipes: cleanRecipes
   };
 }
 
@@ -1246,26 +1269,27 @@ async function scrapeSocialRecipeUrl(targetUrl) {
       collectedText = `${embedCtx.username ? "@" + embedCtx.username + ": " : ""}${embedCtx.caption}`;
     }
 
-    // Many Instagram food posts put the recipe text on carousel slides ("Full recipes in the slides!")
+    // Many Instagram food posts put recipes across multiple carousel slides ("5 salads", "5 cozy soups")
     if (embedCtx.slideUrls.length > 0) {
       const total = embedCtx.slideUrls.length;
+      const maxSlides = 10;
       const indicesToFetch = [];
 
-      if (requestedSlideIdx >= 1 && requestedSlideIdx <= total) {
-        slideHint = `User specifically linked to Carousel Slide #${requestedSlideIdx} of ${total} (img_index=${requestedSlideIdx}). Extract the recipe corresponding to Slide #${requestedSlideIdx} (using an adjacent slide only if the dish title/photo and its ingredients/directions span two paired slides).`;
-        indicesToFetch.push(requestedSlideIdx);
-        if (requestedSlideIdx + 1 <= total) indicesToFetch.push(requestedSlideIdx + 1);
-        if (requestedSlideIdx - 1 >= 1) indicesToFetch.push(requestedSlideIdx - 1);
-      } else if (total > 1) {
-        slideHint = `This Instagram post is a ${total}-slide carousel. Check the attached slides for the recipe card.`;
-        // Slide 1 is usually the cover photo; Slides 2-4 typically hold the recipe card
-        for (const candidateIdx of [2, 3, 4, 1]) {
-          if (candidateIdx <= total && indicesToFetch.length < 3) {
-            indicesToFetch.push(candidateIdx);
-          }
-        }
+      if (total <= maxSlides) {
+        for (let s = 1; s <= total; s++) indicesToFetch.push(s);
       } else {
-        indicesToFetch.push(1);
+        // When >10 slides, Slide 1 is typically cover and last slide is CTA; grab Slides 2..11 (and ensure requestedSlideIdx is included)
+        for (let s = 2; s <= total && indicesToFetch.length < maxSlides; s++) {
+          indicesToFetch.push(s);
+        }
+        if (requestedSlideIdx >= 1 && requestedSlideIdx <= total && !indicesToFetch.includes(requestedSlideIdx)) {
+          indicesToFetch[indicesToFetch.length - 1] = requestedSlideIdx;
+          indicesToFetch.sort((a, b) => a - b);
+        }
+      }
+
+      if (total > 1) {
+        slideHint = `This Instagram post is a ${total}-slide carousel. Extract ALL distinct recipes found across the caption and slides.${requestedSlideIdx >= 1 ? ` (Note: user opened the link from Slide #${requestedSlideIdx}, so if multiple recipes exist, place Slide #${requestedSlideIdx}'s recipe first in the array followed by all the other recipes in the post!)` : ""}`;
       }
 
       const downloaded = await Promise.all(
@@ -1273,7 +1297,7 @@ async function scrapeSocialRecipeUrl(targetUrl) {
           const part = await fetchImageAsInlinePart(embedCtx.slideUrls[slideNum - 1]);
           if (!part) return null;
           return {
-            label: `[Instagram Slide #${slideNum} of ${total}${slideNum === requestedSlideIdx ? " — USER SELECTED SLIDE" : ""}]`,
+            label: `[Instagram Slide #${slideNum} of ${total}${slideNum === requestedSlideIdx ? " — VIEWED SLIDE" : ""}]`,
             mimeType: part.mimeType,
             data: part.data
           };
@@ -2373,9 +2397,12 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     try {
-      const recipe = await scrapeRecipeFromUrl(targetUrl);
+      const scraped = await scrapeRecipeFromUrl(targetUrl);
+      const recipes = (scraped && Array.isArray(scraped.allRecipes) && scraped.allRecipes.length)
+        ? scraped.allRecipes
+        : [scraped];
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, recipe }));
+      res.end(JSON.stringify({ ok: true, recipe: recipes[0], recipes }));
     } catch (err) {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({
@@ -2408,21 +2435,27 @@ const server = http.createServer(async (req, res) => {
       const nonUrlChars = rawText.replace(/https?:\/\/[^\s"'<>]+/gi, "").trim();
       if (!imageBase64 && urlInTextMatch && nonUrlChars.length < 30) {
         const cleanDetectedUrl = urlInTextMatch[0].replace(/[),.;!?]+$/, "");
-        const recipe = await scrapeRecipeFromUrl(cleanDetectedUrl);
+        const scraped = await scrapeRecipeFromUrl(cleanDetectedUrl);
+        const recipes = (scraped && Array.isArray(scraped.allRecipes) && scraped.allRecipes.length)
+          ? scraped.allRecipes
+          : [scraped];
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, recipe }));
+        res.end(JSON.stringify({ ok: true, recipe: recipes[0], recipes }));
         return;
       }
 
-      const recipe = await parseUnstructuredRecipeWithGemini({
+      const scraped = await parseUnstructuredRecipeWithGemini({
         rawText,
         imageBase64,
         mimeType,
         sourceUrl,
         defaultChef: "Instagram / Social"
       });
+      const recipes = (scraped && Array.isArray(scraped.allRecipes) && scraped.allRecipes.length)
+        ? scraped.allRecipes
+        : [scraped];
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, recipe }));
+      res.end(JSON.stringify({ ok: true, recipe: recipes[0], recipes }));
     } catch (err) {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({

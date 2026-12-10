@@ -1,7 +1,7 @@
 // Family Table Offline Service Worker
 // Caches the app shell & grocery data so the app works even in grocery stores with poor reception.
 
-const CACHE_NAME = "family-table-pwa-v13";
+const CACHE_NAME = "family-table-pwa-v14";
 const APP_SHELL = [
   "/",
   "/index.html",
