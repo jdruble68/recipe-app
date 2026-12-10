@@ -1363,6 +1363,9 @@ function getRecipeById(id) {
 }
 
 function switchTab(tab) {
+  if (tab !== "fridge" && typeof stopFridgeWebcam === "function" && fridgeState.cameraOpen) {
+    stopFridgeWebcam(false);
+  }
   state.activeTab = tab;
   saveState();
   renderApp();
@@ -2789,6 +2792,8 @@ function renderCustomRecipeStudioView() {
 // ============================================================================
 // FRIDGE-TO-MEAL PLANNER (PHOTO / RECEIPT -> MACRO MEALS + MISSING GROCERIES)
 // ============================================================================
+let fridgeWebcamStream = null;
+
 let fridgeState = {
   serverConfigured: null,
   statusChecked: false,
@@ -2796,6 +2801,11 @@ let fridgeState = {
   imagePreviewUrl: "",
   imageBase64: "",
   imageMimeType: "image/jpeg",
+  cameraOpen: false,
+  cameraFacingMode: "environment", // environment | user
+  videoDevices: [],
+  selectedDeviceId: "",
+  isDragOver: false,
   isScanning: false,
   scanError: "",
   scanSummary: "",
@@ -2855,6 +2865,7 @@ function setFridgeMealCount(val) {
 }
 
 function clearFridgeSession() {
+  stopFridgeWebcam(false);
   fridgeState.imagePreviewUrl = "";
   fridgeState.imageBase64 = "";
   fridgeState.scanError = "";
@@ -2868,10 +2879,124 @@ function clearFridgeSession() {
   renderApp();
 }
 
-function handleFridgePhotoSelected(inputEl) {
-  const file = inputEl && inputEl.files && inputEl.files[0];
-  if (!file) return;
+function isMobileOrTabletDevice() {
+  const ua = navigator.userAgent || "";
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+  if (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) return true;
+  return false;
+}
 
+function attachFridgeWebcamToVideoEl() {
+  if (!fridgeWebcamStream || !fridgeState.cameraOpen) return;
+  requestAnimationFrame(() => {
+    const videoEl = document.getElementById("fridge-webcam-video");
+    if (videoEl && videoEl.srcObject !== fridgeWebcamStream) {
+      videoEl.srcObject = fridgeWebcamStream;
+      videoEl.play().catch(() => {});
+    }
+  });
+}
+
+function stopFridgeWebcam(shouldRender = true) {
+  if (fridgeWebcamStream) {
+    fridgeWebcamStream.getTracks().forEach(t => t.stop());
+    fridgeWebcamStream = null;
+  }
+  fridgeState.cameraOpen = false;
+  if (shouldRender) renderApp();
+}
+
+async function openFridgeWebcam(preferredDeviceId = "") {
+  fridgeState.scanError = "";
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    const fallbackInput = document.getElementById("fridge-native-camera-input");
+    if (fallbackInput) fallbackInput.click();
+    else fridgeState.scanError = "Camera access requires HTTPS or localhost in a modern browser.";
+    renderApp();
+    return;
+  }
+
+  stopFridgeWebcam(false);
+
+  try {
+    const videoConstraints = preferredDeviceId
+      ? { deviceId: { exact: preferredDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+      : { facingMode: { ideal: fridgeState.cameraFacingMode }, width: { ideal: 1280 }, height: { ideal: 720 } };
+
+    const stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+    fridgeWebcamStream = stream;
+    fridgeState.cameraOpen = true;
+
+    const activeTrack = stream.getVideoTracks()[0];
+    const activeSettings = (activeTrack && activeTrack.getSettings && activeTrack.getSettings()) || {};
+    if (activeSettings.deviceId) {
+      fridgeState.selectedDeviceId = activeSettings.deviceId;
+    }
+
+    if (navigator.mediaDevices.enumerateDevices) {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      fridgeState.videoDevices = devices.filter(d => d.kind === "videoinput");
+    }
+
+    renderApp();
+    attachFridgeWebcamToVideoEl();
+  } catch (err) {
+    stopFridgeWebcam(false);
+    fridgeState.scanError = "Could not access camera (" + (err.name === "NotAllowedError" ? "permission denied in browser" : (err.message || "no camera found")) + "). You can also click Upload Image or paste a screenshot (Ctrl+V / Cmd+V).";
+    renderApp();
+  }
+}
+
+function handleSnapPhotoClick() {
+  // Phones & tablets get their crisp native rear camera app; Windows/Mac laptops open the live webcam viewfinder
+  if (isMobileOrTabletDevice()) {
+    const nativeInput = document.getElementById("fridge-native-camera-input");
+    if (nativeInput) {
+      nativeInput.click();
+      return;
+    }
+  }
+  openFridgeWebcam(fridgeState.selectedDeviceId || "");
+}
+
+function switchFridgeCameraDevice(deviceId) {
+  fridgeState.selectedDeviceId = deviceId;
+  openFridgeWebcam(deviceId);
+}
+
+function captureFridgeWebcamFrame() {
+  const videoEl = document.getElementById("fridge-webcam-video");
+  if (!videoEl || !videoEl.videoWidth) {
+    showToast("Camera is still warming up — wait a second and try again!");
+    return;
+  }
+  const maxDim = 1280;
+  let w = videoEl.videoWidth;
+  let h = videoEl.videoHeight;
+  if (w > maxDim || h > maxDim) {
+    const scale = Math.min(maxDim / w, maxDim / h);
+    w = Math.round(w * scale);
+    h = Math.round(h * scale);
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(videoEl, 0, 0, w, h);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+
+  stopFridgeWebcam(false);
+  fridgeState.imagePreviewUrl = dataUrl;
+  fridgeState.imageBase64 = dataUrl.split(",")[1] || "";
+  fridgeState.imageMimeType = "image/jpeg";
+  renderApp();
+  scanFridgePhoto();
+}
+
+function processFridgeImageFile(file) {
+  if (!file) return;
+  stopFridgeWebcam(false);
   fridgeState.scanError = "";
   fridgeState.generateError = "";
 
@@ -2910,6 +3035,38 @@ function handleFridgePhotoSelected(inputEl) {
     img.src = ev.target.result;
   };
   reader.readAsDataURL(file);
+}
+
+function handleFridgePhotoSelected(inputEl) {
+  const file = inputEl && inputEl.files && inputEl.files[0];
+  if (!file) return;
+  processFridgeImageFile(file);
+}
+
+function handleFridgeDragOver(e) {
+  e.preventDefault();
+  if (!fridgeState.isDragOver) {
+    fridgeState.isDragOver = true;
+    const zone = document.getElementById("fridge-drop-zone");
+    if (zone) zone.classList.add("ring-2", "ring-emerald-400");
+  }
+}
+
+function handleFridgeDragLeave(e) {
+  e.preventDefault();
+  fridgeState.isDragOver = false;
+  const zone = document.getElementById("fridge-drop-zone");
+  if (zone) zone.classList.remove("ring-2", "ring-emerald-400");
+}
+
+function handleFridgeDrop(e) {
+  e.preventDefault();
+  fridgeState.isDragOver = false;
+  const files = e.dataTransfer && e.dataTransfer.files;
+  if (files && files.length > 0) {
+    const imgFile = Array.from(files).find(f => f.type && f.type.startsWith("image/")) || files[0];
+    processFridgeImageFile(imgFile);
+  }
 }
 
 async function scanFridgePhoto() {
@@ -3410,7 +3567,7 @@ function renderFridgeToMealView() {
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mt-6">
           <!-- Left: Photo Capture / Upload -->
-          <div class="lg:col-span-5 bg-white/10 border border-white/15 rounded-2xl p-4 space-y-3">
+          <div id="fridge-drop-zone" ondragover="handleFridgeDragOver(event)" ondragleave="handleFridgeDragLeave(event)" ondrop="handleFridgeDrop(event)" class="lg:col-span-5 bg-white/10 border border-white/15 rounded-2xl p-4 space-y-3 transition">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-bold text-slate-100">1. Photo Type</span>
               <div class="inline-flex rounded-xl bg-slate-900/50 p-1 text-[11px] font-bold">
@@ -3420,22 +3577,41 @@ function renderFridgeToMealView() {
               </div>
             </div>
 
-            ${fridgeState.imagePreviewUrl ? `
+            ${fridgeState.cameraOpen ? `
+              <div class="rounded-xl overflow-hidden border border-emerald-400/60 bg-black space-y-2 p-2">
+                <video id="fridge-webcam-video" autoplay playsinline muted class="w-full max-h-60 rounded-lg object-contain mx-auto bg-black"></video>
+                ${fridgeState.videoDevices.length > 1 ? `
+                  <select onchange="switchFridgeCameraDevice(this.value)" class="w-full text-[11px] font-semibold rounded-lg bg-slate-900 text-slate-100 border border-slate-700 px-2 py-1.5">
+                    ${fridgeState.videoDevices.map((d, i) => `<option value="${escapeHtml(d.deviceId)}" ${d.deviceId === fridgeState.selectedDeviceId ? "selected" : ""}>🎥 ${escapeHtml(d.label || ("Camera " + (i + 1)))}</option>`).join("")}
+                  </select>
+                ` : ""}
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="button" onclick="captureFridgeWebcamFrame()" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-xs font-extrabold py-2 px-3 rounded-lg transition">
+                    📸 Capture Now
+                  </button>
+                  <button type="button" onclick="stopFridgeWebcam()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold py-2 px-3 rounded-lg transition">
+                    ✕ Cancel
+                  </button>
+                </div>
+              </div>
+            ` : fridgeState.imagePreviewUrl ? `
               <div class="relative rounded-xl overflow-hidden border border-white/20 bg-slate-950/40">
                 <img src="${fridgeState.imagePreviewUrl}" alt="Scanned fridge or receipt" class="w-full max-h-56 object-contain mx-auto" />
               </div>
             ` : `
               <div class="rounded-xl border-2 border-dashed border-white/25 bg-slate-950/20 p-6 text-center text-xs text-slate-200/80">
                 <div class="text-3xl mb-1.5">📸</div>
-                Snap a fridge shelf, pantry bin, or paper grocery receipt.
+                <div>Snap with phone/webcam, drag & drop an image, or press <strong>Ctrl+V / ⌘+V</strong> to paste a screenshot.</div>
               </div>
             `}
 
+            <!-- Hidden native camera input for mobile devices & fallback -->
+            <input id="fridge-native-camera-input" type="file" accept="image/*" capture="environment" onchange="handleFridgePhotoSelected(this)" class="hidden" />
+
             <div class="grid grid-cols-2 gap-2">
-              <label class="cursor-pointer bg-[#B85028] hover:bg-[#9e4320] text-white text-xs font-extrabold py-2.5 px-3 rounded-xl text-center shadow transition">
+              <button type="button" onclick="handleSnapPhotoClick()" class="cursor-pointer bg-[#B85028] hover:bg-[#9e4320] text-white text-xs font-extrabold py-2.5 px-3 rounded-xl text-center shadow transition">
                 📷 Snap Photo
-                <input type="file" accept="image/*" capture="environment" onchange="handleFridgePhotoSelected(this)" class="hidden" />
-              </label>
+              </button>
               <label class="cursor-pointer bg-white/15 hover:bg-white/25 text-white text-xs font-bold py-2.5 px-3 rounded-xl text-center border border-white/20 transition">
                 🖼️ Upload Image
                 <input type="file" accept="image/*" onchange="handleFridgePhotoSelected(this)" class="hidden" />
@@ -4442,6 +4618,7 @@ function renderApp() {
     mainEl.innerHTML = renderCustomRecipeStudioView();
   } else if (state.activeTab === "fridge") {
     mainEl.innerHTML = renderFridgeToMealView();
+    if (fridgeState.cameraOpen) attachFridgeWebcamToVideoEl();
   } else {
     mainEl.innerHTML = renderConverterAndLibraryView();
   }
@@ -4455,9 +4632,27 @@ window.addEventListener("DOMContentLoaded", async () => {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) syncFromServerSilently();
   });
+  document.addEventListener("paste", e => {
+    if (state.activeTab !== "fridge") return;
+    if (profileStore.showModal || authStore.showModal) return;
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type && item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          showToast("📋 Pasted screenshot — scanning with Gemini...");
+          processFridgeImageFile(file);
+          return;
+        }
+      }
+    }
+  });
   document.addEventListener("keydown", e => {
     if (e.key === "Escape") {
-      if (cookModeStore.recipeId) closeCookMode();
+      if (fridgeState.cameraOpen) stopFridgeWebcam();
+      else if (cookModeStore.recipeId) closeCookMode();
       else if (authStore.showModal) closeAuthModal();
       else if (profileStore.showModal) closeProfileManager();
       else if (state.showDropdownManager) closeDropdownManager();
