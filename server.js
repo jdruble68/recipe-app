@@ -1313,7 +1313,51 @@ function extractJsonFromModelText(text) {
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
     .trim();
-  return JSON.parse(stripped);
+  try {
+    return JSON.parse(stripped);
+  } catch (_) {
+    const firstBrace = stripped.indexOf("{");
+    const lastBrace = stripped.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(stripped.slice(firstBrace, lastBrace + 1));
+    }
+    throw new Error("Could not parse structured recipe response from Gemini.");
+  }
+}
+
+async function sendGeminiGenerateRequest({ apiKey, model, parts, temperature, useLowThinking }) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 90000);
+
+  const generationConfig = {
+    responseMimeType: "application/json",
+    temperature
+  };
+  if (useLowThinking) {
+    generationConfig.thinkingConfig = { thinkingLevel: "LOW" };
+  }
+
+  try {
+    const apiRes = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey
+      },
+      body: JSON.stringify({
+        contents: [{ parts }],
+        generationConfig
+      }),
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
+    const payload = await apiRes.json().catch(() => null);
+    return { apiRes, payload };
+  } catch (err) {
+    clearTimeout(timeoutId);
+    throw err;
+  }
 }
 
 async function callGeminiJson(parts, temperature = 0.3) {
@@ -1328,29 +1372,28 @@ async function callGeminiJson(parts, temperature = 0.3) {
   let lastError = null;
 
   for (const model of models) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 45000);
+    const supportsThinkingLevel = /gemini-3|gemini-4/i.test(model);
 
     try {
-      const apiRes = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey
-        },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            temperature
-          }
-        }),
-        signal: controller.signal
+      let { apiRes, payload } = await sendGeminiGenerateRequest({
+        apiKey,
+        model,
+        parts,
+        temperature,
+        useLowThinking: supportsThinkingLevel
       });
-      clearTimeout(timeoutId);
 
-      const payload = await apiRes.json().catch(() => null);
+      // If a model doesn't accept thinkingConfig, retry immediately without it
+      if (!apiRes.ok && supportsThinkingLevel && apiRes.status === 400 && /thinking/i.test(payload?.error?.message || "")) {
+        ({ apiRes, payload } = await sendGeminiGenerateRequest({
+          apiKey,
+          model,
+          parts,
+          temperature,
+          useLowThinking: false
+        }));
+      }
+
       if (!apiRes.ok) {
         const msg = payload?.error?.message || `Gemini API returned HTTP ${apiRes.status}`;
         const err = new Error(msg);
@@ -1365,15 +1408,15 @@ async function callGeminiJson(parts, temperature = 0.3) {
         throw err;
       }
 
-      const text = (payload?.candidates?.[0]?.content?.parts || [])
+      const contentParts = (payload?.candidates?.[0]?.content?.parts || []).filter(p => !p.thought);
+      const text = contentParts
         .map(p => p.text || "")
         .join("\n")
         .trim();
       return extractJsonFromModelText(text);
     } catch (err) {
-      clearTimeout(timeoutId);
       if (err.name === "AbortError") {
-        throw new Error("Gemini request timed out. Try a clearer or smaller photo and try again.");
+        throw new Error("Gemini took longer than 90 seconds to respond. Please tap Extract/Scan once more.");
       }
       if (err.isModelUnavailable) {
         lastError = err;

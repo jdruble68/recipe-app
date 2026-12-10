@@ -1218,6 +1218,27 @@ function handleSocialScreenshotSelected(inputEl) {
   processSocialScreenshotFile(file);
 }
 
+function resizeImageForGemini(img) {
+  let w = img.naturalWidth || img.width;
+  let h = img.naturalHeight || img.height;
+  // Preserve readable text width on tall phone screenshots & long grocery receipts (e.g. Google Pixel)
+  const isTallPortrait = h > w * 1.4;
+  const maxW = isTallPortrait ? 1080 : 1280;
+  const maxH = isTallPortrait ? 2400 : 1280;
+  const scale = Math.min(maxW / w, maxH / h, 1);
+  w = Math.max(1, Math.round(w * scale));
+  h = Math.max(1, Math.round(h * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+  return canvas.toDataURL("image/jpeg", 0.80);
+}
+
 function processSocialScreenshotFile(file) {
   if (!file) return;
   socialImportState.errorMsg = "";
@@ -1225,20 +1246,7 @@ function processSocialScreenshotFile(file) {
   reader.onload = ev => {
     const img = new Image();
     img.onload = () => {
-      const maxDim = 1280;
-      let w = img.naturalWidth || img.width;
-      let h = img.naturalHeight || img.height;
-      if (w > maxDim || h > maxDim) {
-        const scale = Math.min(maxDim / w, maxDim / h);
-        w = Math.round(w * scale);
-        h = Math.round(h * scale);
-      }
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0, w, h);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+      const dataUrl = resizeImageForGemini(img);
       socialImportState.imagePreviewUrl = dataUrl;
       socialImportState.imageBase64 = dataUrl.split(",")[1] || "";
       socialImportState.imageMimeType = "image/jpeg";
@@ -3256,20 +3264,7 @@ function processFridgeImageFile(file) {
       renderApp();
     };
     img.onload = () => {
-      const maxDim = 1280;
-      let w = img.naturalWidth || img.width;
-      let h = img.naturalHeight || img.height;
-      if (w > maxDim || h > maxDim) {
-        const scale = Math.min(maxDim / w, maxDim / h);
-        w = Math.round(w * scale);
-        h = Math.round(h * scale);
-      }
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0, w, h);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+      const dataUrl = resizeImageForGemini(img);
       fridgeState.imagePreviewUrl = dataUrl;
       fridgeState.imageBase64 = dataUrl.split(",")[1] || "";
       fridgeState.imageMimeType = "image/jpeg";
