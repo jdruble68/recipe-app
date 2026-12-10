@@ -170,6 +170,7 @@ const DEFAULT_DAWN_PROFILE = {
     dislikes: "sour cream, cream cheese"
   },
   stores: ["Aldi", "Publix", "Walmart", "Food Lion"],
+  quickSearches: ["🤠 Pioneer Woman", "✨ How Sweet Eats", "🍋 Ina Garten", "🐟 Salmon", "🍤 Shrimp"],
   isDefault: true
 };
 
@@ -2002,6 +2003,7 @@ const server = http.createServer(async (req, res) => {
             dislikes: ""
           },
           stores: ["Aldi", "Publix", "Walmart", "Food Lion"],
+          quickSearches: ["🍗 Chicken", "🥩 Beef", "🍝 Pasta", "🍲 Soup", "🥗 High Protein"],
           isDefault: false
         };
         store.profiles.push(targetProfile);
@@ -2272,7 +2274,16 @@ const server = http.createServer(async (req, res) => {
             ? incoming.stores.map(s => String(s).trim()).filter(Boolean)
             : (typeof incoming.stores === "string" && incoming.stores.trim()
                 ? incoming.stores.split(",").map(s => s.trim()).filter(Boolean)
-                : ["Aldi", "Publix", "Walmart", "Food Lion"]),
+                : (existingProfile?.stores?.length ? existingProfile.stores : ["Aldi", "Publix", "Walmart", "Food Lion"])),
+          quickSearches: Array.isArray(incoming.quickSearches) && incoming.quickSearches.length
+            ? incoming.quickSearches.map(s => String(s).trim()).filter(Boolean)
+            : (typeof incoming.quickSearches === "string" && incoming.quickSearches.trim()
+                ? incoming.quickSearches.split(",").map(s => s.trim()).filter(Boolean)
+                : (existingProfile?.quickSearches?.length
+                    ? existingProfile.quickSearches
+                    : (id === "dawn"
+                        ? ["🤠 Pioneer Woman", "✨ How Sweet Eats", "🍋 Ina Garten", "🐟 Salmon", "🍤 Shrimp"]
+                        : ["🍗 Chicken", "🥩 Beef", "🍝 Pasta", "🍲 Soup", "🥗 High Protein"]))),
           isDefault: id === "dawn"
         };
 

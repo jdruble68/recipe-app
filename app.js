@@ -33,8 +33,12 @@ const DEFAULT_DAWN_PROFILE = {
     dislikes: "sour cream, cream cheese"
   },
   stores: ["Aldi", "Publix", "Walmart", "Food Lion"],
+  quickSearches: ["🤠 Pioneer Woman", "✨ How Sweet Eats", "🍋 Ina Garten", "🐟 Salmon", "🍤 Shrimp"],
   isDefault: true
 };
+
+const DEFAULT_QUICK_SEARCHES_DAWN = ["🤠 Pioneer Woman", "✨ How Sweet Eats", "🍋 Ina Garten", "🐟 Salmon", "🍤 Shrimp"];
+const DEFAULT_QUICK_SEARCHES_GENERIC = ["🍗 Chicken", "🥩 Beef", "🍝 Pasta", "🍲 Soup", "🥗 High Protein"];
 
 const STORAGE_KEY = "dawn_family_table_gf_df_state_v6";
 
@@ -83,6 +87,30 @@ function getActiveStores() {
   const p = getActiveProfile();
   if (p && Array.isArray(p.stores) && p.stores.length) return p.stores;
   return ["Aldi", "Publix", "Walmart", "Food Lion"];
+}
+
+function getProfileQuickSearches(profile) {
+  if (profile && Array.isArray(profile.quickSearches) && profile.quickSearches.length) {
+    return profile.quickSearches;
+  }
+  return (!profile || profile.id === "dawn") ? DEFAULT_QUICK_SEARCHES_DAWN : DEFAULT_QUICK_SEARCHES_GENERIC;
+}
+
+function getActiveQuickSearches() {
+  return getProfileQuickSearches(getActiveProfile());
+}
+
+function runQuickSearchByIndex(idx) {
+  const list = getActiveQuickSearches();
+  const raw = String(list[idx] || "").trim();
+  if (!raw) return;
+  // Strip leading decorative emoji/symbols while keeping words, @handles, or URLs intact
+  const cleanQuery = raw.replace(/^[^\w@#h]+/i, "").trim() || raw;
+  const input = document.getElementById("online-search-input");
+  if (input) {
+    input.value = cleanQuery;
+    handleSearchOnlineChefRecipes();
+  }
 }
 
 function getFreshStateForProfile(profile) {
@@ -962,6 +990,10 @@ async function saveProfileFromForm(e) {
       members: form.profileMembers.value.trim(),
       subtitle: form.profileSubtitle.value.trim(),
       stores: (form.profileStores ? form.profileStores.value : "")
+        .split(",")
+        .map(s => s.trim())
+        .filter(Boolean),
+      quickSearches: (form.profileQuickSearches ? form.profileQuickSearches.value : "")
         .split(",")
         .map(s => s.trim())
         .filter(Boolean),
@@ -2881,13 +2913,12 @@ function renderConverterAndLibraryView() {
                 ${state.isSearchingOnline ? "Searching..." : "🔍 Search"}
               </button>
             </div>
-            <div class="flex flex-wrap gap-1.5 mt-2">
+            <div class="flex flex-wrap items-center gap-1.5 mt-2">
               <span class="text-[11px] text-stone-500">Quick Search:</span>
-              <button type="button" onclick="document.getElementById('online-search-input').value='Pioneer Woman'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-[#fdf4f0] border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🤠 Pioneer Woman</button>
-              <button type="button" onclick="document.getElementById('online-search-input').value='How Sweet Eats'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-rose-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">✨ How Sweet Eats</button>
-              <button type="button" onclick="document.getElementById('online-search-input').value='Ina Garten'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-[#fdf4f0] border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍋 Ina Garten</button>
-              <button type="button" onclick="document.getElementById('online-search-input').value='Salmon'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-sky-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🐟 Salmon</button>
-              <button type="button" onclick="document.getElementById('online-search-input').value='Shrimp'; handleSearchOnlineChefRecipes();" class="text-[11px] bg-white hover:bg-sky-100 border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold">🍤 Shrimp</button>
+              ${getActiveQuickSearches().map((tag, idx) => `
+                <button type="button" onclick="runQuickSearchByIndex(${idx})" class="text-[11px] bg-white hover:bg-[#fdf4f0] border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold transition">${escapeHtml(tag)}</button>
+              `).join("")}
+              <button type="button" onclick="openProfileManager('${escapeHtml(profile.id)}')" title="Customize Quick Search buttons for ${escapeHtml(profile.name)}" class="text-[11px] text-sky-900/70 hover:text-sky-950 hover:underline px-1.5 py-0.5 font-bold">✏️ Edit</button>
             </div>
           </form>
         </div>
@@ -4173,6 +4204,10 @@ function renderProfileManagerModal() {
           <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Preferred Grocery Stores (comma-separated)</label>
           <input name="profileStores" value="${((editing.stores && editing.stores.length ? editing.stores : ["Aldi", "Publix", "Walmart", "Food Lion"]).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. Costco, Sam's Club, Trader Joe's, Publix" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
         </div>
+      </div>
+      <div>
+        <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Recipe Quick Search Buttons (comma-separated — emojis optional)</label>
+        <input name="profileQuickSearches" value="${(getProfileQuickSearches(editing.id ? editing : { id: "new", quickSearches: editing.quickSearches }).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🤠 Pioneer Woman, Skinnytaste, 🐟 Salmon, Air Fryer Chicken, High Protein Soup" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
       </div>
       ${profileStore.hasPin ? `
         <div>
