@@ -1635,7 +1635,7 @@ async function callGeminiJson(parts, temperature = 0.3, options = {}) {
   const hasImagePart = Array.isArray(parts) && parts.some(p => p && p.inlineData);
   const perModelTimeoutMs = options.timeoutMs || (hasImagePart ? 60000 : 18000);
   const models = getPreferredGeminiModels({ preferFast: Boolean(options.preferFast) });
-  let lastError = null;
+  const modelErrors = [];
 
   for (const model of models) {
     const thinkingMode = /gemini-3|gemini-4/i.test(model)
@@ -1666,15 +1666,11 @@ async function callGeminiJson(parts, temperature = 0.3, options = {}) {
 
       if (!apiRes.ok) {
         const msg = payload?.error?.message || `Gemini API returned HTTP ${apiRes.status}`;
+        modelErrors.push(`${model}(${apiRes.status}): ${msg}`);
         const err = new Error(msg);
         err.status = apiRes.status;
-        // Try next fallback model if this model is unavailable, overloaded (503), rate-limited (429), or retired (404)
-        const shouldTryNextModel =
-          apiRes.status === 404 ||
-          apiRes.status === 429 ||
-          apiRes.status >= 500 ||
-          /no longer available|not found|not supported|high demand|overloaded|resource exhausted|quota|unavailable|try again later/i.test(msg);
-        if (shouldTryNextModel) {
+        const isInvalidKey = /API_KEY_INVALID|API key not valid/i.test(msg);
+        if (!isInvalidKey) {
           err.shouldTryNextModel = true;
           lastError = err;
           continue;
@@ -1690,14 +1686,17 @@ async function callGeminiJson(parts, temperature = 0.3, options = {}) {
       return extractJsonFromModelText(text);
     } catch (err) {
       if (err.name === "AbortError") {
-        lastError = new Error(`Gemini model ${model} timed out after ${Math.round(perModelTimeoutMs / 1000)}s. Please try once more.`);
+        modelErrors.push(`${model}: timeout`);
+        lastError = new Error(`Gemini models timed out (${modelErrors.join(" | ")}).`);
         continue;
       }
       if (err.shouldTryNextModel || err.isModelUnavailable) {
-        lastError = err;
+        lastError = new Error(`Gemini error (${modelErrors.join(" | ")})`);
         continue;
       }
-      throw err;
+      modelErrors.push(`${model}: ${err.message}`);
+      lastError = new Error(`Gemini error (${modelErrors.join(" | ")})`);
+      continue;
     }
   }
 
