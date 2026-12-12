@@ -1598,8 +1598,8 @@ function buildImportedRecipeObject(rawRecipe) {
     hasFishSwap: hasSeafood,
     potatoSwapNote: hasPotato ? "Prepare Sweet Potatoes for Dawn & Mom, and regular potatoes for Husband & Grace." : null,
     fishSwapNote: hasSeafood ? "Cook Grace's swap protein in a separate pan with the same seasoning so it never touches seafood!" : null,
-    optionalSideNote: "Automatically converted to 100% GF/DF and sorted by aisle for Mom's Grocery List.",
-    momShoppingTip: "All ingredients from this imported recipe have been sorted by grocery aisle on Mom's list!",
+    optionalSideNote: "Automatically converted to 100% GF/DF and sorted by aisle for the Grocery List.",
+    momShoppingTip: "All ingredients from this imported recipe have been sorted by grocery aisle on the Grocery List!",
     helperTasks: [
       { assignee: "Mom", task: "Pick up the aisle-sorted GF/DF ingredients on the Grocery List tab." },
       { assignee: "Husband or Grace", task: "Help chop produce and prep side dishes before Dawn starts cooking." }
@@ -1906,13 +1906,13 @@ function addCustomGroceryItem(e) {
     item: itemInput.value.trim(),
     amount: amountInput.value.trim() || "1",
     aisle: aisleInput.value || "Pantry & Baking",
-    note: "Added to Mom's list"
+    note: "Added to Grocery List"
   });
   itemInput.value = "";
   amountInput.value = "";
   saveState();
   renderApp();
-  showToast("Added item to Mom's Grocery List!");
+  showToast("Added item to Grocery List!");
 }
 
 function removeCustomGrocery(id) {
@@ -2139,7 +2139,7 @@ function copyGroceryListToClipboard() {
     });
   });
   navigator.clipboard.writeText(lines.join("\n")).then(() => {
-    showToast("📋 Copied Mom's Grocery List! Ready to text or print.");
+    showToast("📋 Copied Grocery List! Ready to text or print.");
   });
 }
 
@@ -2258,7 +2258,7 @@ function renderFamilyConfigBar() {
           <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">⚙️ Dawn's Customizable Family Rules</span>
           <h3 class="text-base font-extrabold text-stone-900 mt-1">Salmon & Shrimp Nights + Grace's Swap Settings</h3>
           <p class="text-xs text-stone-600">
-            <strong>Dawn</strong> loves boldly seasoned salmon & shrimp, while <strong>Grace</strong> won't eat seafood. Change Grace's swap protein or Dawn's seasoning style below and <strong>Mom's Grocery List + Recipe Steps</strong> update automatically!
+            <strong>Dawn</strong> loves boldly seasoned salmon & shrimp, while <strong>Grace</strong> won't eat seafood. Change Grace's swap protein or Dawn's seasoning style below and the <strong>Grocery List + Recipe Steps</strong> update automatically!
           </p>
         </div>
 
@@ -2619,10 +2619,10 @@ function renderGroceryView() {
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <span class="text-xs font-bold uppercase tracking-wider text-[#B85028] bg-[#fdf4f0] px-3 py-1 rounded-full">
-            ${isDawn ? "🛒 Tailored for Mom (Primary Shopper)" : "🛒 Smart Aisle & Store Routing"}
+            🛒 Smart Aisle & Store Routing
           </span>
           <h2 class="text-2xl font-extrabold text-stone-900 mt-2">
-            ${isDawn ? "Mom's Aisle-Grouped GF/DF Grocery List" : `${profile.name} Grocery List`}
+            ${isDawn ? "Aisle-Grouped GF/DF Grocery List" : `${profile.name} Grocery List`}
           </h2>
           <p class="text-sm text-stone-600 mt-1">
             ${isDawn
@@ -2640,7 +2640,7 @@ function renderGroceryView() {
             ${wakeLockState.active ? "☀️ Screen Awake: ON" : "☀️ Keep Awake"}
           </button>
           <button onclick="copyGroceryListToClipboard()" class="bg-[#B85028] hover:bg-[#33415C] text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-sm transition">
-            📋 ${isDawn ? "Copy / Text List to Mom" : "Copy Full List"}
+            📋 Copy Full List
           </button>
           <button onclick="window.print()" class="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-sm px-4 py-2.5 rounded-xl transition">
             🖨️ Print List
@@ -3103,7 +3103,7 @@ function renderCustomRecipeStudioView() {
         </h2>
         <p class="text-xs sm:text-sm text-slate-200/90 mt-1 mb-6">
           ${isDawn
-            ? `Enter your own family creation or type a recipe from a cookbook. Every ingredient is automatically converted to GF/DF (with zero sour cream/cream cheese), sorted into store aisles, and added to <strong>Mom's Grocery List</strong>!`
+            ? `Enter your own family creation or type a recipe from a cookbook. Every ingredient is automatically converted to GF/DF (with zero sour cream/cream cheese), sorted into store aisles, and added to your <strong>Grocery List</strong>!`
             : `Enter your own family recipe or paste ingredients from a cookbook. Every ingredient is automatically checked against <strong>${profile.name}</strong>'s dietary rules, sorted into store aisles, and added to your <strong>Grocery List</strong>!`
           }
         </p>
@@ -3715,7 +3715,7 @@ function addSelectedCombinedMissingToGrocery() {
   selected.forEach(c => { c.added = true; });
   renderApp();
   showToast(count > 0
-    ? `🛒 Added ${count} missing item(s) to ${getActiveProfile().id === "dawn" ? "Mom's List" : "Grocery List"}!`
+    ? `🛒 Added ${count} missing item(s) to Grocery List!`
     : "All selected items are already on your Grocery List!");
 }
 
@@ -3865,11 +3865,11 @@ function renderFridgeToMealView() {
           <div>
             <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-900">🛒 Smart Missing-Item Shopping List</span>
             <h3 class="text-lg font-extrabold text-stone-900 mt-1.5">Only What You Don't Already Have</h3>
-            <p class="text-xs text-stone-500">Uncheck anything you already have in the pantry, then push the rest straight to ${isDawn ? "Mom's List" : "your Grocery List"}.</p>
+            <p class="text-xs text-stone-500">Uncheck anything you already have in the pantry, then push the rest straight to your Grocery List.</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button onclick="addSelectedCombinedMissingToGrocery()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold px-4 py-2.5 rounded-xl shadow-xs transition">
-              🛒 Add Selected to ${isDawn ? "Mom's List" : "Grocery List"}
+              🛒 Add Selected to Grocery List
             </button>
             <button onclick="switchTab('grocery')" class="bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold px-3.5 py-2.5 rounded-xl transition">
               Open List →
@@ -4849,7 +4849,7 @@ function renderModal() {
             <button onclick="openCookMode('${r.id}')" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl">👩‍🍳 Start Cook Mode</button>
             <button onclick="openEditRecipeModal('${r.id}')" class="bg-[#fdf4f0] hover:bg-slate-200 text-[#33415C] text-xs font-bold px-4 py-2.5 rounded-xl">✏️ Edit Recipe</button>
             <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold px-3.5 py-2.5 rounded-xl">🗑️ Remove</button>
-            <button onclick="closeRecipeModal(); switchTab('grocery');" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-4 py-2.5 rounded-xl">🛒 ${isDawn ? "Mom's List" : "Grocery List"}</button>
+            <button onclick="closeRecipeModal(); switchTab('grocery');" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-4 py-2.5 rounded-xl">🛒 Grocery List</button>
             <button onclick="closeRecipeModal()" class="bg-stone-900 hover:bg-stone-800 text-white text-sm font-bold px-5 py-2.5 rounded-xl">Done</button>
           </div>
         </div>
@@ -4949,7 +4949,7 @@ function renderApp() {
   const isDawn = getActiveProfile().id === "dawn";
   const navTabs = [
     { id: "planner", label: isDawn ? "📅 Dawn's Plan" : "📅 Weekly Plan" },
-    { id: "grocery", label: isDawn ? "🛒 Mom's List" : "🛒 Grocery List" },
+    { id: "grocery", label: "🛒 Grocery List" },
     { id: "helpers", label: "🤝 Prep Tasks" },
     { id: "converter", label: "📚 Recipe Box & Search" },
     { id: "create", label: "✨ Create Recipe" },
