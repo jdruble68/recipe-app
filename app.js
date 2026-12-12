@@ -2701,19 +2701,29 @@ function buildGroceryGroups() {
 function renderFamilyConfigBar() {
   const profile = getActiveProfile();
   const d = getActiveDietary();
+  const isOpen = !!state.showFamilyRules;
+  const graceSwap = getGraceSwapConfig();
+
+  const summaryPills = [];
+  summaryPills.push(d.glutenFree ? "🌾 GF: ON" : "🌾 GF: OFF");
+  summaryPills.push(d.dairyFree ? "🥛 DF: ON" : "🥛 DF: OFF");
+  summaryPills.push(d.noSourCream ? "🚫 No Sour Cream" : "Sour Cream: OK");
+  if (d.seafoodSwapBar || profile.id === "dawn") {
+    summaryPills.push(`🍗 Grace: ${graceSwap.label.replace(/^[^\w]+/, "").split("(")[0].trim()}`);
+  }
 
   const toggleRowHtml = `
     <div class="mt-3 pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
-      <span class="text-[11px] font-bold text-stone-600 uppercase tracking-wider">⚡ Instant Allergy & Swap Toggles (Click to switch between Swaps & Original Recipe Ingredients):</span>
+      <span class="text-[11px] font-bold text-stone-600 uppercase tracking-wider">⚡ Click to Toggle Allergy Swaps vs. Original Ingredients:</span>
       <div class="flex flex-wrap items-center gap-1.5">
         <button type="button" onclick="toggleDietaryRule('glutenFree')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition flex items-center gap-1.5 ${d.glutenFree ? "bg-emerald-600 border-emerald-700 text-white shadow-2xs" : "bg-stone-100 border-stone-300 text-stone-600 hover:bg-stone-200"}">
-          <span>${d.glutenFree ? "✓" : "○"}</span> 🌾 Gluten-Free Swaps: ${d.glutenFree ? "ON" : "OFF (Original)"}
+          <span>${d.glutenFree ? "✓" : "○"}</span> 🌾 Gluten-Free: ${d.glutenFree ? "ON" : "OFF (Original)"}
         </button>
         <button type="button" onclick="toggleDietaryRule('dairyFree')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition flex items-center gap-1.5 ${d.dairyFree ? "bg-emerald-600 border-emerald-700 text-white shadow-2xs" : "bg-stone-100 border-stone-300 text-stone-600 hover:bg-stone-200"}">
-          <span>${d.dairyFree ? "✓" : "○"}</span> 🥛 Dairy-Free Swaps: ${d.dairyFree ? "ON" : "OFF (Original)"}
+          <span>${d.dairyFree ? "✓" : "○"}</span> 🥛 Dairy-Free: ${d.dairyFree ? "ON" : "OFF (Original)"}
         </button>
         <button type="button" onclick="toggleDietaryRule('noSourCream')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition flex items-center gap-1.5 ${d.noSourCream ? "bg-[#33415C] border-slate-700 text-white shadow-2xs" : "bg-stone-100 border-stone-300 text-stone-600 hover:bg-stone-200"}">
-          <span>${d.noSourCream ? "✓" : "○"}</span> 🚫 No Sour Cream/Cream Cheese: ${d.noSourCream ? "ON" : "OFF"}
+          <span>${d.noSourCream ? "✓" : "○"}</span> 🚫 No Sour Cream: ${d.noSourCream ? "ON" : "OFF"}
         </button>
       </div>
     </div>
@@ -2721,17 +2731,27 @@ function renderFamilyConfigBar() {
 
   if (!d.seafoodSwapBar && profile.id !== "dawn") {
     return `
-      <div class="bg-white rounded-3xl border-2 border-slate-300/80 p-5 mb-6 shadow-sm">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">⚙️ ${profile.name} Rules</span>
-            <h3 class="text-base font-extrabold text-stone-900 mt-1">Active Dietary Preferences & Auto-Swaps</h3>
+      <div class="bg-white rounded-2xl border border-slate-200 px-4 py-3 mb-4 shadow-2xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 cursor-pointer" onclick="state.showFamilyRules = !state.showFamilyRules; renderApp();">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-extrabold text-[#33415C]">⚙️ ${profile.name} Rules & Allergy Swaps</span>
+            <span class="text-[11px] font-semibold text-stone-500 bg-stone-100 px-2.5 py-0.5 rounded-full">${summaryPills.join(" • ")}</span>
           </div>
-          <button onclick="openProfileManager('${profile.id}')" class="shrink-0 bg-[#fdf4f0] hover:bg-slate-200 text-[#33415C] text-xs font-bold px-4 py-2.5 rounded-xl transition">
-            ✏️ Edit Profile Rules
+          <button type="button" class="text-xs font-bold bg-slate-50 border border-slate-200 hover:bg-slate-100 text-[#33415C] px-3 py-1 rounded-xl shrink-0">
+            ${isOpen ? "Hide Settings ▲" : "Customize Rules ▼"}
           </button>
         </div>
-        ${toggleRowHtml}
+        ${isOpen ? `
+          <div class="mt-3 pt-3 border-t border-slate-100">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs text-stone-600">Toggle active swaps below or edit full profile preferences.</p>
+              <button onclick="openProfileManager('${profile.id}')" class="shrink-0 bg-[#fdf4f0] hover:bg-slate-200 text-[#33415C] text-xs font-bold px-3.5 py-1.5 rounded-xl transition">
+                ✏️ Edit Profile
+              </button>
+            </div>
+            ${toggleRowHtml}
+          </div>
+        ` : ""}
       </div>
     `;
   }
@@ -2745,37 +2765,40 @@ function renderFamilyConfigBar() {
   `).join("");
 
   return `
-    <div class="bg-white rounded-3xl border-2 border-slate-300/80 p-5 mb-6 shadow-sm">
-      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">⚙️ Dawn's Customizable Family Rules</span>
-          <h3 class="text-base font-extrabold text-stone-900 mt-1">Salmon & Shrimp Nights + Grace's Swap Settings</h3>
-          <p class="text-xs text-stone-600">
-            <strong>Dawn</strong> loves boldly seasoned salmon & shrimp, while <strong>Grace</strong> won't eat seafood. Change Grace's swap protein or toggle allergy swaps below and the <strong>Grocery List + Cook Mode</strong> update automatically!
-          </p>
+    <div class="bg-white rounded-2xl border border-slate-200 px-4 py-3 mb-4 shadow-2xs">
+      <div class="flex flex-wrap items-center justify-between gap-2 cursor-pointer" onclick="state.showFamilyRules = !state.showFamilyRules; renderApp();">
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+          <span class="text-xs sm:text-sm font-extrabold text-[#33415C]">⚙️ Dawn's Family Rules & Allergy Swaps</span>
+          <span class="text-[11px] font-semibold text-stone-600 bg-stone-100 px-2.5 py-0.5 rounded-full truncate">${summaryPills.join(" • ")}</span>
         </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:w-7/12">
-          <div class="bg-sky-50/80 border border-sky-200 rounded-2xl p-3">
-            <label class="block text-[11px] font-bold text-sky-950 uppercase tracking-wider mb-1">
-              🍗 What Should Grace Eat on Salmon/Shrimp Nights?
-            </label>
-            <select onchange="updateFamilyPref('graceSwapKey', this.value)" class="w-full text-xs font-semibold rounded-xl border border-sky-300 bg-white px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-sky-600">
-              ${graceOptionsHtml}
-            </select>
-          </div>
-
-          <div class="bg-slate-50/80 border border-slate-200 rounded-2xl p-3">
-            <label class="block text-[11px] font-bold text-[#33415C] uppercase tracking-wider mb-1">
-              🔥 Dawn's Salmon & Shrimp Seasoning Style:
-            </label>
-            <select onchange="updateFamilyPref('seafoodSeasoningKey', this.value)" class="w-full text-xs font-semibold rounded-xl border border-slate-300 bg-white px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
-              ${seasoningOptionsHtml}
-            </select>
-          </div>
-        </div>
+        <button type="button" class="text-xs font-bold bg-slate-50 border border-slate-200 hover:bg-slate-100 text-[#33415C] px-3 py-1 rounded-xl shrink-0">
+          ${isOpen ? "Hide Rules ▲" : "Customize Rules ▼"}
+        </button>
       </div>
-      ${toggleRowHtml}
+      ${isOpen ? `
+        <div class="mt-3 pt-3 border-t border-slate-200/80">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="bg-sky-50/80 border border-sky-200 rounded-2xl p-3">
+              <label class="block text-[11px] font-bold text-sky-950 uppercase tracking-wider mb-1">
+                🍗 What Should Grace Eat on Salmon/Shrimp Nights?
+              </label>
+              <select onchange="updateFamilyPref('graceSwapKey', this.value)" class="w-full text-xs font-semibold rounded-xl border border-sky-300 bg-white px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-sky-600">
+                ${graceOptionsHtml}
+              </select>
+            </div>
+
+            <div class="bg-slate-50/80 border border-slate-200 rounded-2xl p-3">
+              <label class="block text-[11px] font-bold text-[#33415C] uppercase tracking-wider mb-1">
+                🔥 Dawn's Salmon & Shrimp Seasoning Style:
+              </label>
+              <select onchange="updateFamilyPref('seafoodSeasoningKey', this.value)" class="w-full text-xs font-semibold rounded-xl border border-slate-300 bg-white px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
+                ${seasoningOptionsHtml}
+              </select>
+            </div>
+          </div>
+          ${toggleRowHtml}
+        </div>
+      ` : ""}
     </div>
   `;
 }
@@ -3138,76 +3161,75 @@ function renderGroceryView() {
   ` : "";
 
   return `
-    <div class="bg-white rounded-3xl border border-stone-200 p-6 mb-6 shadow-sm">
-      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <span class="text-xs font-bold uppercase tracking-wider text-[#B85028] bg-[#fdf4f0] px-3 py-1 rounded-full">
-            🛒 Smart Aisle & Store Routing
-          </span>
-          <h2 class="text-2xl font-extrabold text-stone-900 mt-2">
-            ${isDawn ? "Aisle-Grouped GF/DF Grocery List" : `${profile.name} Grocery List`}
+    <div class="bg-white rounded-2xl border border-stone-200 px-4 py-3.5 mb-4 shadow-2xs">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h2 class="text-lg sm:text-xl font-extrabold text-stone-900">
+            🛒 ${isDawn ? "Grocery List" : `${profile.name} Grocery List`}
           </h2>
-          <p class="text-sm text-stone-600 mt-1">
-            ${isDawn
-              ? `Combines every ingredient from Dawn's planned & custom dinners—plus smart routing for <strong>${stores.join(", ")}</strong>.`
-              : `Combines every ingredient from ${profile.name}'s planned & custom dinners—routed across <strong>${stores.join(", ")}</strong>.`
-            }
-          </p>
+          <span class="text-xs text-stone-500 font-medium hidden sm:inline">(${stores.join(", ")})</span>
         </div>
-        <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
           <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
-            <button onclick="setGroceryViewMode('aisle')" class="text-xs font-bold px-3 py-1.5 rounded-lg transition ${viewMode === 'aisle' ? 'bg-[#33415C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">📍 By Aisle</button>
-            <button onclick="setGroceryViewMode('store')" class="text-xs font-bold px-3 py-1.5 rounded-lg transition ${viewMode === 'store' ? 'bg-[#33415C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">🏪 By Store</button>
+            <button onclick="setGroceryViewMode('aisle')" class="text-xs font-bold px-2.5 py-1 rounded-lg transition ${viewMode === 'aisle' ? 'bg-[#33415C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">📍 By Aisle</button>
+            <button onclick="setGroceryViewMode('store')" class="text-xs font-bold px-2.5 py-1 rounded-lg transition ${viewMode === 'store' ? 'bg-[#33415C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">🏪 By Store</button>
           </div>
-          <button onclick="toggleWakeLock()" title="Keep phone screen lit while shopping" class="text-xs font-bold px-3 py-2.5 rounded-xl border transition ${wakeLockState.active ? 'bg-amber-100 border-amber-300 text-amber-900' : 'bg-stone-100 hover:bg-stone-200 border-stone-200 text-stone-700'}">
-            ${wakeLockState.active ? "☀️ Screen Awake: ON" : "☀️ Keep Awake"}
+          <button onclick="toggleWakeLock()" title="Keep phone screen lit while shopping" class="text-xs font-bold px-2.5 py-1.5 rounded-xl border transition ${wakeLockState.active ? 'bg-amber-100 border-amber-300 text-amber-900' : 'bg-stone-100 hover:bg-stone-200 border-stone-200 text-stone-700'}">
+            ${wakeLockState.active ? "☀️ Awake: ON" : "☀️ Keep Awake"}
           </button>
-          <button onclick="copyGroceryListToClipboard()" class="bg-[#B85028] hover:bg-[#33415C] text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-sm transition">
-            📋 Copy Full List
+          <button onclick="copyGroceryListToClipboard()" class="bg-[#B85028] hover:bg-[#33415C] text-white font-semibold text-xs px-3 py-1.5 rounded-xl shadow-xs transition">
+            📋 Copy
           </button>
-          <button onclick="window.print()" class="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-sm px-4 py-2.5 rounded-xl transition">
-            🖨️ Print List
+          <button onclick="window.print()" class="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-xs px-3 py-1.5 rounded-xl transition">
+            🖨️ Print
           </button>
-          <button onclick="clearCheckedGroceries()" class="bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium text-sm px-3 py-2.5 rounded-xl transition">
-            Reset Checks
+          <button onclick="clearCheckedGroceries()" class="bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium text-xs px-2.5 py-1.5 rounded-xl transition">
+            Reset
           </button>
-        </div>
-      </div>
-
-      <!-- Quick Allergy & Swap Toggle Bar on Grocery List -->
-      <div class="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
-        <span class="text-xs font-bold text-stone-600">🔄 Dietary Swaps on Grocery List (click any button to toggle between Swaps & Original Ingredients):</span>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <button type="button" onclick="toggleDietaryRule('glutenFree')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition ${getActiveDietary().glutenFree ? 'bg-emerald-600 border-emerald-700 text-white' : 'bg-stone-100 border-stone-300 text-stone-700 hover:bg-stone-200'}">
-            🌾 Gluten-Free: ${getActiveDietary().glutenFree ? "ON" : "OFF (Original)"}
-          </button>
-          <button type="button" onclick="toggleDietaryRule('dairyFree')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition ${getActiveDietary().dairyFree ? 'bg-emerald-600 border-emerald-700 text-white' : 'bg-stone-100 border-stone-300 text-stone-700 hover:bg-stone-200'}">
-            🥛 Dairy-Free: ${getActiveDietary().dairyFree ? "ON" : "OFF (Original)"}
-          </button>
-          <button type="button" onclick="toggleDietaryRule('noSourCream')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition ${getActiveDietary().noSourCream ? 'bg-[#33415C] border-slate-700 text-white' : 'bg-stone-100 border-stone-300 text-stone-700 hover:bg-stone-200'}">
-            🚫 No Sour Cream: ${getActiveDietary().noSourCream ? "ON" : "OFF"}
+          <button type="button" onclick="state.showGroceryTools = !state.showGroceryTools; renderApp();" class="text-xs font-bold bg-slate-50 border border-slate-200 hover:bg-slate-100 text-[#33415C] px-3 py-1.5 rounded-xl transition">
+            ${state.showGroceryTools ? "▲ Hide Add Item & Swaps" : "➕ Add Item / Swaps ▼"}
           </button>
         </div>
       </div>
 
-      <!-- Add Extra Item Form -->
-      <form onsubmit="addCustomGroceryItem(event)" class="mt-5 pt-4 border-t border-stone-100 grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-        <input id="custom-grocery-item" type="text" placeholder="Add extra item (e.g. Unsweetened oat milk, GF pretzels, Fruit)..." class="sm:col-span-2 text-sm rounded-xl border border-stone-300 px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
-        <input id="custom-grocery-amount" type="text" placeholder="Qty (e.g. 2 packs)" class="text-sm rounded-xl border border-stone-300 px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
-        <div class="flex gap-2">
-          <select id="custom-grocery-aisle" class="flex-1 text-sm rounded-xl border border-stone-300 px-2.5 py-2 bg-stone-50">
-            <option value="Produce">Produce</option>
-            <option value="Meat & Poultry">Meat & Poultry</option>
-            <option value="Seafood">Seafood</option>
-            <option value="Dairy & Plant Alternatives">Dairy & Plant Alts</option>
-            <option value="Pantry & Baking">Pantry & Baking</option>
-            <option value="Grains & Pasta">Grains & Pasta</option>
-            <option value="Canned Goods">Canned Goods</option>
-            <option value="Snacks">Snacks</option>
-          </select>
-          <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm px-4 py-2 rounded-xl shrink-0">+ Add</button>
+      ${state.showGroceryTools ? `
+        <div class="mt-3.5 pt-3.5 border-t border-stone-100 space-y-3">
+          <!-- Quick Allergy & Swap Toggle Bar on Grocery List -->
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-bold text-stone-600">🔄 Dietary Swaps (click to switch between Swaps & Original Ingredients):</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" onclick="toggleDietaryRule('glutenFree')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition ${getActiveDietary().glutenFree ? 'bg-emerald-600 border-emerald-700 text-white' : 'bg-stone-100 border-stone-300 text-stone-700 hover:bg-stone-200'}">
+                🌾 Gluten-Free: ${getActiveDietary().glutenFree ? "ON" : "OFF (Original)"}
+              </button>
+              <button type="button" onclick="toggleDietaryRule('dairyFree')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition ${getActiveDietary().dairyFree ? 'bg-emerald-600 border-emerald-700 text-white' : 'bg-stone-100 border-stone-300 text-stone-700 hover:bg-stone-200'}">
+                🥛 Dairy-Free: ${getActiveDietary().dairyFree ? "ON" : "OFF (Original)"}
+              </button>
+              <button type="button" onclick="toggleDietaryRule('noSourCream')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition ${getActiveDietary().noSourCream ? 'bg-[#33415C] border-slate-700 text-white' : 'bg-stone-100 border-stone-300 text-stone-700 hover:bg-stone-200'}">
+                🚫 No Sour Cream: ${getActiveDietary().noSourCream ? "ON" : "OFF"}
+              </button>
+            </div>
+          </div>
+
+          <!-- Add Extra Item Form -->
+          <form onsubmit="addCustomGroceryItem(event)" class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <input id="custom-grocery-item" type="text" placeholder="Add extra item (e.g. Unsweetened oat milk, GF pretzels, Fruit)..." class="sm:col-span-2 text-sm rounded-xl border border-stone-300 px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
+            <input id="custom-grocery-amount" type="text" placeholder="Qty (e.g. 2 packs)" class="text-sm rounded-xl border border-stone-300 px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
+            <div class="flex gap-2">
+              <select id="custom-grocery-aisle" class="flex-1 text-sm rounded-xl border border-stone-300 px-2.5 py-2 bg-stone-50">
+                <option value="Produce">Produce</option>
+                <option value="Meat & Poultry">Meat & Poultry</option>
+                <option value="Seafood">Seafood</option>
+                <option value="Dairy & Plant Alternatives">Dairy & Plant Alts</option>
+                <option value="Pantry & Baking">Pantry & Baking</option>
+                <option value="Grains & Pasta">Grains & Pasta</option>
+                <option value="Canned Goods">Canned Goods</option>
+                <option value="Snacks">Snacks</option>
+              </select>
+              <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm px-4 py-2 rounded-xl shrink-0">+ Add</button>
+            </div>
+          </form>
         </div>
-      </form>
+      ` : ""}
     </div>
 
     <!-- Collapsible Label-Checking Cheat Sheet (Collapsed by default so Shopping List is immediate!) -->
