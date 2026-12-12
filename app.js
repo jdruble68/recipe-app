@@ -1534,6 +1534,69 @@ async function handleSearchOnlineChefRecipes(e) {
   }
 }
 
+async function handleAskGeminiForRecipes(customPrompt = null) {
+  const input = document.getElementById("online-search-input");
+  const promptQuery = customPrompt !== null ? customPrompt : (input ? input.value.trim() : "");
+
+  // If Dawn pasted a direct URL into the box and clicked Ask Gemini, route to URL importer
+  const pastedUrl = extractFirstUrlFromText(promptQuery);
+  if (pastedUrl) {
+    const ok = await importFromUrlDirect(pastedUrl, "none");
+    if (ok && input) input.value = "";
+    return;
+  }
+
+  const profile = getActiveProfile();
+  const dietary = getActiveDietary();
+  const graceSwap = getGraceSwapConfig();
+
+  const currentWeekTitles = Object.entries(state.weeklyPlan || {})
+    .map(([day, rId]) => {
+      if (!rId || rId === "leftovers") return null;
+      const r = getRecipeById(rId);
+      return r ? `${day}: ${r.title}` : null;
+    })
+    .filter(Boolean);
+
+  const favoriteTitles = (state.recipes || [])
+    .filter(r => r.isFamilyRegular || r.isPioneerWoman || r.isHowSweetEats)
+    .slice(0, 12)
+    .map(r => r.title);
+
+  state.isAskingGemini = true;
+  renderApp();
+  showToast(promptQuery
+    ? `✨ Gemini is crafting recipes for "${promptQuery}" based on ${profile.name}'s plan...`
+    : `✨ Gemini is analyzing ${profile.name}'s current week & favorites to suggest 3 new dinners...`);
+
+  try {
+    const res = await fetch(`${API_BASE}/api/gemini-discover-recipes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        promptQuery,
+        currentWeekTitles,
+        favoriteTitles,
+        dietary,
+        profileName: profile.name,
+        members: profile.members || "Dawn, Husband, Grace & Mom",
+        graceSwapLabel: graceSwap.label
+      })
+    });
+    const data = await res.json();
+    if (!data || !data.ok || !Array.isArray(data.results) || data.results.length === 0) {
+      throw new Error(data?.error || "Gemini could not generate recipes right now.");
+    }
+    state.onlineSearchResults = data.results;
+    showToast(`✨ Gemini created ${data.results.length} tailored recipes for ${profile.name}!`);
+  } catch (err) {
+    showToast("⚠️ " + err.message);
+  } finally {
+    state.isAskingGemini = false;
+    renderApp();
+  }
+}
+
 async function handleImportFromUrl(e) {
   if (e) e.preventDefault();
   const urlInput = document.getElementById("import-url-input");
@@ -2820,6 +2883,7 @@ function renderConverterAndLibraryView() {
           </div>
         </div>
         <h4 class="font-bold text-stone-900 text-sm mt-1.5">${escapeHtml(res.title)}</h4>
+        ${res.whyItFits ? `<p class="text-[11px] font-semibold text-[#B85028] bg-[#fdf4f0] border border-[#B85028]/25 rounded-lg px-2 py-1 mt-1">💡 ${escapeHtml(res.whyItFits)}</p>` : ""}
         <p class="text-xs text-stone-600 mt-1 line-clamp-2">
           <strong>Ingredients (${res.ingredients.length}):</strong> ${escapeHtml(res.ingredients.slice(0, 5).join(", "))}${res.ingredients.length > 5 ? "..." : ""}
         </p>
@@ -2920,19 +2984,27 @@ function renderConverterAndLibraryView() {
             </div>
           </form>
 
-          <!-- Option 2: Search Any Chef or Dish Name (also accepts pasted links!) -->
-          <form onsubmit="handleSearchOnlineChefRecipes(event)" class="bg-sky-50/60 border border-sky-200 rounded-2xl p-4">
-            <label class="block text-xs font-extrabold text-sky-950 uppercase tracking-wider mb-1.5">
-              🔍 Option 2: Search by Chef / Dish (or Paste Any Link Here Too!)
-            </label>
-            <div class="flex gap-2">
-              <input id="online-search-input" type="text" placeholder="Search dish/chef OR paste an Instagram/recipe link..." class="flex-1 rounded-xl border border-sky-200 bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-sky-600" />
-              <button type="submit" class="bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs px-4 py-2 rounded-xl shrink-0">
-                ${state.isSearchingOnline ? "Searching..." : "🔍 Search"}
-              </button>
+          <!-- Option 2: Search Any Chef / Dish OR Ask Gemini Based on Dawn's Plan -->
+          <form onsubmit="handleSearchOnlineChefRecipes(event)" class="bg-sky-50/60 border border-sky-200 rounded-2xl p-4 flex flex-col justify-between">
+            <div>
+              <label class="block text-xs font-extrabold text-sky-950 uppercase tracking-wider mb-1.5">
+                🔍 Option 2: Search by Chef / Craving — or ✨ Ask Gemini Based on Your Plan
+              </label>
+              <div class="flex flex-wrap sm:flex-nowrap gap-2">
+                <input id="online-search-input" type="text" placeholder="Type a craving/chef (or leave blank & click Ask Gemini)..." class="flex-1 min-w-[180px] rounded-xl border border-sky-200 bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-sky-600" />
+                <button type="submit" ${state.isSearchingOnline || state.isAskingGemini ? "disabled" : ""} class="bg-stone-900 hover:bg-stone-800 disabled:opacity-60 text-white font-bold text-xs px-3.5 py-2 rounded-xl shrink-0 transition">
+                  ${state.isSearchingOnline ? "Searching..." : "🔍 Search"}
+                </button>
+                <button type="button" onclick="handleAskGeminiForRecipes()" ${state.isAskingGemini || state.isSearchingOnline ? "disabled" : ""} title="Have Gemini design 3 custom recipes based on your craving + current weekly selections!" class="bg-gradient-to-r from-[#33415C] to-[#B85028] hover:opacity-95 disabled:opacity-60 text-white font-extrabold text-xs px-3.5 py-2 rounded-xl shadow-xs shrink-0 transition flex items-center gap-1">
+                  ${state.isAskingGemini ? "⏳ Thinking..." : "✨ Ask Gemini"}
+                </button>
+              </div>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5 mt-2">
-              <span class="text-[11px] text-stone-500">Quick Search:</span>
+            <div class="flex flex-wrap items-center gap-1.5 mt-3 pt-2.5 border-t border-sky-200/70">
+              <button type="button" onclick="handleAskGeminiForRecipes('')" ${state.isAskingGemini ? "disabled" : ""} class="text-[11px] bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/40 px-2.5 py-1 rounded-full font-extrabold transition">
+                ✨ Suggest Based on Current Plan
+              </button>
+              <span class="text-[11px] text-stone-400">•</span>
               ${getActiveQuickSearches().map((tag, idx) => `
                 <button type="button" onclick="runQuickSearchByIndex(${idx})" class="text-[11px] bg-white hover:bg-[#fdf4f0] border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold transition">${escapeHtml(tag)}</button>
               `).join("")}

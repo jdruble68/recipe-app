@@ -1876,6 +1876,97 @@ Important:
   };
 }
 
+async function discoverRecipesWithGemini({
+  promptQuery = "",
+  currentWeekTitles = [],
+  favoriteTitles = [],
+  dietary = {},
+  profileName = "Dawn's Family Table",
+  members = "Dawn, Husband, Grace & Mom",
+  graceSwapLabel = "Chicken Breast Tenders"
+}) {
+  const rules = [];
+  if (dietary.glutenFree) rules.push("100% Gluten-Free (use GF pasta, GF 1-to-1 flour, 4C GF breadcrumbs, GF Tamari instead of soy sauce)");
+  if (dietary.dairyFree) rules.push("100% Dairy-Free (use plant-based butter, unsweetened plain oat milk or coconut milk, dairy-free shreds)");
+  if (dietary.noSourCream) rules.push("STRICTLY NO sour cream, NO cream cheese, and NO heavy mayo sauces (use savory broth + plant butter + splash of oat milk for creamy sauces)");
+  if (dietary.noSeafood) rules.push("No fish or seafood");
+  if (dietary.vegetarian) rules.push("Vegetarian");
+  if (dietary.nutFree) rules.push("Nut-Free");
+  if (dietary.lowCarb) rules.push("Low-Carb / Keto friendly");
+  if (dietary.dislikes) rules.push(`Avoid these disliked ingredients: ${dietary.dislikes}`);
+  if (dietary.seafoodSwapBar) {
+    rules.push(`If suggesting a Salmon or Shrimp dish, season it boldly (never bland!) and note that Grace gets ${graceSwapLabel} cooked in a separate pan with the same seasoning`);
+  }
+
+  const weekContext = Array.isArray(currentWeekTitles) && currentWeekTitles.length
+    ? currentWeekTitles.join("; ")
+    : "None selected yet";
+  const favContext = Array.isArray(favoriteTitles) && favoriteTitles.length
+    ? favoriteTitles.slice(0, 12).join("; ")
+    : "Pioneer Woman comfort food, How Sweet Eats (Jessica Merchant) weeknight sheet pans & bowls, Italian Meatloaf, Shrimp & Grits, Chili-Lime Sweet Potato Taco Bowls";
+
+  const userRequest = String(promptQuery || "").trim()
+    ? `User Request / Craving: "${String(promptQuery).trim()}"`
+    : `User Request: Suggest 3 new crowd-pleasing family dinners that complement their current week's menu (offering great variety in protein/flavors without repeating what is already planned this week) and match their love for Pioneer Woman & How Sweet Eats style meals.`;
+
+  const prompt = `You are a personal family chef designing 3 delicious dinner recipes for "${profileName}" (Household members: ${members}).
+
+${userRequest}
+
+Current Meals Already Planned This Week (DO NOT repeat these—complement them!):
+${weekContext}
+
+Household's Favorite Go-To Recipes (match this culinary style & comfort level):
+${favContext}
+
+Mandatory Household Dietary Rules:
+${rules.length ? rules.map(r => `- ${r}`).join("\n") : "- Standard family-friendly dinner"}
+
+Return ONLY valid JSON with this exact structure:
+{
+  "results": [
+    {
+      "title": "Descriptive, appetizing recipe title",
+      "chef": "✨ Gemini Chef (Inspired by ...)",
+      "prepTime": "10 min",
+      "cookTime": "20 min",
+      "whyItFits": "1 short sentence explaining why this fits their current week & tastes",
+      "macros": {
+        "calories": 480,
+        "proteinGrams": 38
+      },
+      "ingredients": [
+        "2 lbs boneless skinless chicken thighs",
+        "3 tbsp plant-based butter",
+        "..."
+      ],
+      "steps": [
+        "Step 1...",
+        "Step 2...",
+        "Step 3..."
+      ]
+    }
+  ]
+}`;
+
+  const parsed = await callGeminiJson([{ text: prompt }], 0.5);
+  const rawList = Array.isArray(parsed?.results) ? parsed.results : (Array.isArray(parsed?.recipes) ? parsed.recipes : []);
+  return rawList.slice(0, 6).map(r => ({
+    title: String(r?.title || "Chef Inspired Family Dinner").trim(),
+    chef: String(r?.chef || "✨ Gemini Chef").trim(),
+    sourceUrl: "Gemini AI Custom Selection",
+    prepTime: String(r?.prepTime || "12 min").trim(),
+    cookTime: String(r?.cookTime || "20 min").trim(),
+    whyItFits: String(r?.whyItFits || "").trim(),
+    macros: r?.macros ? {
+      calories: Math.round(Number(r.macros.calories) || 0),
+      proteinGrams: Math.round(Number(r.macros.proteinGrams) || 0)
+    } : null,
+    ingredients: Array.isArray(r?.ingredients) ? r.ingredients.map(i => String(i || "").trim()).filter(Boolean) : [],
+    steps: Array.isArray(r?.steps) ? r.steps.map(s => String(s || "").trim()).filter(Boolean) : []
+  })).filter(r => r.ingredients.length > 0);
+}
+
 const server = http.createServer(async (req, res) => {
   // Enable CORS so even if Dawn opens index.html directly via file://, it can still talk to localhost:3456!
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -2526,6 +2617,20 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       res.writeHead(err.missingKey ? 400 : 200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: false, missingKey: !!err.missingKey, error: err.message }));
+    }
+    return;
+  }
+
+  // API 3: Gemini Recipe Discovery Based on Dawn's Current Selection & Cravings
+  if (parsedUrl.pathname === "/api/gemini-discover-recipes" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 1024 * 1024);
+      const results = await discoverRecipesWithGemini(body || {});
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, results }));
+    } catch (err) {
+      res.writeHead(err.missingKey ? 400 : 200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, missingKey: !!err.missingKey, error: err.message, results: [] }));
     }
     return;
   }
