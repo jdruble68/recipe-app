@@ -49,8 +49,8 @@ function getGeminiApiKey() {
 
 function getPreferredGeminiModels({ preferFast = false } = {}) {
   const custom = String(process.env.GEMINI_MODEL || "").trim();
-  const fastDefaults = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-3.8-flash"];
-  const defaults = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-3.8-flash"];
+  const fastDefaults = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.8-flash-lite", "gemini-3.8-flash"];
+  const defaults = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash"];
   const base = preferFast ? fastDefaults : defaults;
   if (!custom) return base;
   if (preferFast) {
@@ -1988,7 +1988,7 @@ Return ONLY valid JSON with this exact structure:
   ]
 }`;
 
-  const parsed = await callGeminiJson([{ text: prompt }], 0.5, { preferFast: true, timeoutMs: 16000 });
+  const parsed = await callGeminiJson([{ text: prompt }], 0.5, { preferFast: true, timeoutMs: 25000 });
   const rawList = Array.isArray(parsed?.results) ? parsed.results : (Array.isArray(parsed?.recipes) ? parsed.recipes : []);
   return rawList.slice(0, 6).map(r => ({
     title: String(r?.title || "Chef Inspired Family Dinner").trim(),
