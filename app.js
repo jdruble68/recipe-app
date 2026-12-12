@@ -1554,11 +1554,15 @@ async function handleAskGeminiForRecipes(customPrompt = null) {
   const dietary = getActiveDietary();
   const graceSwap = getGraceSwapConfig();
 
-  const currentWeekTitles = Object.entries(state.weeklyPlan || {})
-    .map(([day, rId]) => {
-      if (!rId || rId === "leftovers") return null;
-      const r = getRecipeById(rId);
-      return r ? `${day}: ${r.title}` : null;
+      const currentWeekTitles = Object.entries(state.weeklyPlan || {})
+    .flatMap(([day, val]) => {
+      const ids = Array.isArray(val) ? val : (val ? [val] : []);
+      return ids
+        .filter(rId => rId && rId !== "leftovers")
+        .map(rId => {
+          const r = getRecipeById(rId);
+          return r ? `${day}: ${r.title}` : null;
+        });
     })
     .filter(Boolean);
 
@@ -1692,15 +1696,17 @@ function importStructuredRecipeIntoApp(rawRecipe, targetDay = "none", goToGrocer
   const scheduled = Boolean(targetDay && targetDay !== "none");
   state.recipes.unshift(newRecipe);
   if (scheduled) {
-    state.weeklyPlan[targetDay] = newRecipe.id;
+    addDayRecipe(targetDay, newRecipe.id, false);
   }
   saveState();
 
-  if (goToGrocery && scheduled) {
+  if (goToGrocery) {
     state.activeTab = "grocery";
     renderApp();
     window.scrollTo({ top: 0, behavior: "smooth" });
-    showToast(`🛒 Imported "${rawRecipe.title}", put on ${targetDay}, and updated Grocery List!`);
+    showToast(scheduled
+      ? `🛒 Imported "${rawRecipe.title}", added to ${targetDay}, and updated Grocery List!`
+      : `🛒 Imported "${rawRecipe.title}" to Recipe Box! (Pick a day on your plan or recipe card to include its groceries)`);
   } else {
     renderApp();
     openRecipeModal(newRecipe.id);
@@ -1797,20 +1803,93 @@ function autoPlanWeek(mode = "balanced") {
   renderApp();
 }
 
-function swapSingleDay(day) {
-  const currentId = state.weeklyPlan[day];
-  const otherRecipes = state.recipes.filter(r => r.id !== currentId);
-  const next = otherRecipes[Math.floor(Math.random() * otherRecipes.length)];
-  if (next) {
-    state.weeklyPlan[day] = next.id;
+function getDayRecipeIds(day) {
+  const val = state.weeklyPlan ? state.weeklyPlan[day] : null;
+  if (!val || val === "leftovers") return [];
+  const rawList = Array.isArray(val) ? val : [val];
+  return rawList.filter(id => id && id !== "leftovers" && getRecipeById(id));
+}
+
+function getDayRecipes(day) {
+  return getDayRecipeIds(day).map(id => getRecipeById(id)).filter(Boolean);
+}
+
+function isDayLeftovers(day) {
+  return getDayRecipeIds(day).length === 0;
+}
+
+function addDayRecipe(day, recipeId, notify = true) {
+  if (!day || day === "none") return;
+  if (!recipeId || recipeId === "leftovers") {
+    state.weeklyPlan[day] = "leftovers";
     saveState();
     renderApp();
+    return;
+  }
+  const existing = getDayRecipeIds(day);
+  if (!existing.includes(recipeId)) {
+    existing.push(recipeId);
+  }
+  state.weeklyPlan[day] = existing.length === 1 ? existing[0] : existing;
+  saveState();
+  renderApp();
+  if (state.activeRecipeModal) renderModal();
+  if (notify) {
+    const r = getRecipeById(recipeId);
+    const total = existing.length;
+    showToast(total > 1
+      ? `➕ Added "${r ? r.title : 'Recipe'}" to ${day} (${total} recipes on ${day}—both on Grocery List!)`
+      : `📅 Put "${r ? r.title : 'Recipe'}" on ${day} & updated Grocery List!`);
+  }
+}
+
+function removeDayRecipe(day, recipeId = null) {
+  if (!recipeId) {
+    state.weeklyPlan[day] = "leftovers";
+  } else {
+    const remaining = getDayRecipeIds(day).filter(id => id !== recipeId);
+    state.weeklyPlan[day] = remaining.length === 0 ? "leftovers" : (remaining.length === 1 ? remaining[0] : remaining);
+  }
+  saveState();
+  renderApp();
+  if (state.activeRecipeModal) renderModal();
+}
+
+function replaceDayRecipeAtIndex(day, idx, newRecipeId) {
+  if (!newRecipeId || newRecipeId === "leftovers") {
+    const current = getDayRecipeIds(day);
+    current.splice(idx, 1);
+    state.weeklyPlan[day] = current.length === 0 ? "leftovers" : (current.length === 1 ? current[0] : current);
+  } else {
+    const current = getDayRecipeIds(day);
+    if (idx >= 0 && idx < current.length) {
+      current[idx] = newRecipeId;
+    } else if (!current.includes(newRecipeId)) {
+      current.push(newRecipeId);
+    }
+    const deduped = [...new Set(current)];
+    state.weeklyPlan[day] = deduped.length === 1 ? deduped[0] : deduped;
+  }
+  saveState();
+  renderApp();
+}
+
+function swapSingleDay(day, idx = 0) {
+  const currentIds = getDayRecipeIds(day);
+  const otherRecipes = state.recipes.filter(r => !currentIds.includes(r.id));
+  const next = otherRecipes[Math.floor(Math.random() * otherRecipes.length)];
+  if (next) {
+    replaceDayRecipeAtIndex(day, idx, next.id);
     showToast(`Swapped ${day} to ${next.title}`);
   }
 }
 
 function setDayRecipe(day, recipeId) {
-  state.weeklyPlan[day] = recipeId;
+  if (!recipeId || recipeId === "leftovers") {
+    state.weeklyPlan[day] = "leftovers";
+  } else {
+    state.weeklyPlan[day] = recipeId;
+  }
   saveState();
   renderApp();
 }
@@ -1923,10 +2002,12 @@ function deleteRecipeFromDropdown(recipeId, keepManagerOpen = false) {
     state.deletedRecipeIds.push(recipeId);
   }
 
-  // If this deleted recipe was on any day of the week, switch that day to leftovers
+  // If this deleted recipe was on any day of the week, remove it from that day
   Object.keys(state.weeklyPlan).forEach(day => {
-    if (state.weeklyPlan[day] === recipeId) {
-      state.weeklyPlan[day] = "leftovers";
+    const ids = getDayRecipeIds(day);
+    if (ids.includes(recipeId)) {
+      const remaining = ids.filter(id => id !== recipeId);
+      state.weeklyPlan[day] = remaining.length === 0 ? "leftovers" : (remaining.length === 1 ? remaining[0] : remaining);
     }
   });
 
@@ -2097,7 +2178,7 @@ function convertCookbookRecipe(e, goStraightToGrocery = false) {
 
   state.recipes.unshift(newRecipe);
   if (targetDay && targetDay !== "none") {
-    state.weeklyPlan[targetDay] = newRecipe.id;
+    addDayRecipe(targetDay, newRecipe.id, false);
   }
   saveState();
 
@@ -2224,50 +2305,49 @@ function buildGroceryGroups() {
   const plannedDays = Object.entries(state.weeklyPlan);
   const graceSwap = getGraceSwapConfig();
 
-  plannedDays.forEach(([day, recipeId]) => {
-    if (!recipeId || recipeId === "leftovers") return;
-    const recipe = getRecipeById(recipeId);
-    if (!recipe) return;
+  DAYS_OF_WEEK.forEach(d => {
+    const dayRecipes = getDayRecipes(d.key);
+    dayRecipes.forEach(recipe => {
+      recipe.ingredients.forEach(ing => {
+        if (ing.isGraceSwap) {
+          if (!graceSwap.groceryItem) return;
+          const aisle = graceSwap.aisle || "Meat & Poultry";
+          if (!groups[aisle]) groups[aisle] = [];
+          const existing = groups[aisle].find(x => x.item.toLowerCase() === graceSwap.groceryItem.toLowerCase());
+          if (existing) {
+            existing.amounts.push(`${graceSwap.groceryAmount} (${d.key.slice(0, 3)})`);
+            if (!existing.days.includes(d.key)) existing.days.push(d.key);
+          } else {
+            groups[aisle].push({
+              key: `${aisle}::${graceSwap.groceryItem.toLowerCase()}`,
+              item: graceSwap.groceryItem,
+              amounts: [`${graceSwap.groceryAmount} (${d.key.slice(0, 3)})`],
+              notes: ["Configured for Grace on Salmon/Shrimp nights"],
+              days: [d.key],
+              isCustom: false
+            });
+          }
+          return;
+        }
 
-    recipe.ingredients.forEach(ing => {
-      if (ing.isGraceSwap) {
-        if (!graceSwap.groceryItem) return;
-        const aisle = graceSwap.aisle || "Meat & Poultry";
+        const aisle = ing.aisle || classifyGroceryAisle(ing.item);
         if (!groups[aisle]) groups[aisle] = [];
-        const existing = groups[aisle].find(x => x.item.toLowerCase() === graceSwap.groceryItem.toLowerCase());
+        const existing = groups[aisle].find(x => x.item.toLowerCase() === ing.item.toLowerCase());
         if (existing) {
-          existing.amounts.push(`${graceSwap.groceryAmount} (${day.slice(0, 3)})`);
-          if (!existing.days.includes(day)) existing.days.push(day);
+          existing.amounts.push(`${ing.amount} (${d.key.slice(0, 3)})`);
+          if (ing.note && !existing.notes.includes(ing.note)) existing.notes.push(ing.note);
+          if (!existing.days.includes(d.key)) existing.days.push(d.key);
         } else {
           groups[aisle].push({
-            key: `${aisle}::${graceSwap.groceryItem.toLowerCase()}`,
-            item: graceSwap.groceryItem,
-            amounts: [`${graceSwap.groceryAmount} (${day.slice(0, 3)})`],
-            notes: ["Configured for Grace on Salmon/Shrimp nights"],
-            days: [day],
+            key: `${aisle}::${ing.item.toLowerCase()}`,
+            item: ing.item,
+            amounts: [`${ing.amount} (${d.key.slice(0, 3)})`],
+            notes: ing.note ? [ing.note] : [],
+            days: [d.key],
             isCustom: false
           });
         }
-        return;
-      }
-
-      const aisle = ing.aisle || classifyGroceryAisle(ing.item);
-      if (!groups[aisle]) groups[aisle] = [];
-      const existing = groups[aisle].find(x => x.item.toLowerCase() === ing.item.toLowerCase());
-      if (existing) {
-        existing.amounts.push(`${ing.amount} (${day.slice(0, 3)})`);
-        if (ing.note && !existing.notes.includes(ing.note)) existing.notes.push(ing.note);
-        if (!existing.days.includes(day)) existing.days.push(day);
-      } else {
-        groups[aisle].push({
-          key: `${aisle}::${ing.item.toLowerCase()}`,
-          item: ing.item,
-          amounts: [`${ing.amount} (${day.slice(0, 3)})`],
-          notes: ing.note ? [ing.note] : [],
-          days: [day],
-          isCustom: false
-        });
-      }
+      });
     });
   });
 
@@ -2372,26 +2452,25 @@ function renderPlannerView() {
   const seasoningConfig = getSeafoodSeasoningConfig();
 
   DAYS_OF_WEEK.forEach(d => {
-    const r = getRecipeById(state.weeklyPlan[d.key]);
-    if (r) {
+    const dayRecipes = getDayRecipes(d.key);
+    dayRecipes.forEach(r => {
       plannedCount++;
       if (r.hasPotatoSplit) potatoSplitCount++;
       if (r.hasFishSwap) fishSwapCount++;
       if (r.energy === "low") lowEnergyCount++;
-    }
+    });
   });
 
   const dayCardsHtml = DAYS_OF_WEEK.map(d => {
-    const recipeId = state.weeklyPlan[d.key];
-    const isLeftovers = recipeId === "leftovers";
-    const recipe = getRecipeById(recipeId);
+    const dayRecipes = getDayRecipes(d.key);
+    const isLeftovers = dayRecipes.length === 0;
+    const primaryRecipe = dayRecipes[0] || null;
 
-    const optionsHtml = [
-      `<option value="leftovers" ${isLeftovers ? "selected" : ""}>🥡 Leftovers / Take-a-Break Night (Zero Cooking!)</option>`,
-      ...state.recipes.map(r => `<option value="${r.id}" ${r.id === recipeId ? "selected" : ""}>${r.title} (${r.energyLabel})</option>`)
-    ].join("");
-
-    if (isLeftovers || !recipe) {
+    if (isLeftovers) {
+      const emptyOptionsHtml = [
+        `<option value="leftovers" selected>🥡 Leftovers / Take-a-Break Night (Zero Cooking!)</option>`,
+        ...state.recipes.map(r => `<option value="${r.id}">${r.title} (${r.energyLabel})</option>`)
+      ].join("");
       return `
         <div class="bg-white rounded-2xl border-2 border-dashed border-stone-300 p-5 shadow-sm flex flex-col justify-between">
           <div>
@@ -2403,88 +2482,89 @@ function renderPlannerView() {
             <p class="text-sm text-stone-600 mt-1">Zero prep, zero dishes! Warm up earlier portions so Dawn can focus on schoolwork or relax.</p>
           </div>
           <div class="mt-4 pt-3 border-t border-stone-100">
-            <label class="block text-xs font-semibold text-stone-500 uppercase tracking-wider mb-1">Change ${d.key}'s Dinner:</label>
-            <select onchange="setDayRecipe('${d.key}', this.value)" class="w-full text-sm rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
-              ${optionsHtml}
+            <label class="block text-xs font-semibold text-stone-500 uppercase tracking-wider mb-1">Choose ${d.key}'s Dinner:</label>
+            <select onchange="addDayRecipe('${d.key}', this.value)" class="w-full text-sm rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
+              ${emptyOptionsHtml}
             </select>
           </div>
         </div>
       `;
     }
 
-    const borderClass = recipe.isPioneerWoman
+    const borderClass = primaryRecipe.isPioneerWoman
       ? "border-[#B85028] ring-1 ring-slate-200"
-      : recipe.isHowSweetEats
+      : primaryRecipe.isHowSweetEats
       ? "border-rose-300 ring-1 ring-rose-100"
       : "border-stone-200";
 
-    return `
-      <div class="bg-white rounded-2xl border ${borderClass} p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
-        <div>
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <div class="flex items-center gap-2">
-              <span class="px-3 py-1 rounded-full bg-[#33415C] text-slate-50 font-bold text-sm">${d.key}</span>
-              <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${
-                recipe.energy === "low" ? "bg-emerald-100 text-emerald-800" :
-                recipe.isPioneerWoman ? "bg-[#fdf4f0] text-[#33415C]" :
-                recipe.isHowSweetEats ? "bg-rose-100 text-rose-900" : "bg-sky-100 text-sky-800"
-              }">${recipe.energyLabel}</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <button onclick="openCookMode('${recipe.id}')" title="Start distraction-free Cook Mode" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold px-2.5 py-1.5 rounded-lg transition">
-                👩‍🍳 Cook
-              </button>
-              <button onclick="swapSingleDay('${d.key}')" title="Pick a different random meal for ${d.key}" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold px-2.5 py-1.5 rounded-lg transition">
-                🎲 Swap
-              </button>
-              <button onclick="openRecipeModal('${recipe.id}')" class="text-xs bg-[#B85028] hover:bg-[#33415C] text-white font-semibold px-3 py-1.5 rounded-lg transition">
-                📖 Recipe
-              </button>
-            </div>
+    const scheduledBlocksHtml = dayRecipes.map((recipe, idx) => `
+      <div class="${idx > 0 ? "mt-4 pt-4 border-t-2 border-dashed border-stone-200" : ""}">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div class="flex items-center gap-1.5">
+            ${dayRecipes.length > 1 ? `<span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Dish ${idx + 1} of ${dayRecipes.length}</span>` : ""}
+            <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+              recipe.energy === "low" ? "bg-emerald-100 text-emerald-800" :
+              recipe.isPioneerWoman ? "bg-[#fdf4f0] text-[#33415C]" :
+              recipe.isHowSweetEats ? "bg-rose-100 text-rose-900" : "bg-sky-100 text-sky-800"
+            }">${recipe.energyLabel}</span>
           </div>
-
-          <h3 onclick="openRecipeModal('${recipe.id}')" class="text-lg font-bold text-stone-900 cursor-pointer hover:text-[#B85028] transition leading-snug">
-            ${recipe.title}
-          </h3>
-          <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500 mt-1.5 mb-3">
-            <span>🔪 Prep: <strong class="text-stone-700">${recipe.prepTime}</strong></span>
-            <span>🔥 Cook: <strong class="text-stone-700">${recipe.cookTime}</strong></span>
-            <span class="text-emerald-700 font-semibold">✓ GF/DF • No Sour Cream</span>
+          <div class="flex items-center gap-1">
+            <button onclick="openCookMode('${recipe.id}')" title="Start distraction-free Cook Mode" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold px-2 py-1 rounded-lg transition">
+              👩‍🍳 Cook
+            </button>
+            <button onclick="swapSingleDay('${d.key}', ${idx})" title="Pick a different random meal" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold px-2 py-1 rounded-lg transition">
+              🎲 Swap
+            </button>
+            <button onclick="openRecipeModal('${recipe.id}')" class="text-xs bg-[#B85028] hover:bg-[#33415C] text-white font-semibold px-2.5 py-1 rounded-lg transition">
+              📖 Recipe
+            </button>
+            <button onclick="removeDayRecipe('${d.key}', '${recipe.id}'); showToast('Removed from ${d.key} (stays in Recipe Box).')" title="Remove this dish from ${d.key}" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-2 py-1 rounded-lg transition">
+              ✕
+            </button>
           </div>
+        </div>
 
-          ${recipe.cookbookNote ? `
-            <div class="${recipe.isHowSweetEats ? 'bg-rose-50/90 border-rose-200 text-rose-950' : 'bg-slate-50/90 border-slate-200 text-[#33415C]'} border rounded-xl p-2.5 mb-2.5 text-xs">
-              <strong>${recipe.isHowSweetEats ? '✨ How Sweet Eats:' : '🤠 Recipe Note:'}</strong> ${recipe.cookbookNote}
+        <h3 onclick="openRecipeModal('${recipe.id}')" class="text-lg font-bold text-stone-900 cursor-pointer hover:text-[#B85028] transition leading-snug">
+          ${recipe.title}
+        </h3>
+        <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500 mt-1 mb-2.5">
+          <span>🔪 Prep: <strong class="text-stone-700">${recipe.prepTime}</strong></span>
+          <span>🔥 Cook: <strong class="text-stone-700">${recipe.cookTime}</strong></span>
+          <span class="text-emerald-700 font-semibold">✓ GF/DF • No Sour Cream</span>
+        </div>
+
+        ${recipe.cookbookNote ? `
+          <div class="${recipe.isHowSweetEats ? 'bg-rose-50/90 border-rose-200 text-rose-950' : 'bg-slate-50/90 border-slate-200 text-[#33415C]'} border rounded-xl p-2.5 mb-2 text-xs">
+            <strong>${recipe.isHowSweetEats ? '✨ How Sweet Eats:' : '🤠 Recipe Note:'}</strong> ${recipe.cookbookNote}
+          </div>
+        ` : ""}
+
+        <div class="space-y-2 mt-1.5">
+          ${recipe.hasFishSwap ? `
+            <div class="bg-sky-50 border border-sky-200 rounded-xl p-2.5 text-xs text-sky-950 flex items-start gap-2">
+              <span class="text-base leading-none">🍗</span>
+              <div>
+                <strong class="font-bold text-sky-900">Grace's No-Seafood Swap (${graceSwap.label}):</strong>
+                <p class="mt-0.5">${graceSwap.cookInstruction}</p>
+                ${seasoningConfig.boostNote ? `<p class="mt-1 font-semibold text-[#33415C]">🔥 ${seasoningConfig.boostNote}</p>` : ""}
+              </div>
             </div>
           ` : ""}
 
-          <!-- Modular Family Adaptations -->
-          <div class="space-y-2 mt-2">
-            ${recipe.hasFishSwap ? `
-              <div class="bg-sky-50 border border-sky-200 rounded-xl p-2.5 text-xs text-sky-950 flex items-start gap-2">
-                <span class="text-base leading-none">🍗</span>
-                <div>
-                  <strong class="font-bold text-sky-900">Grace's No-Seafood Swap (${graceSwap.label}):</strong>
-                  <p class="mt-0.5">${graceSwap.cookInstruction}</p>
-                  ${seasoningConfig.boostNote ? `<p class="mt-1 font-semibold text-[#33415C]">🔥 ${seasoningConfig.boostNote}</p>` : ""}
-                </div>
+          ${recipe.hasPotatoSplit && state.familyPrefs.enablePotatoSplit ? `
+            <div class="bg-orange-50 border border-orange-200 rounded-xl p-2.5 text-xs text-orange-950 flex items-start gap-2">
+              <span class="text-base leading-none">🍠</span>
+              <div>
+                <strong class="font-bold text-orange-900">Potato Split (Dawn & Mom vs. Husband & Grace):</strong>
+                <p class="mt-0.5">${recipe.potatoSwapNote}</p>
               </div>
-            ` : ""}
+            </div>
+          ` : ""}
+        </div>
 
-            ${recipe.hasPotatoSplit && state.familyPrefs.enablePotatoSplit ? `
-              <div class="bg-orange-50 border border-orange-200 rounded-xl p-2.5 text-xs text-orange-950 flex items-start gap-2">
-                <span class="text-base leading-none">🍠</span>
-                <div>
-                  <strong class="font-bold text-orange-900">Potato Split (Dawn & Mom vs. Husband & Grace):</strong>
-                  <p class="mt-0.5">${recipe.potatoSwapNote}</p>
-                </div>
-              </div>
-            ` : ""}
-          </div>
-
-          <!-- Helper Preview -->
-          <div class="mt-3 pt-3 border-t border-stone-100">
-            <p class="text-xs font-bold text-stone-600 uppercase tracking-wider mb-1.5">🤝 Family Helper Prep (So Dawn Doesn't Do It All):</p>
+        ${idx === 0 ? `
+          <div class="mt-3 pt-2.5 border-t border-stone-100">
+            <p class="text-xs font-bold text-stone-600 uppercase tracking-wider mb-1">🤝 Family Helper Prep:</p>
             <ul class="space-y-1">
               ${recipe.helperTasks.map(ht => `
                 <li class="text-xs text-stone-700 flex items-start gap-1.5">
@@ -2494,16 +2574,46 @@ function renderPlannerView() {
               `).join("")}
             </ul>
           </div>
+        ` : ""}
+      </div>
+    `).join("");
+
+    const currentIds = dayRecipes.map(r => r.id);
+    const replaceOptionsHtml = [
+      `<option value="leftovers">🥡 Switch ${d.key} to Leftovers / Night Off</option>`,
+      ...state.recipes.map(r => `<option value="${r.id}" ${r.id === primaryRecipe.id ? "selected" : ""}>${r.title} (${r.energyLabel})</option>`)
+    ].join("");
+    const addExtraOptionsHtml = [
+      `<option value="" selected>➕ Add 2nd Recipe / Side Dish to ${d.key}...</option>`,
+      ...state.recipes.filter(r => !currentIds.includes(r.id)).map(r => `<option value="${r.id}">+ ${r.title}</option>`)
+    ].join("");
+
+    return `
+      <div class="bg-white rounded-2xl border ${borderClass} p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-stone-100">
+            <div class="flex items-center gap-2">
+              <span class="px-3 py-1 rounded-full bg-[#33415C] text-slate-50 font-bold text-sm">${d.key}</span>
+              ${dayRecipes.length > 1 ? `<span class="text-xs font-extrabold bg-emerald-100 text-emerald-900 px-2.5 py-0.5 rounded-full">🍽️ ${dayRecipes.length} Recipes Planned</span>` : ""}
+            </div>
+            <button onclick="removeDayRecipe('${d.key}'); showToast('Cleared ${d.key} to Leftovers / Night Off.')" class="text-[11px] font-bold text-stone-400 hover:text-red-700">Clear ${d.key}</button>
+          </div>
+          ${scheduledBlocksHtml}
         </div>
 
-        <div class="mt-4 pt-3 border-t border-stone-100">
-          <div class="flex items-center justify-between mb-1">
-            <label class="block text-[11px] font-semibold text-stone-400 uppercase tracking-wider">Choose a Different Dinner for ${d.key}:</label>
-            <button onclick="setDayRecipe('${d.key}', 'leftovers'); showToast('Removed from ${d.key} (recipe stays in your Recipe Box).')" class="text-[11px] font-bold text-[#B85028] hover:underline">✕ Remove from ${d.key}</button>
+        <div class="mt-4 pt-3 border-t border-stone-100 space-y-2">
+          <div>
+            <label class="block text-[10px] font-bold text-emerald-800 uppercase tracking-wider mb-1">➕ Make 2+ Recipes on ${d.key} (Combines on Grocery List):</label>
+            <select onchange="if(this.value){ addDayRecipe('${d.key}', this.value); this.value=''; }" class="w-full text-xs font-semibold rounded-xl border border-emerald-300 bg-emerald-50/60 px-2.5 py-2 text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-600">
+              ${addExtraOptionsHtml}
+            </select>
           </div>
-          <select onchange="setDayRecipe('${d.key}', this.value)" class="w-full text-xs rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-stone-700 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
-            ${optionsHtml}
-          </select>
+          <div>
+            <label class="block text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-1">Or Replace Main Dish on ${d.key}:</label>
+            <select onchange="replaceDayRecipeAtIndex('${d.key}', 0, this.value)" class="w-full text-xs rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-stone-700 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
+              ${replaceOptionsHtml}
+            </select>
+          </div>
         </div>
       </div>
     `;
@@ -2596,11 +2706,12 @@ function renderGroceryView() {
     : Object.keys(activeGroups).sort();
 
   const safetyTips = [];
-  Object.entries(state.weeklyPlan).forEach(([day, rId]) => {
-    const r = getRecipeById(rId);
-    if (r && r.momShoppingTip) {
-      safetyTips.push({ day, title: r.title, tip: r.momShoppingTip });
-    }
+  DAYS_OF_WEEK.forEach(d => {
+    getDayRecipes(d.key).forEach(r => {
+      if (r && r.momShoppingTip) {
+        safetyTips.push({ day: d.key, title: r.title, tip: r.momShoppingTip });
+      }
+    });
   });
 
   const aisleCardsHtml = groupKeys.map(groupName => {
@@ -2779,8 +2890,8 @@ function renderGroceryView() {
 
 function renderHelpersView() {
   const rowsHtml = DAYS_OF_WEEK.map(d => {
-    const r = getRecipeById(state.weeklyPlan[d.key]);
-    if (!r) {
+    const dayRecipes = getDayRecipes(d.key);
+    if (dayRecipes.length === 0) {
       return `
         <div class="bg-white rounded-2xl border border-stone-200 p-4 flex items-center justify-between">
           <div>
@@ -2791,19 +2902,19 @@ function renderHelpersView() {
       `;
     }
 
-    return `
+    return dayRecipes.map((r, rIdx) => `
       <div class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
         <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-stone-100">
           <div>
-            <span class="px-2.5 py-1 rounded-full bg-[#33415C] text-white text-xs font-bold mr-2">${d.key}</span>
+            <span class="px-2.5 py-1 rounded-full bg-[#33415C] text-white text-xs font-bold mr-2">${d.key}${dayRecipes.length > 1 ? ` (#${rIdx + 1})` : ""}</span>
             <strong class="text-stone-900 text-base">${r.title}</strong>
           </div>
           <span class="text-xs font-semibold text-stone-500">${r.energyLabel}</span>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
           ${r.helperTasks.map((ht, idx) => {
-            const checkKey = `${d.key}::${idx}`;
-            const isDone = !!state.checkedHelpers[checkKey];
+            const checkKey = `${d.key}::${r.id}::${idx}`;
+            const isDone = !!(state.checkedHelpers[checkKey] || state.checkedHelpers[`${d.key}::${idx}`]);
             return `
               <label class="flex items-start gap-3 p-3 rounded-xl border ${isDone ? "bg-emerald-50/50 border-emerald-200 opacity-60" : "bg-stone-50 border-stone-200"} cursor-pointer hover:border-[#B85028] transition">
                 <input type="checkbox" ${isDone ? "checked" : ""} onchange="toggleHelperCheck('${checkKey}')" class="mt-1 w-4 h-4 rounded text-emerald-700" />
@@ -2816,7 +2927,7 @@ function renderHelpersView() {
           }).join("")}
         </div>
       </div>
-    `;
+    `).join("");
   }).join("");
 
   return `
@@ -2883,7 +2994,8 @@ function renderConverterAndLibraryView() {
     return true;
   });
 
-  const dayOptionsHtml = DAYS_OF_WEEK.map(d => `<option value="${d.key}">${d.key}</option>`).join("");
+  const todayDayKey = DAYS_OF_WEEK[(new Date().getDay() + 6) % 7]?.key || "Saturday";
+  const dayOptionsHtml = DAYS_OF_WEEK.map(d => `<option value="${d.key}">${d.key}${d.key === todayDayKey ? " (Tonight)" : ""}</option>`).join("");
 
   const searchResultsHtml = state.onlineSearchResults.map((res, idx) => `
     <div class="bg-white rounded-2xl p-4 border border-stone-300/90 shadow-xs hover:shadow-md hover:border-[#B85028] transition flex flex-col justify-between">
@@ -2921,7 +3033,9 @@ function renderConverterAndLibraryView() {
     </div>
   `).join("");
 
-  const recipeCardsHtml = filtered.map(r => `
+  const recipeCardsHtml = filtered.map(r => {
+    const plannedOnDays = DAYS_OF_WEEK.filter(d => getDayRecipeIds(d.key).includes(r.id)).map(d => d.key);
+    return `
     <div class="bg-white rounded-2xl border ${r.isPioneerWoman ? "border-[#B85028]" : r.isHowSweetEats ? "border-rose-300" : "border-stone-200"} p-5 shadow-sm flex flex-col justify-between">
       <div>
         <div class="flex items-center justify-between gap-2 mb-2">
@@ -2933,6 +3047,7 @@ function renderConverterAndLibraryView() {
         </div>
         <h3 class="text-base font-bold text-stone-900">${r.title}</h3>
         <div class="flex flex-wrap gap-1.5 mt-2">
+          ${plannedOnDays.length > 0 ? `<span class="text-[11px] bg-emerald-100 text-emerald-950 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold">📅 On ${plannedOnDays.join(", ")} (In Grocery List)</span>` : ""}
           ${r.hasFishSwap ? `<span class="text-[11px] bg-sky-100 text-sky-900 px-2 py-0.5 rounded-full font-bold">🐟 Seasoned Seafood + Grace Swap</span>` : ""}
           ${r.hasPotatoSplit ? `<span class="text-[11px] bg-orange-100 text-orange-900 px-2 py-0.5 rounded-full font-medium">🍠 Sweet Potato Split</span>` : ""}
           <span class="text-[11px] bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded-full font-medium">🚫 No Sour Cream</span>
@@ -2944,13 +3059,19 @@ function renderConverterAndLibraryView() {
           <button onclick="openEditRecipeModal('${r.id}')" class="text-xs font-bold text-stone-600 hover:text-stone-900 hover:underline">✏️ Edit</button>
           <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="text-xs font-bold text-red-700 hover:text-red-900 hover:underline">🗑️ Remove</button>
         </div>
-        <select onchange="if(this.value){ setDayRecipe(this.value, '${r.id}'); showToast('Added to ' + this.value + ' & updated Mom\\'s Shopping List!'); this.value=''; }" class="text-xs rounded-lg border border-stone-300 bg-stone-50 px-2 py-1.5 font-semibold text-stone-700">
-          <option value="">+ Send to Day / List...</option>
-          ${dayOptionsHtml}
-        </select>
+        <div class="flex items-center gap-1.5">
+          <button onclick="addDayRecipe('${todayDayKey}', '${r.id}')" title="Add to ${todayDayKey} (Tonight) & Grocery List" class="text-[11px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-lg transition">
+            + Tonight (${todayDayKey.slice(0, 3)})
+          </button>
+          <select onchange="if(this.value){ addDayRecipe(this.value, '${r.id}'); this.value=''; }" class="text-xs rounded-lg border border-stone-300 bg-stone-50 px-2 py-1.5 font-semibold text-stone-700">
+            <option value="">+ Add to Day...</option>
+            ${dayOptionsHtml}
+          </select>
+        </div>
       </div>
     </div>
-  `).join("");
+  `;
+  }).join("");
 
   return `
     <!-- Section 1: Full-Width Online Chef Search & URL Puller -->
@@ -3727,10 +3848,7 @@ function saveFridgeMealToRecipeBox(mealIdx, targetDay = "") {
   }
 
   if (targetDay && targetDay !== "none") {
-    state.weeklyPlan[targetDay] = savedId;
-    saveState();
-    renderApp();
-    showToast(`📅 Saved "${meal.title}" & assigned to ${targetDay}!`);
+    addDayRecipe(targetDay, savedId);
   } else {
     saveState();
     renderApp();
@@ -4931,10 +5049,10 @@ function renderModal() {
 
         <div class="mt-6 pt-4 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-2">
-            <span class="text-xs font-bold text-stone-600">Put on Day & Shopping List:</span>
-            <select onchange="if(this.value){ setDayRecipe(this.value, '${r.id}'); showToast('Assigned to ' + this.value + ' & added to Mom\\'s Shopping List!'); }" class="text-xs rounded-xl border border-stone-300 px-3 py-2 bg-stone-50 font-semibold">
+            <span class="text-xs font-bold text-stone-600">+ Add to Day & Grocery List:</span>
+            <select onchange="if(this.value){ addDayRecipe(this.value, '${r.id}'); this.value=''; }" class="text-xs rounded-xl border border-stone-300 px-3 py-2 bg-stone-50 font-semibold">
               <option value="">Select Day...</option>
-              ${DAYS_OF_WEEK.map(d => `<option value="${d.key}" ${state.weeklyPlan[d.key] === r.id ? "selected" : ""}>${d.key}</option>`).join("")}
+              ${DAYS_OF_WEEK.map(d => `<option value="${d.key}">${d.key}${getDayRecipeIds(d.key).includes(r.id) ? " (✓ Planned)" : ""}</option>`).join("")}
             </select>
           </div>
           <div class="flex flex-wrap gap-2">
