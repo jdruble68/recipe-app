@@ -1537,6 +1537,25 @@ async function searchRecipesOnline(query) {
     }
   }
 
+  // 4. If fewer than 4 direct matches were found and Gemini is configured, pull popular recipes from across top food sources
+  if (unique.length < 4 && getGeminiApiKey() && qLower.length >= 2) {
+    try {
+      const aiResults = await discoverRecipesWithGemini({
+        promptQuery: query,
+        currentWeekTitles: [],
+        favoriteTitles: [],
+        dietary: { glutenFree: true, dairyFree: true, noSourCream: true }
+      });
+      for (const r of aiResults) {
+        const key = r.title.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          unique.push(r);
+        }
+      }
+    } catch (_) {}
+  }
+
   return unique.slice(0, 8);
 }
 
@@ -1906,17 +1925,19 @@ async function discoverRecipesWithGemini({
     : "Pioneer Woman comfort food, How Sweet Eats (Jessica Merchant) weeknight sheet pans & bowls, Italian Meatloaf, Shrimp & Grits, Chili-Lime Sweet Potato Taco Bowls";
 
   const userRequest = String(promptQuery || "").trim()
-    ? `User Request / Craving: "${String(promptQuery).trim()}"`
-    : `User Request: Suggest 3 new crowd-pleasing family dinners that complement their current week's menu (offering great variety in protein/flavors without repeating what is already planned this week) and match their love for Pioneer Woman & How Sweet Eats style meals.`;
+    ? `User Request / Craving / Search: "${String(promptQuery).trim()}"`
+    : `User Request: Suggest 4 new, crowd-pleasing family dinners that complement their current week's menu (offering great variety in proteins, cooking methods, and flavors without repeating what is already planned this week).`;
 
-  const prompt = `You are a personal family chef designing 3 delicious dinner recipes for "${profileName}" (Household members: ${members}).
+  const prompt = `You are a culinary curator designing 4 delicious dinner recipes for "${profileName}" (Household members: ${members}).
 
 ${userRequest}
+
+Draw inspiration from a WIDE variety of the most popular, top-rated recipe creators and culinary sources—such as Pinch of Yum, RecipeTin Eats (Nagi), Skinnytaste (Gina Homolka), The Defined Dish (Alex Snodgrass), Half Baked Harvest, Damn Delicious, AllRecipes, Food Network, Serious Eats, NYT Cooking, Delish, Nom Nom Paleo, The Pioneer Woman, and How Sweet Eats. Make sure the 4 recipes represent diverse, popular sources (do NOT limit to just Pioneer Woman or How Sweet Eats unless specifically requested).
 
 Current Meals Already Planned This Week (DO NOT repeat these—complement them!):
 ${weekContext}
 
-Household's Favorite Go-To Recipes (match this culinary style & comfort level):
+Household's Favorite Go-To Recipes (for taste & comfort reference):
 ${favContext}
 
 Mandatory Household Dietary Rules:
@@ -1927,10 +1948,10 @@ Return ONLY valid JSON with this exact structure:
   "results": [
     {
       "title": "Descriptive, appetizing recipe title",
-      "chef": "✨ Gemini Chef (Inspired by ...)",
+      "chef": "Popular source style (e.g., 'Pinch of Yum Style', 'RecipeTin Eats Style', 'The Defined Dish Style', 'Skinnytaste Style', 'AllRecipes Favorite')",
       "prepTime": "10 min",
       "cookTime": "20 min",
-      "whyItFits": "1 short sentence explaining why this fits their current week & tastes",
+      "whyItFits": "1 short sentence explaining why this is a popular favorite and how it fits their week",
       "macros": {
         "calories": 480,
         "proteinGrams": 38
