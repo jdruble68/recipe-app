@@ -1140,7 +1140,7 @@ ${sourceUrl ? `Source URL: ${sourceUrl}\n` : ""}${slideHint ? `${slideHint}\n` :
 Task:
 1. Read BOTH the text caption AND all attached post/slide images carefully (many Instagram creators put recipes & macros on carousel slides, or share roundup posts like "5 Salads" or "5 High-Protein Soups"!).
 2. Extract EVERY distinct food/drink recipe present in the post/slides (up to 8 recipes). If there is only 1 recipe, return 1 item in "recipes". If the post is a roundup of multiple dishes (in the caption and/or across the slides), include ALL of them as separate items in "recipes"!
-3. If the caption gives conversational quantities/instructions (e.g. "use a cup each of diced apples, celery, walnuts..."), convert each dish into clean, practical ingredient lines with quantities and clear preparation steps.
+3. Every ingredient line in "ingredients" MUST start with a specific, practical measurement quantity for 4-6 servings (e.g. "2 lbs boneless skinless chicken breast", "4 cups chicken broth", "1.5 cups wild rice", "2 medium carrots, diced", "1 cup shredded cheddar cheese") — NEVER return bare ingredient names without measurements! If the post or slide only lists dish names or brief summaries (like a "5 Cozy Soups" roundup), fill in complete, realistic, delicious chef measurements and step-by-step instructions so the family can shop and cook it immediately.
 4. Only set "hasRecipe" to false if there are NO recipe slides/screenshots AND the text has zero dish/ingredient info (e.g. purely a login wall).
 
 Return ONLY valid JSON matching this exact schema:

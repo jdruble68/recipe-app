@@ -80,7 +80,37 @@ function getActiveProfile() {
 }
 
 function getActiveDietary() {
-  return (getActiveProfile() && getActiveProfile().dietary) || DEFAULT_DAWN_PROFILE.dietary;
+  const base = (getActiveProfile() && getActiveProfile().dietary) || DEFAULT_DAWN_PROFILE.dietary;
+  const overrides = (state && state.familyPrefs && state.familyPrefs.dietaryOverrides) || {};
+  return { ...base, ...overrides };
+}
+
+function toggleDietaryRule(ruleKey) {
+  const current = getActiveDietary();
+  const nextVal = !current[ruleKey];
+  if (!state.familyPrefs) state.familyPrefs = {};
+  if (!state.familyPrefs.dietaryOverrides) state.familyPrefs.dietaryOverrides = {};
+  state.familyPrefs.dietaryOverrides[ruleKey] = nextVal;
+
+  const profile = getActiveProfile();
+  if (profile && profile.dietary) {
+    profile.dietary[ruleKey] = nextVal;
+  }
+
+  reEvaluateAllRecipeSwaps();
+  saveState();
+  renderApp();
+  if (state.activeRecipeModal || cookModeStore.recipeId) renderModal();
+
+  const labels = {
+    glutenFree: "🌾 Gluten-Free Swaps",
+    dairyFree: "🥛 Dairy-Free Swaps",
+    noSourCream: "🚫 No Sour Cream / Cream Cheese"
+  };
+  const label = labels[ruleKey] || ruleKey;
+  showToast(nextVal
+    ? `✅ Enabled ${label} — Grocery List & Recipes updated!`
+    : `↩️ Turned OFF ${label} — Grocery List & Recipes reverted to original ingredients!`);
 }
 
 function getActiveStores() {
@@ -359,6 +389,7 @@ function applyLoadedData(parsed) {
     .filter(r => !deletedSet.has(r.id))
     .map(r => state.editedRecipes[r.id] ? { ...r, ...state.editedRecipes[r.id] } : r);
   state.recipes = [...customRecipes, ...activeInitials];
+  reEvaluateAllRecipeSwaps();
 }
 
 let authStore = {
@@ -1120,33 +1151,171 @@ function classifyGroceryAisle(itemText) {
   return "Pantry & Baking";
 }
 
-function parseAndConvertIngredientLine(rawLine) {
-  let line = rawLine.trim().replace(/^[-•*]\s*/, "");
+function splitQuantityAndItem(rawStr) {
+  let clean = String(rawStr || "").trim().replace(/^[-•*]\s*/, "");
+  if (!clean) return { amount: "1", item: "" };
+
+  // Normalize unicode fractions and ranges like "1/2 - 3/4 tsp"
+  const unicodeMap = { "½": "1/2", "⅓": "1/3", "⅔": "2/3", "¼": "1/4", "¾": "3/4", "⅛": "1/8", "⅜": "3/8", "⅝": "5/8", "⅞": "7/8" };
+  clean = clean.replace(/[½⅓⅔¼¾⅛⅜⅝⅞]/g, m => " " + unicodeMap[m]).replace(/\s+/g, " ").trim();
+
+  // Match leading number/fraction/range + optional unit (including c., pkg., dashes, pinches, heads, bags, etc.)
+  const qtyRegex = /^((?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)(?:\s*(?:-|to|–)\s*(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?))?\s*(?:lbs?\.?|pounds?|oz\.?|ounces?|cups?|c\.|tbsp\.?|tablespoons?|tbs\.?|tsp\.?|teaspoons?|cans?(?:\s*\([^)]+\))?|cloves?|medium|large|small|slices?|bunche?s?|stalks?|jars?(?:\s*\([^)]+\))?|packs?|packets?|pkg\.?|packages?|boxes?(?:\s*\([^)]+\))?|fillets?(?:\s*\([^)]+\))?|ears?|heads?|bags?(?:\s*\([^)]+\))?|pints?|quarts?|gallons?|pinche?s?|dashe?s?|sprigs?|handfuls?|sticks?|tubes?|containers?|cartons?)?)(?=\s|$)\s*(?:of\s+)?(.+)$/i;
+
+  const m = clean.match(qtyRegex);
+  if (m && m[2]) {
+    let amt = m[1].trim().replace(/\bc\.$/i, "cup").replace(/\.$/, "");
+    let rest = m[2].trim().replace(/^[.,;:-]+\s*/, "");
+    if (rest.length >= 2) {
+      rest = rest.charAt(0).toUpperCase() + rest.slice(1);
+      return { amount: amt, item: rest };
+    }
+  }
+  return { amount: "", item: clean.charAt(0).toUpperCase() + clean.slice(1) };
+}
+
+function unswapLegacyIngredientText(itemStr, amountStr) {
+  let item = String(itemStr || "").trim();
+  let amt = String(amountStr || "").trim();
+
+  // Fix legacy ". Ground Beef" or "C. Unsweetened Plain Oat Milk"
+  if (/^\.\s+/.test(item)) {
+    item = item.replace(/^\.\s+/, "");
+  }
+  if (/^c\.\s+/i.test(item)) {
+    item = item.replace(/^c\.\s+/i, "");
+    if (amt && !/cup/i.test(amt)) amt = `${amt} cup`;
+  }
+  if (/^\/4\s+tsp\s+/i.test(item) && /-\s*3$/.test(amt)) {
+    amt = amt.replace(/-\s*3$/, "- 3/4 tsp");
+    item = item.replace(/^\/4\s+tsp\s+/i, "");
+  }
+
+  // Reverse previously baked-in swap strings back to their natural original ingredient
+  item = item
+    .replace(/Grated\s+Violife\/Miyoko's Dairy-Free Shreds \(or Nutritional Yeast\)/gi, "Grated Parmesan or Cheddar Cheese")
+    .replace(/Violife\/Miyoko's Dairy-Free Shreds \(or Nutritional Yeast\)/gi, "Shredded Cheddar or Mozzarella Cheese")
+    .replace(/Dairy-Free Shredded Cheese \(Violife or Miyoko's — Optional\)/gi, "Shredded Cheese")
+    .replace(/Dairy-Free Mozzarella Shreds \(Violife or Miyoko's\)/gi, "Shredded Mozzarella Cheese")
+    .replace(/Plant-Based Butter \(Country Crock Plant Butter( sticks)?\)/gi, "Butter")
+    .replace(/Plant-based butter \(Country Crock Plant Butter( sticks)?\)/gi, "Butter")
+    .replace(/Country Crock Plant Butter \(or Olive Oil\)/gi, "Butter")
+    .replace(/Unsweetened Plain Oat Milk \+ 1 tsp Cornstarch/gi, "Heavy Cream")
+    .replace(/Unsweetened Plain Oat Milk \(or Coconut Milk\)/gi, "Milk or Heavy Cream")
+    .replace(/Unsweetened Plain Oat Milk/gi, "Milk")
+    .replace(/Savory Broth-Velouté Splash \(Broth \+ 1 tbsp Butter\/Oil \+ splash Oat Milk\)/gi, "Sour Cream or Cream Cheese")
+    .replace(/Bob's Red Mill 1-to-1 Gluten-Free Flour/gi, "All-Purpose Flour")
+    .replace(/Gluten-Free 1-to-1 Flour \(Bob's Red Mill Blue Bag\)/gi, "All-Purpose Flour")
+    .replace(/San-J Gluten-Free Tamari/gi, "Soy Sauce")
+    .replace(/Tamari \(GF soy sauce\)/gi, "Soy Sauce")
+    .replace(/Jovial Gluten-Free Egg Tagliatelle Noodles/gi, "Wide Egg Noodles")
+    .replace(/Gluten-Free Egg Noodles \(Jovial GF Tagliatelle or Barilla GF Rotini\)/gi, "Wide Egg Noodles")
+    .replace(/Barilla Gluten-Free Pasta/gi, "Pasta")
+    .replace(/Gluten-Free Spaghetti \(Barilla GF\)/gi, "Spaghetti")
+    .replace(/4C Gluten-Free Breadcrumbs/gi, "Breadcrumbs")
+    .replace(/Gluten-Free Italian Seasoned Breadcrumbs \(4C brand\)/gi, "Italian Seasoned Breadcrumbs")
+    .replace(/Gluten-Free Breadcrumbs \(or Almond Flour\)/gi, "Breadcrumbs")
+    .replace(/Snyder's Gluten-Free Pretzels/gi, "Pretzels")
+    .replace(/Gluten-Free Pretzels \(Snyder's of Hanover GF\)/gi, "Pretzels");
+
+  return { item: item.trim(), amount: amt.trim() };
+}
+
+function inferPracticalMeasurement(itemName, recipeTitle = "") {
+  const t = `${itemName} ${recipeTitle}`.toLowerCase();
+  if (/ground beef|ground turkey|ground chicken|ground pork|ground meat|chuck|sirloin|steak|chicken breast|chicken thigh|chicken|pork|salmon|shrimp|sausage/.test(t)) return "1.5 lbs";
+  if (/broth|stock/.test(t)) return "4 cups (1 carton)";
+  if (/wild rice|jasmine rice|white rice|brown rice|\brice\b|quinoa|grits/.test(t)) return "1 cup dry";
+  if (/pasta|spaghetti|noodle|penne|rotini/.test(t)) return "1 box (12 oz)";
+  if (/broccoli|green beans|asparagus|spinach|mixed greens|lettuce|salad|cauliflower|vegetables|veggies/.test(t)) return "4 cups (1 bag)";
+  if (/bell pepper|apple|pear|cucumber|zucchini|onion|avocado|potato/.test(t)) return "2 medium";
+  if (/beans|corn|diced tomatoes|crushed tomatoes|chickpeas/.test(t)) return "1 can (15 oz)";
+  if (/cheese|shreds|feta|parmesan|cheddar|mozzarella/.test(t)) return "1 cup";
+  if (/milk|cream/.test(t)) return "1 cup";
+  if (/cranberries|pomegranate|walnuts|pecans|almonds|nuts/.test(t)) return "1/2 cup";
+  if (/dressing|vinaigrette|marinara|sauce|salsa/.test(t)) return "1/2 cup";
+  if (/seasoning|spices|salt|pepper|paprika|cumin|oregano|herbs|garlic/.test(t)) return "1 tbsp";
+  if (/butter|olive oil|oil|honey|mayo|mayonnaise|mustard|vinegar/.test(t)) return "2 tbsp";
+  return "1 cup";
+}
+
+function parseAndConvertIngredientLine(rawLine, recipeTitle = "") {
+  const split = splitQuantityAndItem(rawLine);
+  let baseItem = split.item;
+  let baseAmount = split.amount;
+
+  const cleaned = unswapLegacyIngredientText(baseItem, baseAmount);
+  baseItem = cleaned.item;
+  baseAmount = cleaned.amount;
+
+  if (!baseAmount || baseAmount === "1") {
+    // Re-check if quantity was embedded or missing
+    const resplit = splitQuantityAndItem(baseItem);
+    if (resplit.amount && resplit.amount !== "1") {
+      baseAmount = resplit.amount;
+      baseItem = resplit.item;
+    } else if (!baseAmount || (baseAmount === "1" && !/\b(whole|head|bag|box|can|jar|pack|bunch|clove|slice|pinch|dash|egg|lemon|lime|onion|potato|avocado|apple|pear|cucumber|pepper|roast|chicken)\b/i.test(baseItem))) {
+      baseAmount = inferPracticalMeasurement(baseItem, recipeTitle);
+    }
+  }
+
+  return applyDietarySwapsToIngredient({
+    originalItem: baseItem,
+    originalAmount: baseAmount,
+    item: baseItem,
+    amount: baseAmount
+  }, recipeTitle);
+}
+
+function applyDietarySwapsToIngredient(ingObj, recipeTitle = "") {
+  if (!ingObj || ingObj.isGraceSwap) return ingObj;
+
+  let origItem = ingObj.originalItem;
+  let origAmount = ingObj.originalAmount;
+  if (!origItem) {
+    const recovered = unswapLegacyIngredientText(ingObj.item, ingObj.amount);
+    origItem = recovered.item;
+    origAmount = recovered.amount;
+  }
+
+  // Repair bare "1" amounts on summary/carousel imports so Dawn always sees real measurements
+  if (!origAmount || (origAmount === "1" && !/\b(whole|head|bag|box|can|jar|pack|bunch|clove|slice|pinch|dash|egg|lemon|lime|onion|potato|avocado|apple|pear|cucumber|pepper|roast)\b/i.test(origItem))) {
+    const resplit = splitQuantityAndItem(origItem);
+    if (resplit.amount && resplit.amount !== "1") {
+      origAmount = resplit.amount;
+      origItem = resplit.item;
+    } else {
+      origAmount = inferPracticalMeasurement(origItem, recipeTitle);
+    }
+  }
+
+  let line = origItem;
   let appliedNotes = [];
+  let wasSwapped = false;
   const d = getActiveDietary();
 
   const swapRules = [];
   if (d.dairyFree) {
     swapRules.push(
-      { regex: /\b(salted |unsalted )?butter\b/gi, replacement: "Plant-Based Butter (Country Crock Plant Butter)", note: "Dairy-Free swap" },
-      { regex: /\bheavy (whipping )?cream\b|\bwhipping cream\b/gi, replacement: "Unsweetened Plain Oat Milk + 1 tsp Cornstarch", note: "Dairy-Free swap" },
-      { regex: /\bhalf[- ]and[- ]half\b|\bwhole milk\b|\bmilk\b/gi, replacement: "Unsweetened Plain Oat Milk", note: "Dairy-Free" },
-      { regex: /\bcheddar( cheese)?\b|\bmozzarella\b|\bparmesan\b|\bmonterey jack\b/gi, replacement: "Violife/Miyoko's Dairy-Free Shreds (or Nutritional Yeast)", note: "Dairy-Free" }
+      { regex: /\b(salted |unsalted )?butter\b/gi, replacement: "Country Crock Plant Butter (or Olive Oil)", note: "Dairy-Free swap" },
+      { regex: /\bheavy (whipping )?cream\b|\bwhipping cream\b/gi, replacement: "Unsweetened Plain Oat Milk (or Coconut Milk)", note: "Dairy-Free swap" },
+      { regex: /\bhalf[- ]and[- ]half\b|\bwhole milk\b|\bmilk\b/gi, replacement: "Unsweetened Plain Oat Milk", note: "Dairy-Free swap" },
+      { regex: /\b(shredded |grated |crumbled )?(cheddar|mozzarella|parmesan|monterey jack|feta)( cheese)?\b|\bcheese\b/gi, replacement: "Dairy-Free Shredded Cheese (or skip cheese)", note: "Dairy-Free swap" }
     );
   }
   if (d.noSourCream) {
     swapRules.push(
-      { regex: /\bsour cream\b|\bcream cheese\b/gi, replacement: "Savory Broth-Velouté Splash (Broth + 1 tbsp Butter/Oil + splash Oat Milk)", note: "No Sour Cream / Cream Cheese" }
+      { regex: /\bsour cream\b|\bcream cheese\b/gi, replacement: "Splash of Broth + 1 tbsp Plant Butter (No Sour Cream)", note: "No Sour Cream / Cream Cheese" }
     );
   }
   if (d.glutenFree) {
     swapRules.push(
-      { regex: /\ball[- ]purpose flour\b|\bplain flour\b|\bflour\b/gi, replacement: "Bob's Red Mill 1-to-1 Gluten-Free Flour", note: "Gluten-Free swap" },
-      { regex: /\bsoy sauce\b/gi, replacement: "San-J Gluten-Free Tamari", note: "Certified GF (no wheat)" },
-      { regex: /\begg noodles\b/gi, replacement: "Jovial Gluten-Free Egg Tagliatelle Noodles", note: "Gluten-Free" },
-      { regex: /\bspaghetti\b|\bpenne\b|\brotini\b|\bpasta\b/gi, replacement: "Barilla Gluten-Free Pasta", note: "Gluten-Free" },
-      { regex: /\bbreadcrumbs\b|\bpanko\b/gi, replacement: "4C Gluten-Free Breadcrumbs", note: "Gluten-Free" },
-      { regex: /\bpretzels\b/gi, replacement: "Snyder's Gluten-Free Pretzels", note: "Gluten-Free" }
+      { regex: /\ball[- ]purpose flour\b|\bplain flour\b|\bflour\b/gi, replacement: "Gluten-Free 1-to-1 Baking Flour (Bob's Red Mill)", note: "Gluten-Free swap" },
+      { regex: /\bsoy sauce\b/gi, replacement: "Gluten-Free Tamari (or Coconut Aminos)", note: "Gluten-Free swap" },
+      { regex: /\b(wide )?egg noodles\b/gi, replacement: "Gluten-Free Egg Noodles (Jovial or Barilla GF)", note: "Gluten-Free swap" },
+      { regex: /\bspaghetti\b|\bpenne\b|\brotini\b|\bpasta\b/gi, replacement: "Gluten-Free Pasta (Barilla GF)", note: "Gluten-Free swap" },
+      { regex: /\b(italian seasoned |seasoned )?breadcrumbs\b|\bpanko\b/gi, replacement: "Gluten-Free Breadcrumbs (4C brand)", note: "Gluten-Free swap" },
+      { regex: /\bpretzels\b/gi, replacement: "Gluten-Free Pretzels (Snyder's GF)", note: "Gluten-Free swap" }
     );
   }
   if (d.vegetarian) {
@@ -1154,32 +1323,33 @@ function parseAndConvertIngredientLine(rawLine) {
       { regex: /\bground beef\b|\bsirloin\b|\bsteak\b|\bbeef\b/gi, replacement: "Plant-Based Crumbles or Lentils/Mushrooms", note: "Vegetarian swap" },
       { regex: /\bchicken breasts?\b|\bchicken tenders?\b|\bchicken\b/gi, replacement: "Extra-Firm Tofu or Chickpeas", note: "Vegetarian swap" },
       { regex: /\bbeef broth\b|\bchicken broth\b|\bchicken stock\b/gi, replacement: "Vegetable Broth", note: "Vegetarian swap" },
-      { regex: /\bbacon\b|\bsausage\b|\bpork\b/gi, replacement: "Smoked Tempeh or Plant-Based Sausage", note: "Vegetarian swap" }
+      { regex: /\bbacon\b|\bsausage\b|\bpork\b/gi, replacement: "Plant-Based Sausage", note: "Vegetarian swap" }
     );
   }
   if (d.noSeafood) {
     swapRules.push(
-      { regex: /\bsalmon\b|\bshrimp\b|\bcod\b|\btilapia\b|\btuna\b|\bfish\b/gi, replacement: d.vegetarian ? "Crispy Tofu or Hearts of Palm" : "Chicken Breast Tenders or Sirloin Bites", note: "No-Seafood swap" }
+      { regex: /\bsalmon\b|\bshrimp\b|\bcod\b|\btilapia\b|\btuna\b|\bfish\b/gi, replacement: d.vegetarian ? "Crispy Tofu" : "Chicken Breast Tenders or Sirloin Bites", note: "No-Seafood swap" }
     );
   }
   if (d.nutFree) {
     swapRules.push(
-      { regex: /\bpeanut butter\b|\balmond butter\b/gi, replacement: "SunButter (Sunflower Seed Butter)", note: "Nut-Free swap" },
-      { regex: /\balmond milk\b/gi, replacement: "Oat Milk or Soy Milk", note: "Nut-Free swap" },
+      { regex: /\bpeanut butter\b|\balmond butter\b/gi, replacement: "Sunflower Seed Butter (SunButter)", note: "Nut-Free swap" },
+      { regex: /\balmond milk\b/gi, replacement: "Oat Milk", note: "Nut-Free swap" },
       { regex: /\balmonds?\b|\bwalnuts?\b|\bpecans?\b|\bcashews?\b|\bpeanuts?\b/gi, replacement: "Roasted Pumpkin Seeds (Pepitas)", note: "Nut-Free swap" }
     );
   }
   if (d.lowCarb) {
     swapRules.push(
-      { regex: /\bwhite rice\b|\bbrown rice\b|\brice\b/gi, replacement: "Riced Cauliflower", note: "Low-Carb swap" },
-      { regex: /\btortillas?\b/gi, replacement: "Low-Carb Wraps or Crisp Lettuce Cups", note: "Low-Carb swap" },
-      { regex: /\bpotato(es)?\b/gi, replacement: "Roasted Radishes or Cauliflower Mash", note: "Low-Carb swap" }
+      { regex: /\bwhite rice\b|\bbrown rice\b|\brice\b/gi, replacement: "Cauliflower Rice", note: "Low-Carb swap" },
+      { regex: /\btortillas?\b/gi, replacement: "Low-Carb Tortillas or Lettuce Wraps", note: "Low-Carb swap" },
+      { regex: /\bpotato(es)?\b/gi, replacement: "Roasted Cauliflower or Radishes", note: "Low-Carb swap" }
     );
   }
 
   swapRules.forEach(rule => {
     if (rule.regex.test(line)) {
       line = line.replace(rule.regex, rule.replacement);
+      wasSwapped = true;
       if (!appliedNotes.includes(rule.note)) appliedNotes.push(rule.note);
     }
   });
@@ -1188,29 +1358,44 @@ function parseAndConvertIngredientLine(rawLine) {
     const dislikeTerms = d.dislikes.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
     dislikeTerms.forEach(term => {
       if (line.toLowerCase().includes(term)) {
-        appliedNotes.push(`⚠️ Contains "${term}" (Dislike/Avoid)`);
+        appliedNotes.push(`⚠️ Contains "${term}"`);
       }
     });
   }
 
-  // Extract leading quantity like "2 lbs", "1/2 cup", "3 cloves", "1 can (15 oz)"
-  const qtyMatch = line.match(/^((?:\d+\s*\/\s*\d+|\d+(?:\.\d+)?|[½⅓¼⅔¾])(?:\s*(?:to|-)\s*\d+)?\s*(?:lbs?|pounds?|oz|ounces?|cups?|tbsp|tablespoons?|tsp|teaspoons?|cans?(?:\s*\([^)]+\))?|cloves?|medium|large|small|slices?|bunche?s?|stalks?|jars?|packs?|boxes?|fillets?|ears?)?)\b\s*(?:of\s+)?(.+)$/i);
-
-  let amount = "1";
-  let item = line;
-  if (qtyMatch && qtyMatch[2].length > 2) {
-    amount = qtyMatch[1].trim();
-    item = qtyMatch[2].trim();
-    item = item.charAt(0).toUpperCase() + item.slice(1);
+  const swappedFrom = (wasSwapped && line.toLowerCase() !== origItem.toLowerCase()) ? origItem : null;
+  const noteParts = [];
+  if (swappedFrom) {
+    noteParts.push(`Original recipe: ${origAmount ? origAmount + " " : ""}${origItem}`);
+  }
+  if (appliedNotes.length) {
+    noteParts.push(appliedNotes.join(" • "));
+  } else if (ingObj.note && !/Matches Household Preferences|Original recipe:|Dairy-Free|Gluten-Free|No Sour Cream/i.test(ingObj.note)) {
+    noteParts.push(ingObj.note);
   }
 
-  const aisle = classifyGroceryAisle(item);
+  const aisle = classifyGroceryAisle(line);
   return {
-    item,
-    amount,
+    ...ingObj,
+    originalItem: origItem,
+    originalAmount: origAmount,
+    swappedFrom,
+    item: line,
+    amount: origAmount,
     aisle,
-    note: appliedNotes.length ? appliedNotes.join(" • ") : "Matches Household Preferences"
+    note: noteParts.join(" • ")
   };
+}
+
+function reEvaluateAllRecipeSwaps() {
+  if (!state || !Array.isArray(state.recipes)) return;
+  state.recipes = state.recipes.map(r => {
+    if (!Array.isArray(r.ingredients)) return r;
+    return {
+      ...r,
+      ingredients: r.ingredients.map(ing => applyDietarySwapsToIngredient(ing, r.title))
+    };
+  });
 }
 
 function detectSeafoodInIngredients(ingLines) {
@@ -2372,29 +2557,36 @@ function renderFamilyConfigBar() {
   const profile = getActiveProfile();
   const d = getActiveDietary();
 
-  if (!d.seafoodSwapBar && profile.id !== "dawn") {
-    const activeRules = [];
-    if (d.glutenFree) activeRules.push("🌾 Gluten-Free");
-    if (d.dairyFree) activeRules.push("🥛 Dairy-Free");
-    if (d.noSourCream) activeRules.push("🚫 No Sour Cream/Cream Cheese");
-    if (d.vegetarian) activeRules.push("🥬 Vegetarian");
-    if (d.noSeafood) activeRules.push("🐟 No Seafood");
-    if (d.nutFree) activeRules.push("🥜 Nut-Free");
-    if (d.lowCarb) activeRules.push("🥑 Low-Carb");
-
-    return `
-      <div class="bg-white rounded-3xl border-2 border-slate-300/80 p-5 mb-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">⚙️ ${profile.name} Rules</span>
-          <h3 class="text-base font-extrabold text-stone-900 mt-1">Active Dietary Preferences & Auto-Swaps</h3>
-          <p class="text-xs text-stone-600 mt-1">
-            ${activeRules.length ? activeRules.join(" • ") : "Standard Household (No dietary restrictions enabled)"}
-            ${d.dislikes ? ` • <strong>Avoid:</strong> ${d.dislikes}` : ""}
-          </p>
-        </div>
-        <button onclick="openProfileManager('${profile.id}')" class="shrink-0 bg-[#fdf4f0] hover:bg-slate-200 text-[#33415C] text-xs font-bold px-4 py-2.5 rounded-xl transition">
-          ✏️ Edit Dietary Rules
+  const toggleRowHtml = `
+    <div class="mt-3 pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+      <span class="text-[11px] font-bold text-stone-600 uppercase tracking-wider">⚡ Instant Allergy & Swap Toggles (Click to switch between Swaps & Original Recipe Ingredients):</span>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button type="button" onclick="toggleDietaryRule('glutenFree')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition flex items-center gap-1.5 ${d.glutenFree ? "bg-emerald-600 border-emerald-700 text-white shadow-2xs" : "bg-stone-100 border-stone-300 text-stone-600 hover:bg-stone-200"}">
+          <span>${d.glutenFree ? "✓" : "○"}</span> 🌾 Gluten-Free Swaps: ${d.glutenFree ? "ON" : "OFF (Original)"}
         </button>
+        <button type="button" onclick="toggleDietaryRule('dairyFree')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition flex items-center gap-1.5 ${d.dairyFree ? "bg-emerald-600 border-emerald-700 text-white shadow-2xs" : "bg-stone-100 border-stone-300 text-stone-600 hover:bg-stone-200"}">
+          <span>${d.dairyFree ? "✓" : "○"}</span> 🥛 Dairy-Free Swaps: ${d.dairyFree ? "ON" : "OFF (Original)"}
+        </button>
+        <button type="button" onclick="toggleDietaryRule('noSourCream')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition flex items-center gap-1.5 ${d.noSourCream ? "bg-[#33415C] border-slate-700 text-white shadow-2xs" : "bg-stone-100 border-stone-300 text-stone-600 hover:bg-stone-200"}">
+          <span>${d.noSourCream ? "✓" : "○"}</span> 🚫 No Sour Cream/Cream Cheese: ${d.noSourCream ? "ON" : "OFF"}
+        </button>
+      </div>
+    </div>
+  `;
+
+  if (!d.seafoodSwapBar && profile.id !== "dawn") {
+    return `
+      <div class="bg-white rounded-3xl border-2 border-slate-300/80 p-5 mb-6 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">⚙️ ${profile.name} Rules</span>
+            <h3 class="text-base font-extrabold text-stone-900 mt-1">Active Dietary Preferences & Auto-Swaps</h3>
+          </div>
+          <button onclick="openProfileManager('${profile.id}')" class="shrink-0 bg-[#fdf4f0] hover:bg-slate-200 text-[#33415C] text-xs font-bold px-4 py-2.5 rounded-xl transition">
+            ✏️ Edit Profile Rules
+          </button>
+        </div>
+        ${toggleRowHtml}
       </div>
     `;
   }
@@ -2414,7 +2606,7 @@ function renderFamilyConfigBar() {
           <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">⚙️ Dawn's Customizable Family Rules</span>
           <h3 class="text-base font-extrabold text-stone-900 mt-1">Salmon & Shrimp Nights + Grace's Swap Settings</h3>
           <p class="text-xs text-stone-600">
-            <strong>Dawn</strong> loves boldly seasoned salmon & shrimp, while <strong>Grace</strong> won't eat seafood. Change Grace's swap protein or Dawn's seasoning style below and the <strong>Grocery List + Recipe Steps</strong> update automatically!
+            <strong>Dawn</strong> loves boldly seasoned salmon & shrimp, while <strong>Grace</strong> won't eat seafood. Change Grace's swap protein or toggle allergy swaps below and the <strong>Grocery List + Cook Mode</strong> update automatically!
           </p>
         </div>
 
@@ -2438,6 +2630,7 @@ function renderFamilyConfigBar() {
           </div>
         </div>
       </div>
+      ${toggleRowHtml}
     </div>
   `;
 }
@@ -2735,18 +2928,18 @@ function renderGroceryView() {
             const assignedStore = getStoreForGroceryItem(g.item, itemAisle);
             const escapedItem = g.item.replace(/'/g, "\\'");
             return `
-              <li class="flex items-start justify-between gap-2 p-2 rounded-xl hover:bg-stone-50 transition ${checked ? "opacity-50 bg-stone-50" : ""}">
+              <li class="flex items-start justify-between gap-2 p-2.5 rounded-xl hover:bg-stone-50 transition ${checked ? "opacity-50 bg-stone-50" : ""}">
                 <label class="flex items-start gap-3 cursor-pointer flex-1 min-w-0">
                   <input type="checkbox" ${checked ? "checked" : ""} onchange="toggleGroceryCheck('${g.key.replace(/'/g, "\\'")}')" class="mt-1 w-4 h-4 rounded text-[#B85028] focus:ring-[#B85028]" />
                   <div class="text-sm min-w-0 flex-1">
-                    <div class="font-semibold text-stone-900 ${checked ? "line-through" : ""}">${g.item}</div>
-                    <div class="text-xs text-stone-500 mt-0.5">
-                      Need: <strong class="text-stone-700">${g.amounts.join(" + ")}</strong>
-                      ${viewMode === "store" ? ` <span class="text-[11px] text-stone-400">• ${itemAisle}</span>` : ""}
+                    <div class="flex flex-wrap items-baseline gap-1.5 ${checked ? "line-through" : ""}">
+                      <span class="inline-block font-extrabold text-[#B85028] bg-[#fdf4f0] border border-[#B85028]/30 px-2 py-0.5 rounded-lg text-xs">${g.amounts.join(" + ")}</span>
+                      <span class="font-bold text-stone-900">${g.item}</span>
                     </div>
+                    ${viewMode === "store" ? `<div class="text-[11px] text-stone-400 mt-0.5">📍 ${itemAisle}</div>` : ""}
                     ${g.notes.length ? `
-                      <div class="inline-block mt-1 px-2 py-0.5 rounded bg-slate-50 border border-slate-200 text-[11px] font-medium text-[#33415C]">
-                        💡 ${g.notes.join(" • ")}
+                      <div class="inline-block mt-1 px-2 py-0.5 rounded bg-amber-50/90 border border-amber-200 text-[11px] font-semibold text-amber-950">
+                        🔄 ${g.notes.join(" • ")}
                       </div>
                     ` : ""}
                   </div>
@@ -2832,6 +3025,22 @@ function renderGroceryView() {
           </button>
           <button onclick="clearCheckedGroceries()" class="bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium text-sm px-3 py-2.5 rounded-xl transition">
             Reset Checks
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Allergy & Swap Toggle Bar on Grocery List -->
+      <div class="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs font-bold text-stone-600">🔄 Dietary Swaps on Grocery List (click any button to toggle between Swaps & Original Ingredients):</span>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button type="button" onclick="toggleDietaryRule('glutenFree')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition ${getActiveDietary().glutenFree ? 'bg-emerald-600 border-emerald-700 text-white' : 'bg-stone-100 border-stone-300 text-stone-700 hover:bg-stone-200'}">
+            🌾 Gluten-Free: ${getActiveDietary().glutenFree ? "ON" : "OFF (Original)"}
+          </button>
+          <button type="button" onclick="toggleDietaryRule('dairyFree')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition ${getActiveDietary().dairyFree ? 'bg-emerald-600 border-emerald-700 text-white' : 'bg-stone-100 border-stone-300 text-stone-700 hover:bg-stone-200'}">
+            🥛 Dairy-Free: ${getActiveDietary().dairyFree ? "ON" : "OFF (Original)"}
+          </button>
+          <button type="button" onclick="toggleDietaryRule('noSourCream')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition ${getActiveDietary().noSourCream ? 'bg-[#33415C] border-slate-700 text-white' : 'bg-stone-100 border-stone-300 text-stone-700 hover:bg-stone-200'}">
+            🚫 No Sour Cream: ${getActiveDietary().noSourCream ? "ON" : "OFF"}
           </button>
         </div>
       </div>
@@ -4695,14 +4904,20 @@ function renderCookModeModal() {
   const graceSwap = getGraceSwapConfig();
   const ingRowsHtml = r.ingredients.map((i, idx) => {
     const done = !!cookModeStore.checkedIngs[idx];
-    const label = i.isGraceSwap
-      ? (graceSwap.groceryItem ? `🍗 ${graceSwap.groceryItem} (${graceSwap.groceryAmount})` : null)
-      : `${i.item} (${i.amount})`;
-    if (!label) return "";
+    if (i.isGraceSwap && !graceSwap.groceryItem) return "";
+    const qtyBadge = i.isGraceSwap ? graceSwap.groceryAmount : (i.amount || "1");
+    const itemLabel = i.isGraceSwap ? `🍗 ${graceSwap.groceryItem}` : i.item;
+    const origSubtext = (!i.isGraceSwap && i.swappedFrom) ? `Original recipe called for: ${i.originalAmount ? i.originalAmount + " " : ""}${i.swappedFrom}` : "";
     return `
-      <button type="button" onclick="toggleCookIng(${idx})" class="w-full text-left flex items-center gap-3 p-3 rounded-2xl border cursor-pointer transition ${done ? "bg-emerald-50/70 border-emerald-300 opacity-65" : "bg-white border-stone-200 hover:border-[#B85028]"}">
-        <span class="w-5 h-5 rounded-md shrink-0 flex items-center justify-center border-2 text-xs font-extrabold transition ${done ? "bg-emerald-700 border-emerald-700 text-white" : "bg-white border-stone-300 text-transparent"}">✓</span>
-        <span class="text-sm font-semibold text-stone-900 ${done ? "line-through" : ""}">${label}</span>
+      <button type="button" onclick="toggleCookIng(${idx})" class="w-full text-left flex items-start gap-3 p-3 rounded-2xl border cursor-pointer transition ${done ? "bg-emerald-50/70 border-emerald-300 opacity-65" : "bg-white border-stone-200 hover:border-[#B85028]"}">
+        <span class="w-5 h-5 mt-0.5 rounded-md shrink-0 flex items-center justify-center border-2 text-xs font-extrabold transition ${done ? "bg-emerald-700 border-emerald-700 text-white" : "bg-white border-stone-300 text-transparent"}">✓</span>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-baseline gap-1.5 ${done ? "line-through" : ""}">
+            <span class="inline-block font-extrabold text-[#B85028] bg-[#fdf4f0] border border-[#B85028]/30 px-2 py-0.5 rounded-lg text-xs">${qtyBadge}</span>
+            <span class="text-sm font-bold text-stone-900">${itemLabel}</span>
+          </div>
+          ${origSubtext ? `<div class="text-[11px] font-semibold text-amber-900 mt-1">🔄 ${origSubtext}</div>` : ""}
+        </div>
       </button>
     `;
   }).join("");
@@ -5022,9 +5237,13 @@ function renderModal() {
                   `;
                 }
                 return `
-                  <li class="border-b border-stone-100 pb-1.5">
-                    <div class="font-semibold text-stone-800">${i.item} <span class="text-[#B85028] font-bold">(${i.amount})</span></div>
-                    <div class="text-[11px] text-stone-400">Aisle: ${i.aisle || "Pantry"} ${i.note ? `• ${i.note}` : ""}</div>
+                  <li class="border-b border-stone-100 pb-2">
+                    <div class="flex flex-wrap items-baseline gap-1.5">
+                      <span class="inline-block font-extrabold text-[#B85028] bg-[#fdf4f0] border border-[#B85028]/30 px-2 py-0.5 rounded-lg text-xs">${i.amount}</span>
+                      <span class="font-bold text-stone-900">${i.item}</span>
+                    </div>
+                    ${i.swappedFrom ? `<div class="text-[11px] font-semibold text-amber-900 mt-0.5">🔄 Original recipe: ${i.originalAmount ? i.originalAmount + " " : ""}${i.swappedFrom}</div>` : ""}
+                    <div class="text-[11px] text-stone-400 mt-0.5">Aisle: ${i.aisle || "Pantry"}${i.note && !i.swappedFrom ? ` • ${i.note}` : ""}</div>
                   </li>
                 `;
               }).join("")}
