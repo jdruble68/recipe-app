@@ -49,7 +49,7 @@ function getGeminiApiKey() {
 
 function getPreferredGeminiModels() {
   const custom = String(process.env.GEMINI_MODEL || "").trim();
-  const defaults = ["gemini-3.8-flash", "gemini-2.5-flash"];
+  const defaults = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-3.8-flash"];
   return custom ? [custom, ...defaults.filter(m => m !== custom)] : defaults;
 }
 
@@ -1581,17 +1581,19 @@ function extractJsonFromModelText(text) {
   }
 }
 
-async function sendGeminiGenerateRequest({ apiKey, model, parts, temperature, useLowThinking }) {
+async function sendGeminiGenerateRequest({ apiKey, model, parts, temperature, thinkingMode, timeoutMs = 45000 }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 90000);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   const generationConfig = {
     responseMimeType: "application/json",
     temperature
   };
-  if (useLowThinking) {
+  if (thinkingMode === "low") {
     generationConfig.thinkingConfig = { thinkingLevel: "LOW" };
+  } else if (thinkingMode === "off") {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
   }
 
   try {
@@ -1624,11 +1626,15 @@ async function callGeminiJson(parts, temperature = 0.3) {
     throw err;
   }
 
+  const hasImagePart = Array.isArray(parts) && parts.some(p => p && p.inlineData);
+  const perModelTimeoutMs = hasImagePart ? 60000 : 25000;
   const models = getPreferredGeminiModels();
   let lastError = null;
 
   for (const model of models) {
-    const supportsThinkingLevel = /gemini-3|gemini-4/i.test(model);
+    const thinkingMode = /gemini-3|gemini-4/i.test(model)
+      ? "low"
+      : (/gemini-2\.5/i.test(model) ? "off" : "none");
 
     try {
       let { apiRes, payload } = await sendGeminiGenerateRequest({
@@ -1636,17 +1642,19 @@ async function callGeminiJson(parts, temperature = 0.3) {
         model,
         parts,
         temperature,
-        useLowThinking: supportsThinkingLevel
+        thinkingMode,
+        timeoutMs: perModelTimeoutMs
       });
 
       // If a model doesn't accept thinkingConfig, retry immediately without it
-      if (!apiRes.ok && supportsThinkingLevel && apiRes.status === 400 && /thinking/i.test(payload?.error?.message || "")) {
+      if (!apiRes.ok && thinkingMode !== "none" && apiRes.status === 400 && /thinking/i.test(payload?.error?.message || "")) {
         ({ apiRes, payload } = await sendGeminiGenerateRequest({
           apiKey,
           model,
           parts,
           temperature,
-          useLowThinking: false
+          thinkingMode: "none",
+          timeoutMs: perModelTimeoutMs
         }));
       }
 
@@ -1654,10 +1662,14 @@ async function callGeminiJson(parts, temperature = 0.3) {
         const msg = payload?.error?.message || `Gemini API returned HTTP ${apiRes.status}`;
         const err = new Error(msg);
         err.status = apiRes.status;
-        // Try fallback model if this model ID is unavailable or retired
-        const isModelUnavailable = apiRes.status === 404 || /no longer available|not found|not supported/i.test(msg);
-        if (isModelUnavailable) {
-          err.isModelUnavailable = true;
+        // Try next fallback model if this model is unavailable, overloaded (503), rate-limited (429), or retired (404)
+        const shouldTryNextModel =
+          apiRes.status === 404 ||
+          apiRes.status === 429 ||
+          apiRes.status >= 500 ||
+          /no longer available|not found|not supported|high demand|overloaded|resource exhausted|quota|unavailable|try again later/i.test(msg);
+        if (shouldTryNextModel) {
+          err.shouldTryNextModel = true;
           lastError = err;
           continue;
         }
@@ -1672,9 +1684,10 @@ async function callGeminiJson(parts, temperature = 0.3) {
       return extractJsonFromModelText(text);
     } catch (err) {
       if (err.name === "AbortError") {
-        throw new Error("Gemini took longer than 90 seconds to respond. Please tap Extract/Scan once more.");
+        lastError = new Error(`Gemini model ${model} timed out after ${Math.round(perModelTimeoutMs / 1000)}s. Please try once more.`);
+        continue;
       }
-      if (err.isModelUnavailable) {
+      if (err.shouldTryNextModel || err.isModelUnavailable) {
         lastError = err;
         continue;
       }

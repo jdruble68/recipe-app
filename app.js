@@ -147,6 +147,7 @@ function getFreshStateForProfile(profile) {
     searchQuery: "",
     onlineSearchResults: [],
     isSearchingOnline: false,
+    isAskingGemini: false,
     activeRecipeModal: null,
     editingRecipeId: null,
     showDropdownManager: false,
@@ -326,6 +327,7 @@ let state = {
   searchQuery: "",
   onlineSearchResults: [],
   isSearchingOnline: false,
+  isAskingGemini: false,
   activeRecipeModal: null,
   editingRecipeId: null,
   showDropdownManager: false,
@@ -345,6 +347,8 @@ function applyLoadedData(parsed) {
     deletedRecipeIds: parsed.deletedRecipeIds || [],
     editedRecipes: parsed.editedRecipes || {},
     onlineSearchResults: state.onlineSearchResults,
+    isSearchingOnline: false,
+    isAskingGemini: false,
     editingRecipeId: null,
     showDropdownManager: false
   };
@@ -769,7 +773,7 @@ async function syncFromServerSilently() {
   if (document.hidden) return;
   const activeTag = document.activeElement?.tagName?.toLowerCase();
   if (activeTag === "input" || activeTag === "textarea" || activeTag === "select") return;
-  if (authStore.showModal || profileStore.showModal || state.editingRecipeId || state.showDropdownManager || cookModeStore.recipeId) return;
+  if (authStore.showModal || profileStore.showModal || state.editingRecipeId || state.showDropdownManager || cookModeStore.recipeId || state.isAskingGemini || state.isSearchingOnline) return;
 
   const activeProfile = getActiveProfile();
   try {
@@ -1569,10 +1573,14 @@ async function handleAskGeminiForRecipes(customPrompt = null) {
     ? `✨ Gemini is crafting recipes for "${promptQuery}" based on ${profile.name}'s plan...`
     : `✨ Gemini is analyzing ${profile.name}'s current week & favorites to suggest 3 new dinners...`);
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 45000);
+
   try {
     const res = await fetch(`${API_BASE}/api/gemini-discover-recipes`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
       body: JSON.stringify({
         promptQuery,
         currentWeekTitles,
@@ -1583,6 +1591,7 @@ async function handleAskGeminiForRecipes(customPrompt = null) {
         graceSwapLabel: graceSwap.label
       })
     });
+    clearTimeout(timeoutId);
     const data = await res.json();
     if (!data || !data.ok || !Array.isArray(data.results) || data.results.length === 0) {
       throw new Error(data?.error || "Gemini could not generate recipes right now.");
@@ -1590,7 +1599,11 @@ async function handleAskGeminiForRecipes(customPrompt = null) {
     state.onlineSearchResults = data.results;
     showToast(`✨ Gemini created ${data.results.length} tailored recipes for ${profile.name}!`);
   } catch (err) {
-    showToast("⚠️ " + err.message);
+    clearTimeout(timeoutId);
+    const msg = err.name === "AbortError"
+      ? "Gemini took too long to respond—please click ✨ Ask Gemini once more!"
+      : err.message;
+    showToast("⚠️ " + msg);
   } finally {
     state.isAskingGemini = false;
     renderApp();
