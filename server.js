@@ -47,10 +47,16 @@ function getGeminiApiKey() {
   return String(process.env.GEMINI_API_KEY || "").trim();
 }
 
-function getPreferredGeminiModels() {
+function getPreferredGeminiModels({ preferFast = false } = {}) {
   const custom = String(process.env.GEMINI_MODEL || "").trim();
+  const fastDefaults = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-3.8-flash"];
   const defaults = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-3.8-flash"];
-  return custom ? [custom, ...defaults.filter(m => m !== custom)] : defaults;
+  const base = preferFast ? fastDefaults : defaults;
+  if (!custom) return base;
+  if (preferFast) {
+    return [...base.filter(m => m !== custom), custom];
+  }
+  return [custom, ...base.filter(m => m !== custom)];
 }
 
 let dbPool = null;
@@ -1618,7 +1624,7 @@ async function sendGeminiGenerateRequest({ apiKey, model, parts, temperature, th
   }
 }
 
-async function callGeminiJson(parts, temperature = 0.3) {
+async function callGeminiJson(parts, temperature = 0.3, options = {}) {
   const apiKey = getGeminiApiKey();
   if (!apiKey) {
     const err = new Error("GEMINI_API_KEY is not configured on the server. Add GEMINI_API_KEY in Railway Variables (or local .env) to enable photo scanning and meal generation.");
@@ -1627,8 +1633,8 @@ async function callGeminiJson(parts, temperature = 0.3) {
   }
 
   const hasImagePart = Array.isArray(parts) && parts.some(p => p && p.inlineData);
-  const perModelTimeoutMs = hasImagePart ? 60000 : 25000;
-  const models = getPreferredGeminiModels();
+  const perModelTimeoutMs = options.timeoutMs || (hasImagePart ? 60000 : 18000);
+  const models = getPreferredGeminiModels({ preferFast: Boolean(options.preferFast) });
   let lastError = null;
 
   for (const model of models) {
@@ -1983,7 +1989,7 @@ Return ONLY valid JSON with this exact structure:
   ]
 }`;
 
-  const parsed = await callGeminiJson([{ text: prompt }], 0.5);
+  const parsed = await callGeminiJson([{ text: prompt }], 0.5, { preferFast: true, timeoutMs: 16000 });
   const rawList = Array.isArray(parsed?.results) ? parsed.results : (Array.isArray(parsed?.recipes) ? parsed.recipes : []);
   return rawList.slice(0, 6).map(r => ({
     title: String(r?.title || "Chef Inspired Family Dinner").trim(),
