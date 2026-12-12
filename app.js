@@ -2671,20 +2671,29 @@ function renderGroceryView() {
       </form>
     </div>
 
-    <!-- Mom's Label-Checking Cheat Sheet for This Week -->
-    <div class="bg-slate-50 border border-slate-200 rounded-2xl p-5 mb-6">
-      <h3 class="font-bold text-[#33415C] text-base flex items-center gap-2 mb-3">
-        <span>🛡️</span> ${isDawn ? "Mom's Hidden Gluten & Dairy Label Guide for This Week's Meals" : "Ingredient & Swap Notes for This Week's Meals"}
-      </h3>
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-        ${safetyTips.map(st => `
-          <div class="bg-white/90 rounded-xl p-3 border border-slate-200/80 text-xs">
-            <span class="font-bold text-[#33415C]">${st.day} (${st.title}):</span>
-            <p class="text-stone-700 mt-0.5">${st.tip}</p>
+    <!-- Collapsible Label-Checking Cheat Sheet (Collapsed by default so Shopping List is immediate!) -->
+    ${safetyTips.length > 0 ? `
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 mb-5">
+        <div class="flex items-center justify-between gap-3 cursor-pointer" onclick="state.showLabelGuide = !state.showLabelGuide; renderApp();">
+          <h3 class="font-bold text-[#33415C] text-xs sm:text-sm flex items-center gap-2">
+            <span>🛡️</span> ${isDawn ? "Hidden Gluten & Dairy Label Guide for This Week's Meals" : "Ingredient & Swap Notes for This Week's Meals"} (${safetyTips.length})
+          </h3>
+          <button type="button" class="text-xs font-bold bg-white border border-slate-200 hover:bg-slate-100 text-[#33415C] px-3 py-1 rounded-xl shrink-0">
+            ${state.showLabelGuide ? "Hide Guide ▲" : "Show Guide ▼"}
+          </button>
+        </div>
+        ${state.showLabelGuide ? `
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3 pt-3 border-t border-slate-200/80">
+            ${safetyTips.map(st => `
+              <div class="bg-white/90 rounded-xl p-3 border border-slate-200/80 text-xs">
+                <span class="font-bold text-[#33415C]">${st.day} (${st.title}):</span>
+                <p class="text-stone-700 mt-0.5">${st.tip}</p>
+              </div>
+            `).join("")}
           </div>
-        `).join("")}
+        ` : ""}
       </div>
-    </div>
+    ` : ""}
 
     <!-- Aisles Grid -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
