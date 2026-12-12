@@ -145,7 +145,7 @@ function getFreshStateForProfile(profile) {
     recipeFilter: "all",
     categoryFilter: "all",
     searchQuery: "",
-    onlineSearchResults: [...OFFLINE_CHEF_CATALOG],
+    onlineSearchResults: [],
     isSearchingOnline: false,
     activeRecipeModal: null,
     editingRecipeId: null,
@@ -324,7 +324,7 @@ let state = {
   recipeFilter: "all", // all | regulars | pioneer | hse | fish | low | potato
   categoryFilter: "all", // all | chicken | beef | pork | seafood | pasta | soup | salad | vegetarian
   searchQuery: "",
-  onlineSearchResults: [...OFFLINE_CHEF_CATALOG],
+  onlineSearchResults: [],
   isSearchingOnline: false,
   activeRecipeModal: null,
   editingRecipeId: null,
@@ -1379,6 +1379,7 @@ function saveAllMultiImportedRecipes() {
   const count = list.length;
   socialImportState.multiRecipes = [];
   socialImportState.multiChef = "";
+  state.onlineSearchResults = [];
   saveState();
   renderApp();
   showToast(`📚 Saved all ${count} recipes to your Recipe Box!`);
@@ -1387,6 +1388,16 @@ function saveAllMultiImportedRecipes() {
 function dismissMultiImportedBanner() {
   socialImportState.multiRecipes = [];
   socialImportState.multiChef = "";
+  state.onlineSearchResults = [];
+  renderApp();
+}
+
+function clearOnlineSearchResults() {
+  state.onlineSearchResults = [];
+  socialImportState.multiRecipes = [];
+  socialImportState.multiChef = "";
+  const input = document.getElementById("online-search-input");
+  if (input) input.value = "";
   renderApp();
 }
 
@@ -2892,12 +2903,12 @@ function renderConverterAndLibraryView() {
                 </button>
               </div>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-2 mt-2">
+            <div class="flex flex-wrap items-center justify-between gap-2.5 mt-3 pt-2.5 border-t border-slate-200/70">
               <p class="text-[11px] text-[#33415C]/75">
                 Extracts ingredients & applies ${profile.name} swaps automatically.
               </p>
-              <button type="button" onclick="toggleSocialCaptionBox()" class="text-[11px] font-extrabold text-[#B85028] hover:underline">
-                ${socialImportState.open ? "▲ Hide Caption/Screenshot Box" : "📱 IG Blocked? Paste Caption / Screenshot"}
+              <button type="button" onclick="toggleSocialCaptionBox()" class="text-xs sm:text-sm font-extrabold bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/40 px-3.5 py-2 rounded-xl shadow-2xs transition flex items-center gap-1.5">
+                ${socialImportState.open ? "▲ Hide Caption / Screenshot Box" : "📱 IG Blocked? Paste Caption / Screenshot"}
               </button>
             </div>
           </form>
@@ -2969,58 +2980,67 @@ function renderConverterAndLibraryView() {
           </form>
         ` : ""}
 
-        <!-- Search / Carousel Results Grid -->
-        <div class="bg-stone-100/80 border border-stone-200/90 rounded-2xl p-3 space-y-3">
-          ${socialImportState.multiRecipes && socialImportState.multiRecipes.length > 1 ? `
-            <div class="bg-emerald-50 border border-emerald-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div>
-                <div class="text-xs sm:text-sm font-extrabold text-emerald-950">
-                  🎉 Found ${socialImportState.multiRecipes.length} Recipes in That Carousel (${escapeHtml(socialImportState.multiChef)})!
+        <!-- Search / Carousel Results Grid (Only shown when actively searching or importing a multi-recipe carousel!) -->
+        ${state.onlineSearchResults && state.onlineSearchResults.length > 0 ? `
+          <div class="bg-stone-100/80 border border-stone-200/90 rounded-2xl p-3.5 space-y-3 mt-2">
+            ${socialImportState.multiRecipes && socialImportState.multiRecipes.length > 1 ? `
+              <div class="bg-emerald-50 border border-emerald-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div>
+                  <div class="text-xs sm:text-sm font-extrabold text-emerald-950">
+                    🎉 Found ${socialImportState.multiRecipes.length} Recipes in That Carousel (${escapeHtml(socialImportState.multiChef)})!
+                  </div>
+                  <p class="text-[11px] text-emerald-800 mt-0.5">
+                    Save all ${socialImportState.multiRecipes.length} at once, or click <strong>+ Pull & View</strong> on just the ones you want below.
+                  </p>
                 </div>
-                <p class="text-[11px] text-emerald-800 mt-0.5">
-                  Save all ${socialImportState.multiRecipes.length} at once, or click <strong>+ Pull & View</strong> on just the ones you want below.
-                </p>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button type="button" onclick="saveAllMultiImportedRecipes()" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold px-4 py-2 rounded-xl shadow-xs transition">
+                    ✨ Save All ${socialImportState.multiRecipes.length} to Recipe Box
+                  </button>
+                  <button type="button" onclick="dismissMultiImportedBanner()" class="text-xs font-bold text-emerald-900/70 hover:text-emerald-950 px-2">✕ Clear</button>
+                </div>
               </div>
-              <div class="flex items-center gap-2 shrink-0">
-                <button type="button" onclick="saveAllMultiImportedRecipes()" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold px-4 py-2 rounded-xl shadow-xs transition">
-                  ✨ Save All ${socialImportState.multiRecipes.length} to Recipe Box
-                </button>
-                <button type="button" onclick="dismissMultiImportedBanner()" class="text-xs font-bold text-emerald-900/70 hover:text-emerald-950 px-2">✕</button>
+            ` : `
+              <div class="flex items-center justify-between px-1">
+                <span class="text-xs font-extrabold uppercase tracking-wider text-stone-600">🔍 Search Results (${state.onlineSearchResults.length})</span>
+                <button type="button" onclick="clearOnlineSearchResults()" class="text-xs font-bold text-stone-600 hover:text-red-700 bg-white border border-stone-300 px-3 py-1 rounded-lg transition">✕ Clear Results</button>
               </div>
+            `}
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[420px] overflow-y-auto pr-1">
+              ${searchResultsHtml}
             </div>
-          ` : ""}
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[420px] overflow-y-auto pr-1">
-            ${searchResultsHtml}
           </div>
-        </div>
+        ` : ""}
       </div>
     </div>
 
     <!-- Section 2: Full Recipe Library -->
     <div class="bg-white rounded-3xl border border-stone-300/90 p-6 shadow-md">
-      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
-        <div>
-          <div class="flex items-center gap-3">
-            <h3 class="text-xl font-extrabold text-stone-900">${isDawn ? "Dawn's Saved Family Recipe Box" : `${profile.name} Recipe Box`} (${filtered.length})</h3>
-            <button onclick="openDropdownManager()" class="text-xs bg-stone-800 hover:bg-stone-900 text-white font-bold px-3 py-1.5 rounded-xl">
-              📋 Manage Dropdown List
-            </button>
-            ${state.deletedRecipeIds.length > 0 ? `
-              <button onclick="restoreDefaultRecipes()" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold px-3 py-1.5 rounded-xl">
-                ↺ Restore ${state.deletedRecipeIds.length} Removed
+      <div class="flex flex-col gap-4 mb-5">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <h3 class="text-xl font-extrabold text-stone-900">${isDawn ? "Dawn's Saved Family Recipe Box" : `${profile.name} Recipe Box`} (${filtered.length})</h3>
+              <button onclick="openDropdownManager()" class="text-xs bg-stone-800 hover:bg-stone-900 text-white font-bold px-3 py-1.5 rounded-xl">
+                📋 Manage Dropdown List
               </button>
-            ` : ""}
+              ${state.deletedRecipeIds.length > 0 ? `
+                <button onclick="restoreDefaultRecipes()" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold px-3 py-1.5 rounded-xl">
+                  ↺ Restore ${state.deletedRecipeIds.length} Removed
+                </button>
+              ` : ""}
+            </div>
+            <p class="text-xs text-stone-500 mt-1">This list powers every recipe dropdown in the app. Click <strong>✏️ Edit</strong> to customize any meal or <strong>🗑️ Remove</strong> to take it off the dropdown list.</p>
           </div>
-          <p class="text-xs text-stone-500 mt-1">This list powers every recipe dropdown in the app. Click <strong>✏️ Edit</strong> to customize any meal or <strong>🗑️ Remove</strong> to take it off the dropdown list.</p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button onclick="state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700'}">All (${state.recipes.length})</button>
-          <button onclick="state.recipeFilter='regulars'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900'}">❤️ ${isDawn ? "Dawn's Regulars & Custom" : "Family Regulars & Custom"}</button>
-          ${isDawn || d.seafoodSwapBar ? `<button onclick="state.recipeFilter='fish'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'fish' ? 'bg-sky-800 text-white' : 'bg-sky-100 text-sky-900'}">🐟 Seasoned Salmon & Shrimp (+ Grace Swap)</button>` : ""}
-          <button onclick="state.recipeFilter='pioneer'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'pioneer' ? 'bg-[#33415C] text-white' : 'bg-[#fdf4f0] text-[#33415C]'}">🤠 Pioneer Woman</button>
-          <button onclick="state.recipeFilter='hse'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'hse' ? 'bg-rose-800 text-white' : 'bg-rose-100 text-rose-900'}">✨ How Sweet Eats</button>
-          <button onclick="state.recipeFilter='low'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'low' ? 'bg-[#33415C] text-white' : 'bg-emerald-100 text-emerald-900'}">⚡ Slow Cooker / Zero Energy</button>
-          <button onclick="state.recipeFilter='potato'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'potato' ? 'bg-[#33415C] text-white' : 'bg-orange-100 text-orange-900'}">🍠 Sweet Potato Split</button>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700'}">All (${state.recipes.length})</button>
+            <button onclick="state.recipeFilter='regulars'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900'}">❤️ ${isDawn ? "Dawn's Regulars & Custom" : "Family Regulars & Custom"}</button>
+            ${isDawn || d.seafoodSwapBar ? `<button onclick="state.recipeFilter='fish'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'fish' ? 'bg-sky-800 text-white' : 'bg-sky-100 text-sky-900'}">🐟 Seasoned Salmon & Shrimp (+ Grace Swap)</button>` : ""}
+            <button onclick="state.recipeFilter='pioneer'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'pioneer' ? 'bg-[#33415C] text-white' : 'bg-[#fdf4f0] text-[#33415C]'}">🤠 Pioneer Woman</button>
+            <button onclick="state.recipeFilter='hse'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'hse' ? 'bg-rose-800 text-white' : 'bg-rose-100 text-rose-900'}">✨ How Sweet Eats</button>
+            <button onclick="state.recipeFilter='low'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'low' ? 'bg-[#33415C] text-white' : 'bg-emerald-100 text-emerald-900'}">⚡ Slow Cooker / Zero Energy</button>
+            <button onclick="state.recipeFilter='potato'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'potato' ? 'bg-[#33415C] text-white' : 'bg-orange-100 text-orange-900'}">🍠 Sweet Potato Split</button>
+          </div>
         </div>
 
         <div class="w-full pt-3 border-t border-stone-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
