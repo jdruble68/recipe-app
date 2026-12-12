@@ -1387,15 +1387,160 @@ function applyDietarySwapsToIngredient(ingObj, recipeTitle = "") {
   };
 }
 
+function upgradeSparseCookingSteps(recipe) {
+  if (!recipe || !Array.isArray(recipe.steps)) return recipe.steps || [];
+  const rawSteps = recipe.steps.map(s => String(s || "").trim()).filter(Boolean);
+  const joined = rawSteps.join(" ");
+  const isPlaceholder = rawSteps.length <= 1 && /Follow recipe preparation|Prepare and cook using|Cook using Dawn/i.test(joined);
+  const isBriefCarousel = rawSteps.length <= 3 && joined.length < 185;
+
+  if (!isPlaceholder && !isBriefCarousel) return rawSteps;
+
+  const t = String(recipe.title || "").toLowerCase();
+  if (/italian meatloaf/.test(t)) {
+    return [
+      "Preheat oven to 350°F (175°C) and line a rimmed baking sheet or 9x5-inch loaf pan with foil.",
+      "Soak the 6 slices of bread in 1 cup milk (or unsweetened plain oat milk) in a large bowl for 5 minutes until soft, then mash with a fork.",
+      "Add 2 lbs ground beef, 1 cup grated cheese (or DF shreds), 4 beaten eggs, 1/3 cup minced parsley, 1 tbsp Italian seasoning, 1 tsp salt, and 1/2 tsp black pepper. Mix gently with your hands just until combined and shape into a firm loaf.",
+      "Lay the 12 thin slices of pancetta or bacon across the top of the meatloaf to cover it completely.",
+      "In a bowl, whisk together 2 cans drained diced tomatoes (or 1.5 cups marinara), 1/4 cup brown sugar, 1 tsp dry mustard, 1 pinch cayenne pepper, and 5 dashes Worcestershire sauce. Spoon half the sauce over the meatloaf.",
+      "Bake at 350°F for 45 minutes, spoon the remaining tomato glaze over the top, and bake for 15-20 minutes more until the center reaches 160°F. Rest 10 minutes before slicing."
+    ];
+  }
+  if (/chicken wild rice soup/.test(t)) {
+    return [
+      "Heat 2 tbsp butter (or olive oil) in a large Dutch oven or soup pot over medium heat. Add diced onion, carrots, celery, and minced garlic; sauté for 6 minutes until softened.",
+      "Stir in 1.5 lbs boneless skinless chicken breasts, 1 cup uncooked wild rice blend, 6 cups chicken broth, 1 tsp dried thyme, 1/2 tsp rosemary, salt, and black pepper.",
+      "Bring to a boil, then reduce heat to low, cover tightly, and simmer for 35-40 minutes until the wild rice is tender and chicken reaches 165°F.",
+      "Remove chicken to a cutting board, shred into bite-size pieces with two forks, and return to the pot.",
+      "Stir in 1 cup milk or cream (or unsweetened plain oat milk mixed with 1 tbsp GF flour for thickness) and simmer 5 minutes until creamy and heated through."
+    ];
+  }
+  if (/broccoli cheddar.*soup/.test(t)) {
+    return [
+      "Melt 3 tbsp butter (or plant butter) in a large soup pot over medium heat. Add 1 diced onion and 2 cloves minced garlic; cook for 5 minutes until translucent.",
+      "Whisk in 3 tbsp flour (or GF 1-to-1 flour) and cook 1 minute, then slowly whisk in 4 cups chicken broth and 1.5 cups milk (or unsweetened plain oat milk).",
+      "Add 1.5 lbs bite-size cubed or shredded chicken, 4 cups chopped broccoli florets, 1 cup shredded carrots, 1/2 tsp smoked paprika, salt, and black pepper.",
+      "Bring to a gentle simmer and cook for 15-18 minutes until the broccoli is fork-tender and the chicken is cooked through.",
+      "Reduce heat to low and gradually stir in 2 cups shredded cheddar cheese (or dairy-free cheddar shreds) until melted and velvety."
+    ];
+  }
+  if (/chicken taco soup/.test(t)) {
+    return [
+      "Heat 1 tbsp olive oil in a large soup pot over medium-high heat. Add 1 diced onion, 1 diced bell pepper, and 2 tbsp taco seasoning; sauté for 5 minutes.",
+      "Add 1.5 lbs chicken breasts (or thighs), 4 cups chicken broth, 1 can (15 oz) black beans (rinsed), 1 can (15 oz) sweet corn, and 1 can (14.5 oz) fire-roasted diced tomatoes.",
+      "Bring to a boil, reduce heat to medium-low, cover, and simmer for 20-25 minutes until the chicken is tender and shreds easily.",
+      "Shred the chicken with two forks right in the pot, stir in the juice of 1 fresh lime and chopped cilantro, and simmer 5 minutes more. Serve with tortilla strips and diced avocado."
+    ];
+  }
+  if (/stuffed pepper soup/.test(t)) {
+    return [
+      "In a large Dutch oven or soup pot over medium-high heat, brown 1.5 lbs lean ground beef or turkey with 1 diced onion and 3 cloves minced garlic for 7-8 minutes; drain excess fat.",
+      "Stir in 2 diced bell peppers (1 red, 1 green), 1 can (15 oz) diced tomatoes, 2 cups marinara or tomato sauce, 4 cups beef or chicken broth, and 1.5 tsp Italian seasoning.",
+      "Add 3/4 cup uncooked long-grain white or jasmine rice, bring to a boil, then lower heat, cover, and simmer for 20-22 minutes until the rice and bell peppers are tender.",
+      "Season with salt and black pepper to taste and ladle into warm bowls."
+    ];
+  }
+  if (/cheeseburger soup/.test(t)) {
+    return [
+      "Brown 1.5 lbs lean ground beef or turkey with 1 diced onion, 2 diced carrots, and 2 diced celery stalks in a large pot over medium-high heat for 8 minutes; drain excess fat.",
+      "Add 3 peeled and diced potatoes, 4 cups chicken or beef broth, 1 tsp garlic powder, salt, and black pepper. Bring to a boil, cover, and simmer for 15 minutes until potatoes are fork-tender.",
+      "Whisk 3 tbsp flour (or GF 1-to-1 flour) into 1.5 cups milk (or unsweetened plain oat milk), pour into the simmering soup, and stir for 4-5 minutes until thickened.",
+      "Turn heat to low and stir in 1.5 cups shredded cheddar cheese (or dairy-free cheddar) until smooth and melted."
+    ];
+  }
+
+  if (isPlaceholder) {
+    const ingSummary = (recipe.ingredients || []).slice(0, 6).map(i => `${i.amount ? i.amount + " " : ""}${i.item}`).join(", ");
+    return [
+      `Prep and measure all ingredients (${ingSummary || "see ingredient list"}). Preheat oven to 375°F or heat a large skillet/pot over medium-high heat.`,
+      "Cook the main protein and aromatics (onion, garlic, herbs) for 6-8 minutes until browned and fragrant.",
+      "Add the sauces, broth, or remaining ingredients and bake or simmer for 20-25 minutes until tender and cooked through.",
+      "Taste and adjust seasoning before serving warm. (Tip: Tap '✨ Expand Detailed Steps' above to generate full step-by-step chef instructions!)"
+    ];
+  }
+
+  return rawSteps;
+}
+
 function reEvaluateAllRecipeSwaps() {
   if (!state || !Array.isArray(state.recipes)) return;
   state.recipes = state.recipes.map(r => {
-    if (!Array.isArray(r.ingredients)) return r;
+    const upgradedSteps = upgradeSparseCookingSteps(r);
+    if (!Array.isArray(r.ingredients)) return { ...r, steps: upgradedSteps };
     return {
       ...r,
+      steps: upgradedSteps,
       ingredients: r.ingredients.map(ing => applyDietarySwapsToIngredient(ing, r.title))
     };
   });
+}
+
+let isEnrichingRecipeId = null;
+async function enrichRecipeCookingDetails(recipeId) {
+  const r = getRecipeById(recipeId);
+  if (!r || isEnrichingRecipeId) return;
+
+  isEnrichingRecipeId = recipeId;
+  renderModal();
+  showToast(`✨ Gemini is writing full cooking temperatures, times & measurements for "${r.title}"...`);
+
+  try {
+    const currentIngs = (r.ingredients || [])
+      .filter(i => !i.isGraceSwap)
+      .map(i => `${i.originalAmount || i.amount || ""} ${i.originalItem || i.item || ""}`.trim());
+
+    const res = await fetch(`${API_BASE}/api/enrich-recipe-details`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: r.title,
+        ingredients: currentIngs,
+        steps: r.steps || [],
+        dietary: getActiveDietary()
+      })
+    });
+    const data = await res.json();
+    if (!data || !data.ok || !Array.isArray(data.steps) || data.steps.length === 0) {
+      throw new Error(data?.error || "Could not expand cooking steps right now.");
+    }
+
+    const updatedIngs = Array.isArray(data.ingredients) && data.ingredients.length >= 3
+      ? data.ingredients.map(line => parseAndConvertIngredientLine(line, r.title))
+      : r.ingredients;
+
+    if (r.hasFishSwap && !updatedIngs.some(i => i.isGraceSwap)) {
+      updatedIngs.splice(1, 0, {
+        item: "Grace's Swap Protein (Chicken Tenders)",
+        amount: "1/2 lb",
+        aisle: "Meat & Poultry",
+        note: "Grace's No-Seafood Swap",
+        isGraceSwap: true
+      });
+    }
+
+    const updated = {
+      ...r,
+      prepTime: data.prepTime || r.prepTime,
+      cookTime: data.cookTime || r.cookTime,
+      ingredients: updatedIngs,
+      steps: data.steps
+    };
+
+    const idx = state.recipes.findIndex(item => item.id === recipeId);
+    if (idx >= 0) state.recipes[idx] = updated;
+    if (!state.editedRecipes) state.editedRecipes = {};
+    state.editedRecipes[recipeId] = updated;
+
+    saveState();
+    renderApp();
+    showToast(`✅ Updated "${r.title}" with ${data.steps.length} detailed cooking steps!`);
+  } catch (err) {
+    showToast("⚠️ " + err.message);
+  } finally {
+    isEnrichingRecipeId = null;
+    renderModal();
+  }
 }
 
 function detectSeafoodInIngredients(ingLines) {
@@ -4981,7 +5126,12 @@ function renderCookModeModal() {
             ${ingRowsHtml}
           </div>
           <div class="md:col-span-7 space-y-3">
-            <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500 mb-2">🔥 Tap Steps to Mark Complete</h3>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500">🔥 Tap Steps to Mark Complete</h3>
+              <button type="button" onclick="enrichRecipeCookingDetails('${r.id}')" ${isEnrichingRecipeId === r.id ? "disabled" : ""} class="text-[11px] font-extrabold bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 px-2.5 py-1 rounded-xl transition">
+                ${isEnrichingRecipeId === r.id ? "⏳ Writing Detailed Steps..." : "✨ Get Detailed Chef Steps & Timers"}
+              </button>
+            </div>
             ${stepRowsHtml}
           </div>
         </div>
@@ -5259,7 +5409,12 @@ function renderModal() {
               `).join("")}
             </ul>
 
-            <h3 class="font-bold text-stone-900 text-sm uppercase tracking-wider mb-2.5">👩‍🍳 Simple Cooking Steps</h3>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <h3 class="font-bold text-stone-900 text-sm uppercase tracking-wider">👩‍🍳 Detailed Cooking Steps</h3>
+              <button type="button" onclick="enrichRecipeCookingDetails('${r.id}')" ${isEnrichingRecipeId === r.id ? "disabled" : ""} class="text-[11px] font-extrabold bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 px-2.5 py-1 rounded-xl transition">
+                ${isEnrichingRecipeId === r.id ? "⏳ Expanding..." : "✨ Expand Detailed Steps"}
+              </button>
+            </div>
             <ol class="space-y-2.5 text-sm text-stone-700 list-decimal list-inside">
               ${r.steps.map(s => `<li class="leading-relaxed">${s}</li>`).join("")}
             </ol>

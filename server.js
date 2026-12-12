@@ -921,16 +921,45 @@ function extractInstructions(inst) {
     for (const item of inst) {
       if (typeof item === "string") {
         steps.push(decodeHtmlEntities(item.replace(/<[^>]+>/g, "").trim()));
+      } else if (Array.isArray(item)) {
+        steps.push(...extractInstructions(item));
       } else if (item && typeof item === "object") {
         if (item.text) {
           steps.push(decodeHtmlEntities(String(item.text).replace(/<[^>]+>/g, "").trim()));
+        } else if (item.description && !item.itemListElement) {
+          steps.push(decodeHtmlEntities(String(item.description).replace(/<[^>]+>/g, "").trim()));
         } else if (item.itemListElement) {
           steps.push(...extractInstructions(item.itemListElement));
+        } else if (item.steps) {
+          steps.push(...extractInstructions(item.steps));
         }
       }
     }
     return steps.filter(Boolean);
   }
+  if (typeof inst === "object") {
+    if (inst.text) return [decodeHtmlEntities(String(inst.text).replace(/<[^>]+>/g, "").trim())];
+    if (inst.itemListElement) return extractInstructions(inst.itemListElement);
+    if (inst.steps) return extractInstructions(inst.steps);
+  }
+  return [];
+}
+
+function extractStepsFromHtmlBody(html) {
+  // Look for ordered lists or step containers in the page HTML
+  const olBlocks = [...html.matchAll(/<ol[^>]*>([\s\S]*?)<\/ol>/gi)];
+  for (const ol of olBlocks) {
+    const items = [...ol[1].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)]
+      .map(m => decodeHtmlEntities(m[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()))
+      .filter(t => t.length > 25 && t.length < 700 && /\b(heat|bake|cook|preheat|mix|stir|whisk|combine|add|simmer|boil|roast|sear|brown|season|pour|chop|slice|dice|drain|serve|oven|skillet|pot|pan|minutes?|degrees|°F)\b/i.test(t));
+    if (items.length >= 2) return items.slice(0, 12);
+  }
+
+  const stepItems = [...html.matchAll(/<(?:li|div|p)[^>]*class=["'][^"']*(?:instruction|direction|step-body|recipe-step)[^"']*["'][^>]*>([\s\S]*?)<\/(?:li|div|p)>/gi)]
+    .map(m => decodeHtmlEntities(m[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()))
+    .filter(t => t.length > 25 && t.length < 700);
+  if (stepItems.length >= 2) return stepItems.slice(0, 12);
+
   return [];
 }
 
@@ -1140,8 +1169,9 @@ ${sourceUrl ? `Source URL: ${sourceUrl}\n` : ""}${slideHint ? `${slideHint}\n` :
 Task:
 1. Read BOTH the text caption AND all attached post/slide images carefully (many Instagram creators put recipes & macros on carousel slides, or share roundup posts like "5 Salads" or "5 High-Protein Soups"!).
 2. Extract EVERY distinct food/drink recipe present in the post/slides (up to 8 recipes). If there is only 1 recipe, return 1 item in "recipes". If the post is a roundup of multiple dishes (in the caption and/or across the slides), include ALL of them as separate items in "recipes"!
-3. Every ingredient line in "ingredients" MUST start with a specific, practical measurement quantity for 4-6 servings (e.g. "2 lbs boneless skinless chicken breast", "4 cups chicken broth", "1.5 cups wild rice", "2 medium carrots, diced", "1 cup shredded cheddar cheese") — NEVER return bare ingredient names without measurements! If the post or slide only lists dish names or brief summaries (like a "5 Cozy Soups" roundup), fill in complete, realistic, delicious chef measurements and step-by-step instructions so the family can shop and cook it immediately.
-4. Only set "hasRecipe" to false if there are NO recipe slides/screenshots AND the text has zero dish/ingredient info (e.g. purely a login wall).
+3. Every ingredient line in "ingredients" MUST start with a specific, practical measurement quantity for 4-6 servings (e.g. "2 lbs boneless skinless chicken breast", "4 cups chicken broth", "1.5 cups wild rice", "2 medium carrots, diced", "1 cup shredded cheddar cheese") — NEVER return bare ingredient names without measurements! If the post or slide only lists dish names or brief summaries (like a "5 Cozy Soups" roundup), fill in complete, realistic, delicious chef measurements.
+4. Every recipe's "steps" array MUST contain 4 to 6 thorough, step-by-step cooking instructions that include exact oven temperatures (e.g. 375°F / 400°F), pan/pot heat levels (medium-high, low simmer), cooking times in minutes (e.g. "simmer for 15-20 minutes" so Cook Mode's built-in timers activate!), and specific ingredient measurements right inside the steps (e.g. "Whisk in 4 cups chicken broth and 1 cup wild rice..."). NEVER return vague 1-line summaries like "Cook meat and add broth".
+5. Only set "hasRecipe" to false if there are NO recipe slides/screenshots AND the text has zero dish/ingredient info (e.g. purely a login wall).
 
 Return ONLY valid JSON matching this exact schema:
 {
@@ -1387,21 +1417,38 @@ async function scrapeRecipeFromUrl(targetUrl) {
           .map(i => decodeHtmlEntities(String(i).replace(/<[^>]+>/g, "").trim()))
           .filter(Boolean);
 
-        const steps = extractInstructions(recipeObj.recipeInstructions);
+        let steps = extractInstructions(recipeObj.recipeInstructions);
+        if (steps.length < 2) {
+          steps = extractStepsFromHtmlBody(html);
+        }
         let authorName = "";
         if (recipeObj.author) {
           const a = Array.isArray(recipeObj.author) ? recipeObj.author[0] : recipeObj.author;
           authorName = typeof a === "string" ? a : (a.name || "");
         }
 
+        const cleanTitle = decodeHtmlEntities(recipeObj.name || "Imported Recipe");
+        if (steps.length < 2 && getGeminiApiKey()) {
+          try {
+            const enriched = await parseUnstructuredRecipeWithGemini({
+              rawText: `Recipe Title: ${cleanTitle}\nIngredients:\n${ingredients.join("\n")}\n\nGenerate complete, detailed step-by-step cooking directions with exact temperatures, times, and ingredient quantities.`,
+              sourceUrl: targetUrl,
+              defaultChef: decodeHtmlEntities(authorName || new URL(targetUrl).hostname.replace(/^www\./, ""))
+            });
+            if (enriched && Array.isArray(enriched.steps) && enriched.steps.length >= 2) {
+              steps = enriched.steps;
+            }
+          } catch (_) {}
+        }
+
         return {
-          title: decodeHtmlEntities(recipeObj.name || "Imported Recipe"),
+          title: cleanTitle,
           chef: decodeHtmlEntities(authorName || new URL(targetUrl).hostname.replace(/^www\./, "")),
           sourceUrl: targetUrl,
           prepTime: parseIsoDuration(recipeObj.prepTime) || "15 min",
           cookTime: parseIsoDuration(recipeObj.cookTime || recipeObj.totalTime) || "25 min",
           ingredients,
-          steps: steps.length ? steps : ["Follow recipe preparation and cooking steps using the GF/DF swaps listed."]
+          steps: steps.length ? steps : ["Preheat oven or skillet over medium-high heat, season ingredients generously, and cook until tender and heated through."]
         };
       }
     } catch (_) {
@@ -1980,9 +2027,10 @@ Return ONLY valid JSON with this exact structure:
         "..."
       ],
       "steps": [
-        "Step 1...",
-        "Step 2...",
-        "Step 3..."
+        "Step 1 (include exact oven temp / heat level, ingredient measurements, and cooking time in minutes)...",
+        "Step 2 (include exact measurements, pan technique, and time in minutes)...",
+        "Step 3 (include finishing touches, doneness cues, and serving details)...",
+        "Step 4..."
       ]
     }
   ]
@@ -2656,6 +2704,68 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       res.writeHead(err.missingKey ? 400 : 200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: false, missingKey: !!err.missingKey, error: err.message }));
+    }
+    return;
+  }
+
+  // API 3b: Enrich / Expand Recipe Cooking Details & Measurements with Gemini
+  if (parsedUrl.pathname === "/api/enrich-recipe-details" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 512 * 1024);
+      const title = String(body?.title || "Family Dinner").trim();
+      const currentIngs = Array.isArray(body?.ingredients) ? body.ingredients : [];
+      const currentSteps = Array.isArray(body?.steps) ? body.steps : [];
+      const dietary = body?.dietary || { glutenFree: true, dairyFree: true, noSourCream: true };
+      const dietaryText = formatDietaryRulesForPrompt(dietary);
+
+      const prompt = `You are an expert executive chef expanding a recipe ("${title}") so a busy parent has crystal-clear, foolproof cooking details and exact ingredient measurements for 4-6 servings.
+
+Current Ingredients on card:
+${currentIngs.map(x => `- ${x}`).join("\n") || "- Standard ingredients for this dish"}
+
+Current Steps on card:
+${currentSteps.map((s, idx) => `${idx + 1}. ${s}`).join("\n") || "- None"}
+
+Household Dietary Preferences:
+- ${dietaryText}
+
+Task:
+1. Ensure every ingredient in "ingredients" starts with an exact, practical measurement (e.g. "2 lbs ground beef", "4 cups chicken broth", "1 cup wild rice", "2 medium carrots, diced", "1.5 tsp Italian seasoning"). Keep all existing ingredients and add any essential aromatics/seasonings needed so the dish turns out delicious.
+2. Write 5 to 6 thorough, step-by-step cooking instructions in "steps" that include:
+   - Exact oven preheat temperature (e.g. 375°F / 400°F) or stove heat level (medium-high heat, low simmer)
+   - Specific ingredient measurements right inside the sentences (so the cook doesn't have to look back and forth)
+   - Exact cooking/simmering/baking times in minutes (e.g. "simmer for 18-20 minutes" or "bake for 45 minutes" so Cook Mode's built-in countdown timers appear on each step!)
+   - Visual doneness cues (e.g. "until golden brown and internal temp reaches 165°F").
+
+Return ONLY valid JSON with this exact structure:
+{
+  "prepTime": "15 min",
+  "cookTime": "30 min",
+  "ingredients": [
+    "2 lbs ...",
+    "1 cup ..."
+  ],
+  "steps": [
+    "Step 1...",
+    "Step 2...",
+    "Step 3...",
+    "Step 4...",
+    "Step 5..."
+  ]
+}`;
+
+      const parsed = await callGeminiJson([{ text: prompt }], 0.3, { preferFast: true, timeoutMs: 22000 });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        ok: true,
+        prepTime: String(parsed?.prepTime || "").trim(),
+        cookTime: String(parsed?.cookTime || "").trim(),
+        ingredients: Array.isArray(parsed?.ingredients) ? parsed.ingredients.map(s => String(s || "").trim()).filter(Boolean) : [],
+        steps: Array.isArray(parsed?.steps) ? parsed.steps.map(s => String(s || "").trim()).filter(Boolean) : []
+      }));
+    } catch (err) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
     }
     return;
   }
