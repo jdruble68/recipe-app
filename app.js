@@ -897,17 +897,19 @@ function getRecipeVideoAndSourceInfo(recipe) {
     : extractFirstUrlFromText(recipe.cookbookNote || "");
   if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return null;
 
-  // 1. Instagram Reel / Post / TV
+  // 1. Instagram Reel / Post / TV (Instagram blocks cross-site iframe login, so open clean Reel URL directly in popup/app!)
   const igMatch = rawUrl.match(/instagram\.com\/(?:[^/]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/i);
   if (igMatch) {
     const kind = igMatch[1].toLowerCase() === "reels" ? "reel" : igMatch[1].toLowerCase();
     const code = igMatch[2];
+    const cleanIgUrl = `https://www.instagram.com/${kind}/${code}/`;
     return {
-      url: rawUrl,
+      url: cleanIgUrl,
       platform: "Instagram Reel / Video",
       buttonLabel: "🎬 Watch Instagram Video",
       isVideo: true,
-      embedUrl: `https://www.instagram.com/${kind}/${code}/embed/`
+      openInPopup: true,
+      embedUrl: null
     };
   }
 
@@ -949,6 +951,28 @@ function getRecipeVideoAndSourceInfo(recipe) {
 function toggleCookModeVideo() {
   cookModeStore.showVideo = !cookModeStore.showVideo;
   renderModal();
+}
+
+function openExternalVideoViewer(url) {
+  if (!url) return;
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "") || window.innerWidth < 768;
+  if (!isMobile) {
+    // Open a sleek floating side-by-side video window on desktop/laptop so Cook Mode stays visible!
+    const w = 430;
+    const h = 760;
+    const left = Math.max(20, window.screenX + window.outerWidth - w - 40);
+    const top = Math.max(20, window.screenY + 60);
+    const win = window.open(
+      url,
+      "ft_recipe_video",
+      `width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`
+    );
+    if (win) {
+      win.focus();
+      return;
+    }
+  }
+  window.open(url, "_blank", "noopener");
 }
 
 function pushOverlayHistoryState() {
@@ -5352,9 +5376,9 @@ function renderCookModeModal() {
                 ${cookModeStore.showVideo ? "▲ Hide Video" : mediaInfo.buttonLabel}
               </button>
             ` : `
-              <a href="${escapeHtml(mediaInfo.url)}" target="_blank" rel="noopener" class="text-xs font-extrabold px-3 py-2 rounded-xl border bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border-[#B85028]/40 transition flex items-center gap-1.5">
+              <button type="button" onclick="openExternalVideoViewer('${escapeHtml(mediaInfo.url)}')" class="text-xs font-extrabold px-3 py-2 rounded-xl border bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border-[#B85028]/40 transition flex items-center gap-1.5">
                 ${mediaInfo.buttonLabel} ↗
-              </a>
+              </button>
             `) : ""}
             <div class="inline-flex items-center gap-1 bg-white border border-stone-300 rounded-xl px-2 py-1">
               <span class="text-[10px] font-extrabold uppercase text-stone-500 mr-0.5">Serves:</span>
@@ -5607,7 +5631,7 @@ function renderModal() {
           <div>
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">${r.energyLabel}</span>
-              ${recipeMediaInfo ? `<a href="${escapeHtml(recipeMediaInfo.url)}" target="_blank" rel="noopener" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-amber-100 hover:bg-[#B85028] text-amber-950 hover:text-white transition">${recipeMediaInfo.buttonLabel} ↗</a>` : ""}
+              ${recipeMediaInfo ? `<button type="button" onclick="openExternalVideoViewer('${escapeHtml(recipeMediaInfo.url)}')" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-amber-100 hover:bg-[#B85028] text-amber-950 hover:text-white transition">${recipeMediaInfo.buttonLabel} ↗</button>` : ""}
             </div>
             <h2 class="text-2xl font-extrabold text-stone-900 mt-2">${r.title}</h2>
             <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500 mt-1.5">
