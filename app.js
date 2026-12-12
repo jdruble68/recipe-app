@@ -4956,11 +4956,11 @@ function renderApp() {
   const isDawn = getActiveProfile().id === "dawn";
   const navTabs = [
     { id: "planner", label: isDawn ? "📅 Dawn's Plan" : "📅 Weekly Plan" },
-    { id: "grocery", label: "🛒 Grocery List" },
-    { id: "helpers", label: "🤝 Prep Tasks" },
     { id: "converter", label: "📚 Recipe Box & Search" },
     { id: "create", label: "✨ Create Recipe" },
-    { id: "fridge", label: "📸 Fridge to Meals" }
+    { id: "fridge", label: "📸 Fridge to Meals" },
+    { id: "grocery", label: "🛒 Grocery List" },
+    { id: "helpers", label: "🤝 Prep Tasks" }
   ];
 
   const navEl = document.getElementById("nav-tabs");
