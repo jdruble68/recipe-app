@@ -1697,7 +1697,7 @@ function handleImportedRecipesBatch(recipesList, targetDay = "none") {
   socialImportState.multiRecipes = recipesList;
   socialImportState.multiChef = recipesList[0].chef || "Carousel Post";
   state.onlineSearchResults = recipesList;
-  state.activeTab = "converter";
+  state.activeTab = "search";
   renderApp();
   showToast(`🎉 Found ${recipesList.length} recipes in that post! Save all ${recipesList.length} or pick individual cards below.`);
 }
@@ -1714,6 +1714,7 @@ function saveAllMultiImportedRecipes() {
   socialImportState.multiRecipes = [];
   socialImportState.multiChef = "";
   state.onlineSearchResults = [];
+  state.activeTab = "converter";
   saveState();
   renderApp();
   showToast(`📚 Saved all ${count} recipes to your Recipe Box!`);
@@ -1756,7 +1757,7 @@ async function importFromUrlDirect(rawInput, targetDay = "none") {
         socialImportState.sourceUrl = extractedUrl;
         socialImportState.targetDay = targetDay;
         socialImportState.infoBanner = data.error || "Instagram hid the caption behind login — paste the copied caption or upload a screenshot right here!";
-        state.activeTab = "converter";
+        state.activeTab = "search";
         renderApp();
         showToast("📱 Instagram hid the caption — paste the text or screenshot in the box below!");
         return false;
@@ -1772,7 +1773,7 @@ async function importFromUrlDirect(rawInput, targetDay = "none") {
       socialImportState.sourceUrl = extractedUrl;
       socialImportState.targetDay = targetDay;
       socialImportState.infoBanner = "Instagram blocked direct link access — paste the copied caption or screenshot right below and Gemini will pull the recipe!";
-      state.activeTab = "converter";
+      state.activeTab = "search";
       renderApp();
     }
     showToast("⚠️ " + err.message);
@@ -1801,7 +1802,7 @@ async function handleIncomingAndroidShareTarget() {
     const detectedUrl = sharedUrlParam || extractFirstUrlFromText(combinedText);
     const nonUrlText = combinedText.replace(/https?:\/\/[^\s]+/gi, "").trim();
 
-    state.activeTab = "converter";
+    state.activeTab = "search";
     renderApp();
 
     // Case 1: User shared a full caption text (e.g. copied/shared text with ingredients)
@@ -3346,30 +3347,8 @@ function updateRecipeSearchQuery(val) {
   }
 }
 
-function renderConverterAndLibraryView() {
+function renderOnlineSearchView() {
   const profile = getActiveProfile();
-  const d = getActiveDietary();
-  const isDawn = profile.id === "dawn";
-  const filtered = state.recipes.filter(r => {
-    if (state.recipeFilter === "regulars" && !r.isFamilyRegular) return false;
-    if (state.recipeFilter === "pioneer" && !r.isPioneerWoman) return false;
-    if (state.recipeFilter === "hse" && !r.isHowSweetEats) return false;
-    if (state.recipeFilter === "low" && r.energy !== "low") return false;
-    if (state.recipeFilter === "potato" && !r.hasPotatoSplit) return false;
-    if (state.recipeFilter === "fish" && !r.hasFishSwap) return false;
-    if (!matchesCategoryFilter(r, state.categoryFilter)) return false;
-    if (state.searchQuery.trim()) {
-      const q = state.searchQuery.toLowerCase();
-      return (
-        r.title.toLowerCase().includes(q) ||
-        (r.category || "").toLowerCase().includes(q) ||
-        (r.chef || "").toLowerCase().includes(q) ||
-        r.ingredients.some(i => i.item.toLowerCase().includes(q))
-      );
-    }
-    return true;
-  });
-
   const todayDayKey = DAYS_OF_WEEK[(new Date().getDay() + 6) % 7]?.key || "Saturday";
   const dayOptionsHtml = DAYS_OF_WEEK.map(d => `<option value="${d.key}">${d.key}${d.key === todayDayKey ? " (Tonight)" : ""}</option>`).join("");
 
@@ -3409,59 +3388,23 @@ function renderConverterAndLibraryView() {
     </div>
   `).join("");
 
-  const recipeCardsHtml = filtered.map(r => {
-    const plannedOnDays = DAYS_OF_WEEK.filter(d => getDayRecipeIds(d.key).includes(r.id)).map(d => d.key);
-    return `
-    <div class="bg-white rounded-2xl border ${r.isPioneerWoman ? "border-[#B85028]" : r.isHowSweetEats ? "border-rose-300" : "border-stone-200"} p-5 shadow-sm flex flex-col justify-between">
-      <div>
-        <div class="flex items-center justify-between gap-2 mb-2">
-          <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${
-            r.isPioneerWoman ? "bg-[#fdf4f0] text-[#33415C]" :
-            r.isHowSweetEats ? "bg-rose-100 text-rose-900" : "bg-stone-100 text-stone-700"
-          }">${r.energyLabel}</span>
-          <span class="text-xs text-stone-500">⏱️ ${r.prepTime} prep</span>
-        </div>
-        <h3 class="text-base font-bold text-stone-900">${r.title}</h3>
-        <div class="flex flex-wrap gap-1.5 mt-2">
-          ${plannedOnDays.length > 0 ? `<span class="text-[11px] bg-emerald-100 text-emerald-950 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold">📅 On ${plannedOnDays.join(", ")} (In Grocery List)</span>` : ""}
-          ${r.hasFishSwap ? `<span class="text-[11px] bg-sky-100 text-sky-900 px-2 py-0.5 rounded-full font-bold">🐟 Seasoned Seafood + Grace Swap</span>` : ""}
-          ${r.hasPotatoSplit ? `<span class="text-[11px] bg-orange-100 text-orange-900 px-2 py-0.5 rounded-full font-medium">🍠 Sweet Potato Split</span>` : ""}
-          <span class="text-[11px] bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded-full font-medium">🚫 No Sour Cream</span>
-        </div>
-      </div>
-      <div class="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <button onclick="openRecipeModal('${r.id}')" class="text-xs font-bold text-[#B85028] hover:underline">📖 View</button>
-          <button onclick="openEditRecipeModal('${r.id}')" class="text-xs font-bold text-stone-600 hover:text-stone-900 hover:underline">✏️ Edit</button>
-          <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="text-xs font-bold text-red-700 hover:text-red-900 hover:underline">🗑️ Remove</button>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <button onclick="addDayRecipe('${todayDayKey}', '${r.id}')" title="Add to ${todayDayKey} (Tonight) & Grocery List" class="text-[11px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-lg transition">
-            + Tonight (${todayDayKey.slice(0, 3)})
-          </button>
-          <select onchange="if(this.value){ addDayRecipe(this.value, '${r.id}'); this.value=''; }" class="text-xs rounded-lg border border-stone-300 bg-stone-50 px-2 py-1.5 font-semibold text-stone-700">
-            <option value="">+ Add to Day...</option>
-            ${dayOptionsHtml}
-          </select>
-        </div>
-      </div>
-    </div>
-  `;
-  }).join("");
-
   return `
-    <!-- Section 1: Full-Width Online Chef Search & URL Puller -->
-    <div class="bg-white rounded-3xl border border-stone-300/90 shadow-md overflow-hidden mb-7">
+    <div class="bg-white rounded-3xl border border-stone-300/90 shadow-md overflow-hidden">
       <div class="bg-gradient-to-r from-slate-100 via-[#fdf4f0] to-orange-50/60 px-6 py-4 border-b border-slate-200/80">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-xs font-extrabold uppercase tracking-wider text-[#33415C] bg-white/90 border border-slate-300/70 px-3 py-1 rounded-full shadow-2xs">
-            🌐 Pull Any Recipe Online + 📱 Instagram Share
+            🌐 Online Recipe Search + 📱 Instagram / URL Importer
           </span>
-          <span class="text-xs text-emerald-800 bg-emerald-100/80 px-2.5 py-1 rounded-full font-bold">✓ Auto-Converts for ${profile.name}</span>
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-emerald-800 bg-emerald-100/80 px-2.5 py-1 rounded-full font-bold">✓ Auto-Converts for ${profile.name}</span>
+            <button type="button" onclick="switchTab('converter')" class="text-xs font-extrabold bg-[#33415C] hover:bg-[#B85028] text-white px-3 py-1 rounded-full transition">
+              📚 View Saved Recipes (${state.recipes.length}) →
+            </button>
+          </div>
         </div>
-        <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Paste Any Recipe / Instagram Link or Share Straight from Android</h2>
+        <h2 class="text-xl sm:text-2xl font-extrabold text-stone-900 mt-2">Find New Recipes Online, Ask Gemini, or Paste Any Link</h2>
         <p class="text-xs text-stone-700 mt-0.5">
-          Paste a link from <strong>Instagram Reels</strong>, <strong>TikTok</strong>, <strong>Pinterest</strong>, <strong>ThePioneerWoman.com</strong>, <strong>HowSweetEats.com</strong>, <strong>AllRecipes</strong>, or tap <strong>Share → Family Table</strong> right inside Instagram on Android!
+          Paste a link from <strong>Instagram Reels</strong>, <strong>TikTok</strong>, <strong>Pinterest</strong>, <strong>ThePioneerWoman.com</strong>, <strong>HowSweetEats.com</strong>, <strong>AllRecipes</strong>, or ask <strong>✨ Gemini</strong> for fresh ideas based on your current plan!
         </p>
       </div>
 
@@ -3505,7 +3448,7 @@ function renderConverterAndLibraryView() {
                 <button type="submit" ${state.isSearchingOnline || state.isAskingGemini ? "disabled" : ""} class="bg-stone-900 hover:bg-stone-800 disabled:opacity-60 text-white font-bold text-xs px-3.5 py-2 rounded-xl shrink-0 transition">
                   ${state.isSearchingOnline ? "Searching..." : "🔍 Search"}
                 </button>
-                <button type="button" onclick="handleAskGeminiForRecipes()" ${state.isAskingGemini || state.isSearchingOnline ? "disabled" : ""} title="Have Gemini design 3 custom recipes based on your craving + current weekly selections!" class="bg-gradient-to-r from-[#33415C] to-[#B85028] hover:opacity-95 disabled:opacity-60 text-white font-extrabold text-xs px-3.5 py-2 rounded-xl shadow-xs shrink-0 transition flex items-center gap-1">
+                <button type="button" onclick="handleAskGeminiForRecipes()" ${state.isAskingGemini || state.isSearchingOnline ? "disabled" : ""} title="Have Gemini design custom recipes based on your craving + current weekly selections!" class="bg-gradient-to-r from-[#33415C] to-[#B85028] hover:opacity-95 disabled:opacity-60 text-white font-extrabold text-xs px-3.5 py-2 rounded-xl shadow-xs shrink-0 transition flex items-center gap-1">
                   ${state.isAskingGemini ? "⏳ Thinking..." : "✨ Ask Gemini"}
                 </button>
               </div>
@@ -3569,9 +3512,8 @@ function renderConverterAndLibraryView() {
           </form>
         ` : ""}
 
-        <!-- Search / Carousel Results Grid (Only shown when actively searching or importing a multi-recipe carousel!) -->
         ${state.onlineSearchResults && state.onlineSearchResults.length > 0 ? `
-          <div class="bg-stone-100/80 border border-stone-200/90 rounded-2xl p-3.5 space-y-3 mt-2">
+          <div class="bg-stone-100/80 border border-stone-200/90 rounded-2xl p-4 space-y-3 mt-2">
             ${socialImportState.multiRecipes && socialImportState.multiRecipes.length > 1 ? `
               <div class="bg-emerald-50 border border-emerald-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div>
@@ -3595,23 +3537,96 @@ function renderConverterAndLibraryView() {
                 <button type="button" onclick="clearOnlineSearchResults()" class="text-xs font-bold text-stone-600 hover:text-red-700 bg-white border border-stone-300 px-3 py-1 rounded-lg transition">✕ Clear Results</button>
               </div>
             `}
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[420px] overflow-y-auto pr-1">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
               ${searchResultsHtml}
             </div>
           </div>
         ` : ""}
       </div>
     </div>
+  `;
+}
 
-    <!-- Section 2: Full Recipe Library -->
+function renderConverterAndLibraryView() {
+  const profile = getActiveProfile();
+  const d = getActiveDietary();
+  const isDawn = profile.id === "dawn";
+  const filtered = state.recipes.filter(r => {
+    if (state.recipeFilter === "regulars" && !r.isFamilyRegular) return false;
+    if (state.recipeFilter === "pioneer" && !r.isPioneerWoman) return false;
+    if (state.recipeFilter === "hse" && !r.isHowSweetEats) return false;
+    if (state.recipeFilter === "low" && r.energy !== "low") return false;
+    if (state.recipeFilter === "potato" && !r.hasPotatoSplit) return false;
+    if (state.recipeFilter === "fish" && !r.hasFishSwap) return false;
+    if (!matchesCategoryFilter(r, state.categoryFilter)) return false;
+    if (state.searchQuery.trim()) {
+      const q = state.searchQuery.toLowerCase();
+      return (
+        r.title.toLowerCase().includes(q) ||
+        (r.category || "").toLowerCase().includes(q) ||
+        (r.chef || "").toLowerCase().includes(q) ||
+        r.ingredients.some(i => i.item.toLowerCase().includes(q))
+      );
+    }
+    return true;
+  });
+
+  const todayDayKey = DAYS_OF_WEEK[(new Date().getDay() + 6) % 7]?.key || "Saturday";
+  const dayOptionsHtml = DAYS_OF_WEEK.map(d => `<option value="${d.key}">${d.key}${d.key === todayDayKey ? " (Tonight)" : ""}</option>`).join("");
+
+  const recipeCardsHtml = filtered.map(r => {
+    const plannedOnDays = DAYS_OF_WEEK.filter(d => getDayRecipeIds(d.key).includes(r.id)).map(d => d.key);
+    return `
+    <div class="bg-white rounded-2xl border ${r.isPioneerWoman ? "border-[#B85028]" : r.isHowSweetEats ? "border-rose-300" : "border-stone-200"} p-5 shadow-sm flex flex-col justify-between">
+      <div>
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${
+            r.isPioneerWoman ? "bg-[#fdf4f0] text-[#33415C]" :
+            r.isHowSweetEats ? "bg-rose-100 text-rose-900" : "bg-stone-100 text-stone-700"
+          }">${r.energyLabel}</span>
+          <span class="text-xs text-stone-500">⏱️ ${r.prepTime} prep</span>
+        </div>
+        <h3 class="text-base font-bold text-stone-900">${r.title}</h3>
+        <div class="flex flex-wrap gap-1.5 mt-2">
+          ${plannedOnDays.length > 0 ? `<span class="text-[11px] bg-emerald-100 text-emerald-950 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold">📅 On ${plannedOnDays.join(", ")} (In Grocery List)</span>` : ""}
+          ${r.hasFishSwap ? `<span class="text-[11px] bg-sky-100 text-sky-900 px-2 py-0.5 rounded-full font-bold">🐟 Seasoned Seafood + Grace Swap</span>` : ""}
+          ${r.hasPotatoSplit ? `<span class="text-[11px] bg-orange-100 text-orange-900 px-2 py-0.5 rounded-full font-medium">🍠 Sweet Potato Split</span>` : ""}
+          <span class="text-[11px] bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded-full font-medium">🚫 No Sour Cream</span>
+        </div>
+      </div>
+      <div class="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button onclick="openRecipeModal('${r.id}')" class="text-xs font-bold text-[#B85028] hover:underline">📖 View</button>
+          <button onclick="openEditRecipeModal('${r.id}')" class="text-xs font-bold text-stone-600 hover:text-stone-900 hover:underline">✏️ Edit</button>
+          <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="text-xs font-bold text-red-700 hover:text-red-900 hover:underline">🗑️ Remove</button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button onclick="addDayRecipe('${todayDayKey}', '${r.id}')" title="Add to ${todayDayKey} (Tonight) & Grocery List" class="text-[11px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-lg transition">
+            + Tonight (${todayDayKey.slice(0, 3)})
+          </button>
+          <select onchange="if(this.value){ addDayRecipe(this.value, '${r.id}'); this.value=''; }" class="text-xs rounded-lg border border-stone-300 bg-stone-50 px-2 py-1.5 font-semibold text-stone-700">
+            <option value="">+ Add to Day...</option>
+            ${dayOptionsHtml}
+          </select>
+        </div>
+      </div>
+    </div>
+  `;
+  }).join("");
+
+  return `
+    <!-- Dedicated Saved Recipe Library -->
     <div class="bg-white rounded-3xl border border-stone-300/90 p-6 shadow-md">
       <div class="flex flex-col gap-4 mb-5">
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <div class="flex flex-wrap items-center gap-2.5">
               <h3 class="text-xl font-extrabold text-stone-900">${isDawn ? "Dawn's Saved Family Recipe Box" : `${profile.name} Recipe Box`} (${filtered.length})</h3>
+              <button onclick="switchTab('search')" class="text-xs bg-[#B85028] hover:bg-[#33415C] text-white font-extrabold px-3 py-1.5 rounded-xl transition">
+                🌐 Find / Pull Online Recipe
+              </button>
               <button onclick="openDropdownManager()" class="text-xs bg-stone-800 hover:bg-stone-900 text-white font-bold px-3 py-1.5 rounded-xl">
-                📋 Manage Dropdown List
+                📋 Manage List
               </button>
               ${state.deletedRecipeIds.length > 0 ? `
                 <button onclick="restoreDefaultRecipes()" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold px-3 py-1.5 rounded-xl">
@@ -3619,7 +3634,7 @@ function renderConverterAndLibraryView() {
                 </button>
               ` : ""}
             </div>
-            <p class="text-xs text-stone-500 mt-1">This list powers every recipe dropdown in the app. Click <strong>✏️ Edit</strong> to customize any meal or <strong>🗑️ Remove</strong> to take it off the dropdown list.</p>
+            <p class="text-xs text-stone-500 mt-1">Click <strong>+ Tonight (${todayDayKey.slice(0, 3)})</strong> to add any recipe straight to tonight's plan & Grocery List, or <strong>✏️ Edit</strong> to customize.</p>
           </div>
           <div class="flex flex-wrap gap-1.5">
             <button onclick="state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700'}">All (${state.recipes.length})</button>
@@ -5231,8 +5246,8 @@ function renderModal() {
 
           <div class="pt-4 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-2">
-              <button onclick="closeDropdownManager(); switchTab('converter');" class="bg-[#B85028] hover:bg-[#33415C] text-white text-xs font-bold px-4 py-2.5 rounded-xl">
-                + Add / Import New Recipe
+              <button onclick="closeDropdownManager(); switchTab('search');" class="bg-[#B85028] hover:bg-[#33415C] text-white text-xs font-bold px-4 py-2.5 rounded-xl">
+                🌐 Find / Import Online Recipe
               </button>
               ${state.deletedRecipeIds.length > 0 ? `
                 <button onclick="restoreDefaultRecipes()" class="bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold px-4 py-2.5 rounded-xl">
@@ -5555,7 +5570,8 @@ function renderApp() {
   const isDawn = getActiveProfile().id === "dawn";
   const navTabs = [
     { id: "planner", label: isDawn ? "📅 Dawn's Plan" : "📅 Weekly Plan" },
-    { id: "converter", label: "📚 Recipe Box & Search" },
+    { id: "converter", label: "📚 Recipes" },
+    { id: "search", label: "🌐 Online Search" },
     { id: "create", label: "✨ Create Recipe" },
     { id: "fridge", label: "📸 Fridge to Meals" },
     { id: "grocery", label: "🛒 Grocery List" },
@@ -5580,6 +5596,8 @@ function renderApp() {
 
   if (state.activeTab === "planner") {
     mainEl.innerHTML = renderPlannerView();
+  } else if (state.activeTab === "search") {
+    mainEl.innerHTML = renderOnlineSearchView();
   } else if (state.activeTab === "grocery") {
     mainEl.innerHTML = renderGroceryView();
   } else if (state.activeTab === "helpers") {
@@ -5617,8 +5635,9 @@ window.addEventListener("DOMContentLoaded", async () => {
             processFridgeImageFile(file);
             return;
           }
-          if (state.activeTab === "converter") {
+          if (state.activeTab === "search" || state.activeTab === "converter") {
             e.preventDefault();
+            state.activeTab = "search";
             showToast("📋 Attached screenshot to Social Recipe Importer!");
             processSocialScreenshotFile(file);
             return;
