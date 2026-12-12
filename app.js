@@ -2613,8 +2613,6 @@ function renderGroceryView() {
   ` : "";
 
   return `
-    ${renderFamilyConfigBar()}
-
     <div class="bg-white rounded-3xl border border-stone-200 p-6 mb-6 shadow-sm">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
