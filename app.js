@@ -884,10 +884,72 @@ function togglePantryStaple(itemName) {
 // ============================================================================
 let cookModeStore = {
   recipeId: null,
+  showVideo: false,
   checkedIngs: {},
   doneSteps: {},
   timers: {}
 };
+
+function getRecipeVideoAndSourceInfo(recipe) {
+  if (!recipe) return null;
+  const rawUrl = (recipe.sourceUrl && /^https?:\/\//i.test(recipe.sourceUrl))
+    ? recipe.sourceUrl.trim()
+    : extractFirstUrlFromText(recipe.cookbookNote || "");
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return null;
+
+  // 1. Instagram Reel / Post / TV
+  const igMatch = rawUrl.match(/instagram\.com\/(?:[^/]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/i);
+  if (igMatch) {
+    const kind = igMatch[1].toLowerCase() === "reels" ? "reel" : igMatch[1].toLowerCase();
+    const code = igMatch[2];
+    return {
+      url: rawUrl,
+      platform: "Instagram Reel / Video",
+      buttonLabel: "🎬 Watch Instagram Video",
+      isVideo: true,
+      embedUrl: `https://www.instagram.com/${kind}/${code}/embed/`
+    };
+  }
+
+  // 2. YouTube / YouTube Shorts
+  const ytMatch = rawUrl.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/i);
+  if (ytMatch) {
+    return {
+      url: rawUrl,
+      platform: "YouTube Video",
+      buttonLabel: "🎬 Watch Recipe Video",
+      isVideo: true,
+      embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}`
+    };
+  }
+
+  // 3. TikTok Video
+  const ttMatch = rawUrl.match(/tiktok\.com\/.*\/video\/(\d+)/i);
+  if (ttMatch) {
+    return {
+      url: rawUrl,
+      platform: "TikTok Video",
+      buttonLabel: "🎬 Watch TikTok Video",
+      isVideo: true,
+      embedUrl: `https://www.tiktok.com/embed/v2/${ttMatch[1]}`
+    };
+  }
+
+  // 4. General TikTok / Pinterest / Website link
+  const isSocialVideo = /tiktok\.com|vm\.tiktok|facebook\.com|fb\.watch|pinterest\.com/i.test(rawUrl);
+  return {
+    url: rawUrl,
+    platform: isSocialVideo ? "Original Video / Post" : "Original Recipe Page",
+    buttonLabel: isSocialVideo ? "🎬 Open Original Video" : "🔗 Original Recipe Link",
+    isVideo: false,
+    embedUrl: null
+  };
+}
+
+function toggleCookModeVideo() {
+  cookModeStore.showVideo = !cookModeStore.showVideo;
+  renderModal();
+}
 
 function pushOverlayHistoryState() {
   try {
@@ -966,6 +1028,7 @@ function scaleAmountString(amountStr, factor) {
 function openCookMode(recipeId) {
   clearAllCookTimers();
   cookModeStore.recipeId = recipeId;
+  cookModeStore.showVideo = false;
   cookModeStore.checkedIngs = {};
   cookModeStore.doneSteps = {};
   cookModeStore.timers = {};
@@ -978,6 +1041,7 @@ function openCookMode(recipeId) {
 function closeCookMode() {
   clearAllCookTimers();
   cookModeStore.recipeId = null;
+  cookModeStore.showVideo = false;
   document.body.classList.remove("overflow-hidden");
   renderModal();
 }
@@ -1576,9 +1640,13 @@ function reEvaluateAllRecipeSwaps() {
   if (!state || !Array.isArray(state.recipes)) return;
   state.recipes = state.recipes.map(r => {
     const upgradedSteps = upgradeSparseCookingSteps(r);
-    if (!Array.isArray(r.ingredients)) return { ...r, steps: upgradedSteps };
+    const recoveredUrl = r.sourceUrl && /^https?:\/\//i.test(r.sourceUrl)
+      ? r.sourceUrl
+      : extractFirstUrlFromText(r.cookbookNote || "");
+    if (!Array.isArray(r.ingredients)) return { ...r, sourceUrl: recoveredUrl || r.sourceUrl || "", steps: upgradedSteps };
     return {
       ...r,
+      sourceUrl: recoveredUrl || r.sourceUrl || "",
       steps: upgradedSteps,
       ingredients: r.ingredients.map(ing => applyDietarySwapsToIngredient(ing, r.title))
     };
@@ -2103,6 +2171,7 @@ function buildImportedRecipeObject(rawRecipe) {
   return {
     id: `imported-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     title: `${isPW ? "🤠 " : isHSE ? "✨ " : "👩‍🍳 "}${rawRecipe.title} (GF/DF)`,
+    sourceUrl: rawRecipe.sourceUrl && /^https?:\/\//i.test(rawRecipe.sourceUrl) ? rawRecipe.sourceUrl : "",
     category: isPW ? "Pioneer Woman" : isHSE ? "How Sweet Eats" : "Family Regulars",
     isFamilyRegular: true,
     isPioneerWoman: isPW,
@@ -2384,6 +2453,8 @@ function saveEditedRecipe(e) {
   const prepVal = document.getElementById("edit-recipe-prep").value.trim();
   const cookVal = document.getElementById("edit-recipe-cook").value.trim();
   const tipVal = document.getElementById("edit-recipe-tip").value.trim();
+  const urlEl = document.getElementById("edit-recipe-url");
+  const urlVal = urlEl ? urlEl.value.trim() : (r.sourceUrl || "");
   const hasPotato = document.getElementById("edit-recipe-potato").checked;
   const hasFish = document.getElementById("edit-recipe-fish").checked;
   const rawIngs = document.getElementById("edit-recipe-ings").value.trim();
@@ -2421,6 +2492,7 @@ function saveEditedRecipe(e) {
     energyLabel: labelVal || r.energyLabel,
     prepTime: prepVal || r.prepTime,
     cookTime: cookVal || r.cookTime,
+    sourceUrl: urlVal,
     momShoppingTip: tipVal || r.momShoppingTip,
     hasPotatoSplit: hasPotato,
     hasFishSwap: hasFish,
@@ -5205,6 +5277,7 @@ function renderCookModeModal() {
   const activeServings = getActiveServingsForRecipe(r);
   const scaleFactor = activeServings / baseServings;
   const servingChoices = [2, 4, 6, 8];
+  const mediaInfo = getRecipeVideoAndSourceInfo(r);
 
   const graceSwap = getGraceSwapConfig();
   const ingRowsHtml = r.ingredients.map((i, idx) => {
@@ -5274,6 +5347,15 @@ function renderCookModeModal() {
             <h2 class="text-lg sm:text-2xl font-extrabold text-stone-900 mt-1.5 leading-snug">${r.title}</h2>
           </div>
           <div class="flex flex-wrap items-center gap-2 shrink-0">
+            ${mediaInfo ? (mediaInfo.embedUrl ? `
+              <button type="button" onclick="toggleCookModeVideo()" class="text-xs font-extrabold px-3 py-2 rounded-xl border transition flex items-center gap-1.5 ${cookModeStore.showVideo ? 'bg-[#B85028] border-[#B85028] text-white shadow-xs' : 'bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border-[#B85028]/40'}">
+                ${cookModeStore.showVideo ? "▲ Hide Video" : mediaInfo.buttonLabel}
+              </button>
+            ` : `
+              <a href="${escapeHtml(mediaInfo.url)}" target="_blank" rel="noopener" class="text-xs font-extrabold px-3 py-2 rounded-xl border bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border-[#B85028]/40 transition flex items-center gap-1.5">
+                ${mediaInfo.buttonLabel} ↗
+              </a>
+            `) : ""}
             <div class="inline-flex items-center gap-1 bg-white border border-stone-300 rounded-xl px-2 py-1">
               <span class="text-[10px] font-extrabold uppercase text-stone-500 mr-0.5">Serves:</span>
               ${servingChoices.map(sv => `
@@ -5286,6 +5368,26 @@ function renderCookModeModal() {
             <button type="button" onclick="closeCookMode()" class="bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-xs">✕ Exit</button>
           </div>
         </div>
+
+        ${mediaInfo && mediaInfo.embedUrl && cookModeStore.showVideo ? `
+          <div class="shrink-0 my-3 bg-stone-900 rounded-2xl p-3 text-white flex flex-col sm:flex-row items-center gap-4">
+            <div class="w-full sm:w-80 h-64 sm:h-72 rounded-xl overflow-hidden bg-black shrink-0 border border-stone-700">
+              <iframe src="${escapeHtml(mediaInfo.embedUrl)}" class="w-full h-full border-0" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>
+            </div>
+            <div class="flex-1 text-xs space-y-2">
+              <div class="font-extrabold text-sm text-amber-300">🎬 ${escapeHtml(mediaInfo.platform)} Reference Player</div>
+              <p class="text-stone-300 leading-relaxed">Watch the creator's step-by-step technique right alongside your ingredients and timers—or tap below to open it directly in the Instagram/video app.</p>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <a href="${escapeHtml(mediaInfo.url)}" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 bg-[#B85028] hover:bg-[#9e4320] text-white font-extrabold px-3.5 py-2 rounded-xl transition">
+                  📱 Open Directly in App / Browser ↗
+                </a>
+                <button type="button" onclick="toggleCookModeVideo()" class="bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold px-3 py-2 rounded-xl transition">
+                  Hide Video Player
+                </button>
+              </div>
+            </div>
+          </div>
+        ` : ""}
 
         <div id="cook-mode-scroll" class="grid grid-cols-1 md:grid-cols-12 gap-5 overflow-y-auto overscroll-contain py-4 pr-1 flex-1">
           <div class="md:col-span-5 space-y-2">
@@ -5456,6 +5558,10 @@ function renderModal() {
               <label class="block text-xs font-bold text-stone-700 mb-1">Mom's Shopping Tip</label>
               <input id="edit-recipe-tip" type="text" value="${(r.momShoppingTip || '').replace(/"/g, '&quot;')}" class="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-xs text-stone-800" />
             </div>
+            <div>
+              <label class="block text-xs font-bold text-stone-700 mb-1">🎬 Video / Source Recipe Link (Instagram Reel, YouTube, TikTok, or Blog URL — shows in Cook Mode!)</label>
+              <input id="edit-recipe-url" type="url" value="${(r.sourceUrl || extractFirstUrlFromText(r.cookbookNote || '') || '').replace(/"/g, '&quot;')}" placeholder="https://www.instagram.com/reel/... or https://..." class="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-xs text-stone-800" />
+            </div>
 
             <div class="pt-4 border-t border-stone-200 flex items-center justify-between gap-3">
               <button type="button" onclick="deleteRecipeFromDropdown('${r.id}', false); closeEditRecipeModal();" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-4 py-2.5 rounded-xl">
@@ -5492,13 +5598,17 @@ function renderModal() {
   const activeServings = getActiveServingsForRecipe(r);
   const scaleFactor = activeServings / baseServings;
   const servingChoices = [2, 4, 6, 8];
+  const recipeMediaInfo = getRecipeVideoAndSourceInfo(r);
 
   modalRoot.innerHTML = `
     <div class="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target === this) closeRecipeModal()">
       <div class="bg-white rounded-3xl max-w-2xl w-full p-6 md:p-8 shadow-2xl border border-stone-200 max-h-[90vh] overflow-y-auto">
         <div class="flex items-start justify-between gap-4 pb-4 border-b border-stone-100">
           <div>
-            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">${r.energyLabel}</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">${r.energyLabel}</span>
+              ${recipeMediaInfo ? `<a href="${escapeHtml(recipeMediaInfo.url)}" target="_blank" rel="noopener" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-amber-100 hover:bg-[#B85028] text-amber-950 hover:text-white transition">${recipeMediaInfo.buttonLabel} ↗</a>` : ""}
+            </div>
             <h2 class="text-2xl font-extrabold text-stone-900 mt-2">${r.title}</h2>
             <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500 mt-1.5">
               <span>Prep: <strong>${r.prepTime}</strong> • Cook: <strong>${r.cookTime}</strong></span>
