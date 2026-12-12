@@ -505,6 +505,7 @@ function openAuthModal(tab = "login") {
   authStore.showModal = true;
   authStore.authTab = tab;
   authStore.errorMsg = "";
+  pushOverlayHistoryState();
   renderModal();
 }
 
@@ -639,6 +640,38 @@ async function logoutAccount() {
   renderApp();
   renderModal();
   showToast("Signed out.");
+}
+
+async function deleteOwnAccount() {
+  if (!authStore.user) return;
+  const confirmed = confirm(
+    `Are you sure you want to permanently delete your account (${authStore.user.email})?\n\nYour household recipes and meal plans will remain safe for your family.`
+  );
+  if (!confirmed) return;
+
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/delete-account`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({})
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      authStore.errorMsg = data.error || "Could not delete account.";
+      renderModal();
+      return;
+    }
+    authStore.user = null;
+    authStore.households = [];
+    authStore.showModal = false;
+    await loadProfiles();
+    renderApp();
+    renderModal();
+    showToast("🗑️ Your account has been permanently deleted.");
+  } catch (err) {
+    authStore.errorMsg = "Network error while deleting account.";
+    renderModal();
+  }
 }
 
 async function loadProfiles() {
@@ -856,6 +889,80 @@ let cookModeStore = {
   timers: {}
 };
 
+function pushOverlayHistoryState() {
+  try {
+    if (!window.history.state || !window.history.state.ftOverlay) {
+      window.history.pushState({ ftOverlay: true }, "");
+    }
+  } catch (_) {}
+}
+
+let servingScaleStore = {};
+function getRecipeBaseServings(recipe) {
+  return Number(recipe && recipe.servings) > 0 ? Number(recipe.servings) : 4;
+}
+
+function getActiveServingsForRecipe(recipe) {
+  if (!recipe) return 4;
+  return servingScaleStore[recipe.id] || getRecipeBaseServings(recipe);
+}
+
+function setActiveServingsForRecipe(recipeId, servingsCount) {
+  servingScaleStore[recipeId] = Number(servingsCount) || 4;
+  renderModal();
+}
+
+function formatScaledNumber(val) {
+  if (!isFinite(val) || val <= 0) return "";
+  const whole = Math.floor(val + 1e-6);
+  const rem = val - whole;
+  const fracs = [
+    { v: 0, s: "" },
+    { v: 1 / 4, s: "1/4" },
+    { v: 1 / 3, s: "1/3" },
+    { v: 1 / 2, s: "1/2" },
+    { v: 2 / 3, s: "2/3" },
+    { v: 3 / 4, s: "3/4" },
+    { v: 1, s: "1" }
+  ];
+  let best = fracs[0];
+  let minDiff = 999;
+  for (const f of fracs) {
+    const d = Math.abs(rem - f.v);
+    if (d < minDiff) {
+      minDiff = d;
+      best = f;
+    }
+  }
+  if (minDiff <= 0.09) {
+    if (best.s === "1") return String(whole + 1);
+    if (best.s === "") return String(whole || 1);
+    return whole > 0 ? `${whole} ${best.s}` : best.s;
+  }
+  return String(Math.round(val * 10) / 10);
+}
+
+function scaleAmountString(amountStr, factor) {
+  const raw = String(amountStr || "").trim();
+  if (!raw || !factor || Math.abs(factor - 1) < 0.02) return raw;
+
+  return raw.replace(/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)/, match => {
+    let num = 0;
+    if (match.includes(" ") && match.includes("/")) {
+      const [w, f] = match.split(/\s+/);
+      const [n, d] = f.split("/");
+      num = Number(w) + (Number(n) / Number(d));
+    } else if (match.includes("/")) {
+      const [n, d] = match.split("/");
+      num = Number(n) / Number(d);
+    } else {
+      num = Number(match);
+    }
+    if (!num || !isFinite(num)) return match;
+    return formatScaledNumber(num * factor);
+  });
+}
+
 function openCookMode(recipeId) {
   clearAllCookTimers();
   cookModeStore.recipeId = recipeId;
@@ -864,6 +971,7 @@ function openCookMode(recipeId) {
   cookModeStore.timers = {};
   state.activeRecipeModal = null;
   document.body.classList.add("overflow-hidden");
+  pushOverlayHistoryState();
   renderModal();
 }
 
@@ -976,6 +1084,7 @@ async function switchProfile(profileId) {
 function openProfileManager(editId = null) {
   profileStore.showModal = true;
   profileStore.editingProfileId = editId;
+  pushOverlayHistoryState();
   renderModal();
 }
 
@@ -2071,6 +2180,9 @@ function switchTab(tab) {
   if (tab !== "fridge" && typeof stopFridgeWebcam === "function" && fridgeState.cameraOpen) {
     stopFridgeWebcam(false);
   }
+  if (tab !== "planner") {
+    pushOverlayHistoryState();
+  }
   state.activeTab = tab;
   saveState();
   renderApp();
@@ -2227,6 +2339,7 @@ function setDayRecipe(day, recipeId) {
 
 function openRecipeModal(recipeId) {
   state.activeRecipeModal = recipeId;
+  pushOverlayHistoryState();
   renderModal();
 }
 
@@ -2239,6 +2352,7 @@ function openDropdownManager() {
   state.showDropdownManager = true;
   state.activeRecipeModal = null;
   state.editingRecipeId = null;
+  pushOverlayHistoryState();
   renderModal();
 }
 
@@ -2251,6 +2365,7 @@ function openEditRecipeModal(recipeId) {
   state.editingRecipeId = recipeId;
   state.activeRecipeModal = null;
   state.showDropdownManager = false;
+  pushOverlayHistoryState();
   renderModal();
 }
 
@@ -4987,9 +5102,12 @@ function renderAuthModal() {
             </form>
           </div>
 
-          <div class="pt-3 border-t border-stone-200 flex items-center justify-between">
-            <a href="/privacy" target="_blank" class="text-xs text-stone-500 hover:underline">Privacy Policy</a>
-            <button onclick="logoutAccount()" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-4 py-2 rounded-xl">Sign Out</button>
+          <div class="pt-3 border-t border-stone-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-3">
+              <a href="/privacy" target="_blank" class="text-xs text-stone-500 hover:underline">Privacy Policy</a>
+              <button type="button" onclick="deleteOwnAccount()" class="text-xs text-red-600 hover:text-red-800 hover:underline font-semibold">Delete My Account</button>
+            </div>
+            <button onclick="logoutAccount()" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold px-4 py-2 rounded-xl">Sign Out</button>
           </div>
         </div>
       </div>
@@ -5083,13 +5201,19 @@ function renderCookModeModal() {
   const r = getRecipeById(cookModeStore.recipeId);
   if (!r) return "";
 
+  const baseServings = getRecipeBaseServings(r);
+  const activeServings = getActiveServingsForRecipe(r);
+  const scaleFactor = activeServings / baseServings;
+  const servingChoices = [2, 4, 6, 8];
+
   const graceSwap = getGraceSwapConfig();
   const ingRowsHtml = r.ingredients.map((i, idx) => {
     const done = !!cookModeStore.checkedIngs[idx];
     if (i.isGraceSwap && !graceSwap.groceryItem) return "";
-    const qtyBadge = i.isGraceSwap ? graceSwap.groceryAmount : (i.amount || "1");
+    const rawQty = i.isGraceSwap ? graceSwap.groceryAmount : (i.amount || "1");
+    const qtyBadge = scaleAmountString(rawQty, scaleFactor);
     const itemLabel = i.isGraceSwap ? `🍗 ${graceSwap.groceryItem}` : i.item;
-    const origSubtext = (!i.isGraceSwap && i.swappedFrom) ? `Original recipe called for: ${i.originalAmount ? i.originalAmount + " " : ""}${i.swappedFrom}` : "";
+    const origSubtext = (!i.isGraceSwap && i.swappedFrom) ? `Original recipe called for: ${i.originalAmount ? scaleAmountString(i.originalAmount, scaleFactor) + " " : ""}${i.swappedFrom}` : "";
     return `
       <button type="button" onclick="toggleCookIng(${idx})" class="w-full text-left flex items-start gap-3 p-3 rounded-2xl border cursor-pointer transition ${done ? "bg-emerald-50/70 border-emerald-300 opacity-65" : "bg-white border-stone-200 hover:border-[#B85028]"}">
         <span class="w-5 h-5 mt-0.5 rounded-md shrink-0 flex items-center justify-center border-2 text-xs font-extrabold transition ${done ? "bg-emerald-700 border-emerald-700 text-white" : "bg-white border-stone-300 text-transparent"}">✓</span>
@@ -5149,7 +5273,13 @@ function renderCookModeModal() {
             <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900">👩‍🍳 Cook Mode</span>
             <h2 class="text-lg sm:text-2xl font-extrabold text-stone-900 mt-1.5 leading-snug">${r.title}</h2>
           </div>
-          <div class="flex items-center gap-2 shrink-0">
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <div class="inline-flex items-center gap-1 bg-white border border-stone-300 rounded-xl px-2 py-1">
+              <span class="text-[10px] font-extrabold uppercase text-stone-500 mr-0.5">Serves:</span>
+              ${servingChoices.map(sv => `
+                <button type="button" onclick="setActiveServingsForRecipe('${r.id}', ${sv})" class="text-xs font-extrabold px-2 py-0.5 rounded-lg transition ${activeServings === sv ? 'bg-[#33415C] text-white' : 'text-stone-700 hover:bg-stone-100'}">${sv}</button>
+              `).join("")}
+            </div>
             <button type="button" onclick="toggleWakeLock()" class="text-xs font-bold px-3 py-2 rounded-xl border transition ${wakeLockState.active ? 'bg-amber-100 border-amber-300 text-amber-950' : 'bg-white border-stone-300 text-stone-700'}">
               ${wakeLockState.active ? "☀️ Awake: ON" : "☀️ Keep Awake"}
             </button>
@@ -5358,6 +5488,10 @@ function renderModal() {
   const isDawn = profile.id === "dawn";
   const graceSwap = getGraceSwapConfig();
   const seasoningConfig = getSeafoodSeasoningConfig();
+  const baseServings = getRecipeBaseServings(r);
+  const activeServings = getActiveServingsForRecipe(r);
+  const scaleFactor = activeServings / baseServings;
+  const servingChoices = [2, 4, 6, 8];
 
   modalRoot.innerHTML = `
     <div class="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target === this) closeRecipeModal()">
@@ -5366,7 +5500,15 @@ function renderModal() {
           <div>
             <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">${r.energyLabel}</span>
             <h2 class="text-2xl font-extrabold text-stone-900 mt-2">${r.title}</h2>
-            <p class="text-xs text-stone-500 mt-1">Prep: <strong>${r.prepTime}</strong> • Cook: <strong>${r.cookTime}</strong> • Serves: <strong>${isDawn ? "4 Adults: Dawn, Husband, Grace & Mom" : (profile.members || profile.name)}</strong></p>
+            <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500 mt-1.5">
+              <span>Prep: <strong>${r.prepTime}</strong> • Cook: <strong>${r.cookTime}</strong></span>
+              <div class="inline-flex items-center gap-1 bg-stone-100 border border-stone-200 rounded-xl px-2 py-0.5">
+                <span class="text-[10px] font-extrabold uppercase text-stone-600">Servings:</span>
+                ${servingChoices.map(sv => `
+                  <button type="button" onclick="setActiveServingsForRecipe('${r.id}', ${sv})" class="text-xs font-extrabold px-2 py-0.5 rounded-lg transition ${activeServings === sv ? 'bg-[#33415C] text-white' : 'text-stone-700 hover:bg-white'}">${sv}</button>
+                `).join("")}
+              </div>
+            </div>
           </div>
           <button onclick="closeRecipeModal()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-2">✕</button>
         </div>
@@ -5418,7 +5560,7 @@ function renderModal() {
                   if (!graceSwap.groceryItem) return "";
                   return `
                     <li class="border-b border-sky-100 bg-sky-50/60 p-1.5 rounded-lg">
-                      <div class="font-bold text-sky-950">🍗 ${graceSwap.groceryItem} <span class="text-sky-800 font-bold">(${graceSwap.groceryAmount})</span></div>
+                      <div class="font-bold text-sky-950">🍗 ${graceSwap.groceryItem} <span class="text-sky-800 font-bold">(${scaleAmountString(graceSwap.groceryAmount, scaleFactor)})</span></div>
                       <div class="text-xs text-sky-700">Grace's configured No-Seafood Swap</div>
                     </li>
                   `;
@@ -5426,10 +5568,10 @@ function renderModal() {
                 return `
                   <li class="border-b border-stone-100 pb-2">
                     <div class="flex flex-wrap items-baseline gap-1.5">
-                      <span class="inline-block font-extrabold text-[#B85028] bg-[#fdf4f0] border border-[#B85028]/30 px-2 py-0.5 rounded-lg text-xs">${i.amount}</span>
+                      <span class="inline-block font-extrabold text-[#B85028] bg-[#fdf4f0] border border-[#B85028]/30 px-2 py-0.5 rounded-lg text-xs">${scaleAmountString(i.amount, scaleFactor)}</span>
                       <span class="font-bold text-stone-900">${i.item}</span>
                     </div>
-                    ${i.swappedFrom ? `<div class="text-[11px] font-semibold text-amber-900 mt-0.5">🔄 Original recipe: ${i.originalAmount ? i.originalAmount + " " : ""}${i.swappedFrom}</div>` : ""}
+                    ${i.swappedFrom ? `<div class="text-[11px] font-semibold text-amber-900 mt-0.5">🔄 Original recipe: ${i.originalAmount ? scaleAmountString(i.originalAmount, scaleFactor) + " " : ""}${i.swappedFrom}</div>` : ""}
                     <div class="text-[11px] text-stone-400 mt-0.5">Aisle: ${i.aisle || "Pantry"}${i.note && !i.swappedFrom ? ` • ${i.note}` : ""}</div>
                   </li>
                 `;
@@ -5644,6 +5786,26 @@ window.addEventListener("DOMContentLoaded", async () => {
           }
         }
       }
+    }
+  });
+  window.addEventListener("popstate", () => {
+    if (fridgeState.cameraOpen) {
+      stopFridgeWebcam();
+    } else if (cookModeStore.recipeId) {
+      closeCookMode();
+    } else if (authStore.showModal) {
+      closeAuthModal();
+    } else if (profileStore.showModal) {
+      closeProfileManager();
+    } else if (state.showDropdownManager) {
+      closeDropdownManager();
+    } else if (state.editingRecipeId) {
+      closeEditRecipeModal();
+    } else if (state.activeRecipeModal) {
+      closeRecipeModal();
+    } else if (state.activeTab !== "planner") {
+      state.activeTab = "planner";
+      renderApp();
     }
   });
   document.addEventListener("keydown", e => {

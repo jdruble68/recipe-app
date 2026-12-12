@@ -2068,6 +2068,27 @@ const server = http.createServer(async (req, res) => {
 
   const parsedUrl = new URL(req.url, `http://localhost:${PORT}`);
 
+  // Digital Asset Links (required for Android Trusted Web Activity / Google Play Store full-screen verification)
+  if (parsedUrl.pathname === "/.well-known/assetlinks.json" && req.method === "GET") {
+    const pkgName = String(process.env.ANDROID_PACKAGE_NAME || "app.railway.recipe_app_production_35533571.twa").trim();
+    const rawPrints = String(process.env.ANDROID_SHA256_FINGERPRINTS || "00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00")
+      .split(",")
+      .map(s => s.trim())
+      .filter(Boolean);
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify([
+      {
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: {
+          namespace: "android_app",
+          package_name: pkgName,
+          sha256_cert_fingerprints: rawPrints
+        }
+      }
+    ], null, 2));
+    return;
+  }
+
   // Privacy Policy page (required for Google Play Store)
   if (parsedUrl.pathname === "/privacy" && req.method === "GET") {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -2087,8 +2108,64 @@ const server = http.createServer(async (req, res) => {
 <h2>2. How We Use Information</h2>
 <p>Your data is used solely to sync your recipes, meal plans, and grocery lists across your household members' devices via your private household invite code. We do not sell or share your personal data with third-party advertisers.</p>
 <h2>3. Data Deletion</h2>
-<p>You can sign out at any time or request deletion of your account and household data by contacting the app administrator.</p>
+<p>You can delete your account at any time directly inside the app (under <strong>Account → Delete My Account</strong>) or on our <a href="/delete-account">Account Deletion Page</a>.</p>
 <p><a href="/">← Back to Family Table</a></p>
+</body></html>`);
+    return;
+  }
+
+  // Public Account Deletion page (required by Google Play Store Data Safety policy)
+  if (parsedUrl.pathname === "/delete-account" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Delete Account — Family Table</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:540px;margin:40px auto;padding:0 20px;line-height:1.6;color:#1c1917;background:#faf8f5}.card{background:#fff;border:1px solid #e7e5e4;border-radius:20px;padding:24px;box-shadow:0 2px 8px rgba(0,0,0,0.04)}h1{color:#33415C;margin-top:0}input{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #d6d3d1;border-radius:10px;margin-bottom:12px;font-size:14px}button{width:100%;background:#b91c1c;color:#fff;border:none;padding:12px;border-radius:10px;font-weight:700;cursor:pointer}#msg{margin-top:12px;font-size:14px;font-weight:600}a{color:#B85028}</style>
+</head><body>
+<div class="card">
+  <h1>Delete Your Account</h1>
+  <p>Enter your Family Table account email and password below to permanently delete your login credentials and session history. (Shared household recipes remain intact for other family members.)</p>
+  <form id="delForm">
+    <label>Email Address</label>
+    <input type="email" id="email" required placeholder="you@example.com" />
+    <label>Password</label>
+    <input type="password" id="password" required placeholder="••••••••" />
+    <button type="submit">Permanently Delete My Account</button>
+  </form>
+  <div id="msg"></div>
+  <p style="margin-top:20px;font-size:13px"><a href="/">← Back to Family Table</a> • <a href="/privacy">Privacy Policy</a></p>
+</div>
+<script>
+document.getElementById("delForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!confirm("Are you sure you want to permanently delete your account?")) return;
+  const msgEl = document.getElementById("msg");
+  msgEl.textContent = "Deleting account...";
+  msgEl.style.color = "#33415C";
+  try {
+    const res = await fetch("/api/auth/delete-account", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: document.getElementById("email").value,
+        password: document.getElementById("password").value
+      })
+    });
+    const data = await res.json();
+    if (data.ok) {
+      msgEl.style.color = "#15803d";
+      msgEl.textContent = "✓ Your account has been permanently deleted.";
+      document.getElementById("delForm").reset();
+    } else {
+      msgEl.style.color = "#b91c1c";
+      msgEl.textContent = data.error || "Could not delete account.";
+    }
+  } catch (err) {
+    msgEl.style.color = "#b91c1c";
+    msgEl.textContent = "Network error. Please try again.";
+  }
+});
+</script>
 </body></html>`);
     return;
   }
@@ -2301,6 +2378,36 @@ const server = http.createServer(async (req, res) => {
       const updated = await updateUserRecord(user.id, { name, newPassword: newPassword || null });
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: true, user: updated }));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
+  }
+
+  // API: Auth — Delete Own Account (Self-service in-app or via /delete-account form)
+  if (parsedUrl.pathname === "/api/auth/delete-account" && req.method === "POST") {
+    try {
+      const sessionUser = await getUserBySession(req);
+      const body = await readJsonBody(req);
+      let targetUserId = sessionUser ? sessionUser.id : null;
+
+      if (!targetUserId) {
+        const email = String(body.email || "").trim().toLowerCase();
+        const password = String(body.password || "");
+        const userRow = await findUserByEmail(email);
+        if (!userRow || !verifyPassword(password, userRow.password_hash)) {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "Invalid email or password." }));
+          return;
+        }
+        targetUserId = userRow.id;
+      }
+
+      await deleteUserRecord(targetUserId);
+      clearSessionCookie(res);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
     } catch (err) {
       res.writeHead(400, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: false, error: err.message }));
