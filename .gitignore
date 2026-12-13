@@ -1,5 +1,5 @@
 node_modules/
 .env
 family-state.json
-
+android-build/
 desktop.ini

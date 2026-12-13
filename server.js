@@ -614,7 +614,8 @@ const MIME_TYPES = {
   ".json": "application/json; charset=utf-8",
   ".png": "image/png",
   ".jpg": "image/jpeg",
-  ".svg": "image/svg+xml"
+  ".svg": "image/svg+xml",
+  ".apk": "application/vnd.android.package-archive"
 };
 
 // Built-in instant Chef Catalog fallback & accelerator so searches for popular Pioneer Woman,
@@ -2077,8 +2078,9 @@ const server = http.createServer(async (req, res) => {
 
   // Digital Asset Links (required for Android Trusted Web Activity / Google Play Store full-screen verification)
   if (parsedUrl.pathname === "/.well-known/assetlinks.json" && req.method === "GET") {
-    const pkgName = String(process.env.ANDROID_PACKAGE_NAME || "app.railway.recipe_app_production_35533571.twa").trim();
-    const rawPrints = String(process.env.ANDROID_SHA256_FINGERPRINTS || "00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00")
+    const pkgName = String(process.env.ANDROID_PACKAGE_NAME || "app.railway.familytable.twa").trim();
+    const defaultPrint = "85:C5:14:FF:42:30:90:58:27:39:4D:D4:6D:11:BA:5A:A4:EC:3A:8E:23:28:98:B3:15:D2:AB:91:C7:BA:0F:0E";
+    const rawPrints = String(process.env.ANDROID_SHA256_FINGERPRINTS || defaultPrint)
       .split(",")
       .map(s => s.trim())
       .filter(Boolean);
@@ -2094,6 +2096,21 @@ const server = http.createServer(async (req, res) => {
       }
     ], null, 2));
     return;
+  }
+
+  // Direct Native Android APK Download Route (/download-apk)
+  if ((parsedUrl.pathname === "/download-apk" || parsedUrl.pathname === "/FamilyTable.apk") && req.method === "GET") {
+    const apkPath = path.join(ROOT_DIR, "FamilyTable.apk");
+    if (fs.existsSync(apkPath)) {
+      const stat = fs.statSync(apkPath);
+      res.writeHead(200, {
+        "Content-Type": "application/vnd.android.package-archive",
+        "Content-Disposition": 'attachment; filename="FamilyTable.apk"',
+        "Content-Length": stat.size
+      });
+      fs.createReadStream(apkPath).pipe(res);
+      return;
+    }
   }
 
   // Privacy Policy page (required for Google Play Store)
