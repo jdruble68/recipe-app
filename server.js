@@ -586,6 +586,74 @@ async function deleteUserRecord(userId) {
   saveAuthFile(auth);
 }
 
+const pendingShareItems = new Map();
+
+function readRawBufferBody(req, maxBytes = 15 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on("data", chunk => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        req.destroy();
+        reject(new Error("Payload too large"));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+function parseMultipartShareRequest(buffer, contentTypeHeader) {
+  const result = { title: "", text: "", url: "", imageBase64: "", mimeType: "image/jpeg" };
+  const boundaryMatch = String(contentTypeHeader || "").match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
+  if (!boundaryMatch) return result;
+  const boundary = boundaryMatch[1] || boundaryMatch[2];
+  const boundaryBuf = Buffer.from(`--${boundary}`);
+
+  let pos = 0;
+  while (pos < buffer.length) {
+    const start = buffer.indexOf(boundaryBuf, pos);
+    if (start === -1) break;
+    const partStart = start + boundaryBuf.length;
+    if (buffer.slice(partStart, partStart + 2).toString() === "--") break;
+
+    const headerStart = partStart + (buffer.slice(partStart, partStart + 2).toString() === "\r\n" ? 2 : 0);
+    const headerEnd = buffer.indexOf(Buffer.from("\r\n\r\n"), headerStart);
+    if (headerEnd === -1) break;
+
+    const headersStr = buffer.slice(headerStart, headerEnd).toString("utf-8");
+    const bodyStart = headerEnd + 4;
+    const nextBoundary = buffer.indexOf(boundaryBuf, bodyStart);
+    if (nextBoundary === -1) break;
+
+    let bodyEnd = nextBoundary;
+    if (buffer[bodyEnd - 2] === 13 && buffer[bodyEnd - 1] === 10) bodyEnd -= 2;
+    const partBody = buffer.slice(bodyStart, bodyEnd);
+
+    const nameMatch = headersStr.match(/name="([^"]+)"/i);
+    const filenameMatch = headersStr.match(/filename="([^"]+)"/i);
+    const ctMatch = headersStr.match(/Content-Type:\s*([^\r\n;]+)/i);
+    const fieldName = nameMatch ? nameMatch[1].toLowerCase() : "";
+
+    if (filenameMatch || (ctMatch && /image\//i.test(ctMatch[1])) || fieldName === "media") {
+      if (partBody.length > 0 && !result.imageBase64) {
+        result.imageBase64 = partBody.toString("base64");
+        result.mimeType = ctMatch ? ctMatch[1].trim() : "image/jpeg";
+      }
+    } else {
+      const val = partBody.toString("utf-8").trim();
+      if (fieldName === "title") result.title = val;
+      else if (fieldName === "text") result.text = val;
+      else if (fieldName === "url") result.url = val;
+    }
+    pos = nextBoundary;
+  }
+  return result;
+}
+
 function readJsonBody(req, maxBytes = 5 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let body = "";
@@ -2069,10 +2137,44 @@ const server = http.createServer(async (req, res) => {
 
   const parsedUrl = new URL(req.url, `http://localhost:${PORT}`);
 
-  // Fallback if /share-target POST reaches the server before Service Worker intercepts it
+  // Handle Android / OS Share Target POST directly on the server (works even when TWA bypasses Service Worker!)
   if (parsedUrl.pathname === "/share-target" && req.method === "POST") {
-    res.writeHead(303, { Location: "/?share=1" });
-    res.end();
+    try {
+      const rawBuf = await readRawBufferBody(req, 15 * 1024 * 1024);
+      const ct = req.headers["content-type"] || "";
+      let shareData = { title: "", text: "", url: "", imageBase64: "", mimeType: "image/jpeg" };
+      if (/multipart\/form-data/i.test(ct)) {
+        shareData = parseMultipartShareRequest(rawBuf, ct);
+      } else {
+        const params = new URLSearchParams(rawBuf.toString("utf-8"));
+        shareData.title = params.get("title") || "";
+        shareData.text = params.get("text") || "";
+        shareData.url = params.get("url") || "";
+      }
+
+      const shareId = crypto.randomBytes(8).toString("hex");
+      pendingShareItems.set(shareId, { ...shareData, ts: Date.now() });
+      // Clean up expired share items older than 5 minutes
+      for (const [k, v] of pendingShareItems.entries()) {
+        if (Date.now() - v.ts > 5 * 60 * 1000) pendingShareItems.delete(k);
+      }
+
+      res.writeHead(303, { Location: `/?share=1&shareId=${shareId}` });
+      res.end();
+    } catch (_) {
+      res.writeHead(303, { Location: "/?share=1" });
+      res.end();
+    }
+    return;
+  }
+
+  // Retrieve pending server-parsed Share Target payload
+  if (parsedUrl.pathname === "/api/shared-payload" && req.method === "GET") {
+    const id = String(parsedUrl.searchParams.get("id") || "").trim();
+    const item = pendingShareItems.get(id) || null;
+    if (item) pendingShareItems.delete(id);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: Boolean(item), payload: item }));
     return;
   }
 

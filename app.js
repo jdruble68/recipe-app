@@ -1996,17 +1996,58 @@ async function handleIncomingAndroidShareTarget() {
     const sharedUrlParam = (params.get("url") || "").trim();
     const sharedTextParam = (params.get("text") || "").trim();
     const sharedTitleParam = (params.get("title") || "").trim();
+    const shareIdParam = (params.get("shareId") || "").trim();
     const hasSharedImage = params.get("sharedImage") === "1";
     const isShareFlag = params.get("share") === "1";
 
-    if (!isShareFlag && !hasSharedImage && !sharedUrlParam && !sharedTextParam) return;
+    if (!isShareFlag && !shareIdParam && !hasSharedImage && !sharedUrlParam && !sharedTextParam) return;
 
     // Clean share params out of address bar so refreshing doesn't re-import
     const cleanParams = new URLSearchParams(window.location.search);
-    ["share", "sharedImage", "url", "text", "title"].forEach(k => cleanParams.delete(k));
+    ["share", "shareId", "sharedImage", "url", "text", "title"].forEach(k => cleanParams.delete(k));
     const cleanSearch = cleanParams.toString();
     const cleanUrl = window.location.pathname + (cleanSearch ? `?${cleanSearch}` : "");
     window.history.replaceState({}, "", cleanUrl);
+
+    // Case 0A: Native Android TWA Share Target (parsed directly by server.js!)
+    if (shareIdParam) {
+      state.activeTab = "search";
+      socialImportState.open = true;
+      renderApp();
+      try {
+        const res = await fetch(`${API_BASE}/api/shared-payload?id=${encodeURIComponent(shareIdParam)}`);
+        const data = await res.json();
+        if (data && data.ok && data.payload) {
+          const p = data.payload;
+          const combined = [p.title, p.text, p.url].filter(Boolean).join("\n");
+          const urlFromShare = p.url || extractFirstUrlFromText(combined);
+          const nonUrl = combined.replace(/https?:\/\/[^\s]+/gi, "").trim();
+
+          if (p.imageBase64) {
+            socialImportState.captionText = nonUrl;
+            socialImportState.sourceUrl = urlFromShare || "Shared Android Photo";
+            showToast("📸 Received shared photo — extracting recipe with Gemini...");
+            const fetchRes = await fetch(`data:${p.mimeType || "image/jpeg"};base64,${p.imageBase64}`);
+            const blob = await fetchRes.blob();
+            await processSocialScreenshotFile(blob, true);
+            return;
+          }
+          if (nonUrl.length > 80) {
+            socialImportState.captionText = combined;
+            socialImportState.sourceUrl = urlFromShare || "Android Share";
+            renderApp();
+            await handleParseSocialCaptionOrScreenshot();
+            return;
+          }
+          if (urlFromShare) {
+            const urlInput = document.getElementById("import-url-input");
+            if (urlInput) urlInput.value = urlFromShare;
+            await importFromUrlDirect(urlFromShare, "none");
+            return;
+          }
+        }
+      } catch (_) {}
+    }
 
     const combinedText = [sharedTitleParam, sharedTextParam, sharedUrlParam].filter(Boolean).join("\n");
     const detectedUrl = sharedUrlParam || extractFirstUrlFromText(combinedText);
@@ -3573,6 +3614,7 @@ function matchesCategoryFilter(r, cat) {
   if (cat === "pasta") return /\b(pasta|spaghetti|penne|rotini|noodle|tagliatelle|lasagna|alfredo|orzo|macaroni)\b/.test(text);
   if (cat === "soup") return /\b(soup|chili|stew|chowder|gumbo)\b/.test(text);
   if (cat === "salad") return /\b(salad|bowl|taco|slaw)\b/.test(text);
+  if (cat === "dessert") return /\b(dessert|cake|bundt|cookie|brownie|pie|tart|cobbler|crisp|pudding|fudge|frosting|icing|cupcake|muffin|sweet treat|chocolate|cinnamon roll)\b/.test(text);
   if (cat === "vegetarian") return !/\b(chicken|beef|steak|sirloin|chuck|pork|sausage|bacon|ham|turkey|salmon|shrimp|fish|cod|tilapia|tuna|crab|scallop|meatball|meatloaf|pepperoni|salami)\b/.test(text);
   return true;
 }
@@ -3911,6 +3953,7 @@ function renderConverterAndLibraryView() {
               ["pasta", "🍝 Pasta"],
               ["soup", "🍲 Soup / Chili"],
               ["salad", "🥗 Salads / Bowls"],
+              ["dessert", "🍰 Desserts"],
               ["vegetarian", "🥬 Vegetarian"]
             ].map(([key, label]) => `
               <button onclick="state.categoryFilter='${key}'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${state.categoryFilter === key ? 'bg-stone-900 text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${label}</button>
@@ -3963,6 +4006,7 @@ function renderCustomRecipeStudioView() {
               <label class="block text-xs font-semibold text-slate-200 mb-1">Collection Tag</label>
               <select id="conv-author" class="w-full rounded-xl bg-[#33415C] border border-[#B85028] px-3 py-2.5 text-xs font-bold text-white">
                 <option value="dawn">👩‍🍳 ${isDawn ? "Dawn's Custom Recipe" : "Family Custom Recipe"}</option>
+                <option value="dessert">🍰 Family Dessert / Baking</option>
                 <option value="pioneer">🤠 Pioneer Woman</option>
                 <option value="hse">✨ How Sweet Eats</option>
               </select>

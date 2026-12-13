@@ -775,5 +775,51 @@ window.INITIAL_RECIPES = [
       "Slowly whisk in the GF chicken broth and unsweetened oat milk. Simmer 4 minutes with plenty of black pepper until smooth and velvety.",
       "Serve pork chops and skillet gravy alongside the mashed sweet potatoes and regular mashed potatoes."
     ]
+  },
+  {
+    id: "family-pumpkin-bundt-cake",
+    title: "🍰 Pumpkin Bundt Cake with Cream Cheese Frosting",
+    category: "Desserts",
+    isFamilyRegular: true,
+    isPioneerWoman: false,
+    isHowSweetEats: false,
+    cookbookNote: "Shared from your Small Group Chat handwritten recipe card! Includes both the moist spiced Pumpkin Bundt Cake and the classic Cream Cheese Frosting (toggle Gluten-Free or Dairy-Free ON/OFF anytime to switch between original ingredients and swaps!).",
+    energy: "cozy",
+    energyLabel: "🍰 Family Dessert (Handwritten Card)",
+    prepTime: "15 min",
+    cookTime: "60 min",
+    servings: 8,
+    hasPotatoSplit: false,
+    hasFishSwap: false,
+    potatoSwapNote: null,
+    fishSwapNote: null,
+    optionalSideNote: "Let the bundt cake cool completely before spreading or piping the frosting over the top.",
+    momShoppingTip: "Pick up 1 can (15-16 oz) pure pumpkin puree, powdered sugar, and cream cheese (or dairy-free frosting ingredients if making DF).",
+    helperTasks: [
+      { assignee: "Helper", task: "Set the cream cheese and butter out on the counter ahead of time so they soften to room temperature for the frosting." },
+      { assignee: "Mom or Grace", task: "Generously grease and flour (or GF flour) the bundt cake pan so the cake releases cleanly." }
+    ],
+    ingredients: [
+      { item: "Granulated sugar", amount: "2 cups", aisle: "Pantry & Baking", note: "Cake batter" },
+      { item: "Large eggs", amount: "4 large", aisle: "Dairy & Plant Alternatives", note: "Cake batter" },
+      { item: "Vegetable or canola oil", amount: "1 cup", aisle: "Pantry & Baking", note: "Cake batter" },
+      { item: "All-Purpose Flour", amount: "2 cups", aisle: "Pantry & Baking", note: "Cake batter" },
+      { item: "Baking soda", amount: "2 tsp", aisle: "Pantry & Baking", note: "Cake batter" },
+      { item: "Salt", amount: "1/2 tsp", aisle: "Spices", note: "Cake batter" },
+      { item: "Ground cinnamon", amount: "2 tsp", aisle: "Spices", note: "Cake batter" },
+      { item: "Canned pumpkin puree (16 oz / 15 oz can)", amount: "1 can (16 oz)", aisle: "Canned Goods", note: "Cake batter" },
+      { item: "Cream Cheese (softened — for Frosting)", amount: "1 package (8 oz)", aisle: "Dairy & Plant Alternatives", note: "Frosting", originalItem: "Cream Cheese (for Frosting)", originalAmount: "1 package (8 oz)" },
+      { item: "Butter (softened — for Frosting)", amount: "1 stick (1/2 cup)", aisle: "Dairy & Plant Alternatives", note: "Frosting", originalItem: "Butter (for Frosting)", originalAmount: "1 stick (1/2 cup)" },
+      { item: "Powdered sugar (confectioners' sugar)", amount: "3 3/4 cups", aisle: "Pantry & Baking", note: "Frosting" },
+      { item: "Pure vanilla extract", amount: "2 tsp", aisle: "Pantry & Baking", note: "Frosting" }
+    ],
+    steps: [
+      "Preheat oven to 350°F. Generously grease and flour (or GF flour) a standard bundt cake pan.",
+      "Mix 2 cups sugar and 4 eggs together in a very large mixing bowl until well combined. Add 1 cup oil and mix until smooth.",
+      "Add the dry ingredients (2 cups flour, 2 tsp baking soda, 1/2 tsp salt, and 2 tsp cinnamon) and mix just until incorporated. Blend in 1 can (16 oz) pumpkin puree.",
+      "Pour batter evenly into the prepared bundt cake pan. Bake at 350°F for 60 minutes, or until firm to the touch and a toothpick inserted comes out clean.",
+      "Cool the cake in the pan for 15 minutes, then invert onto a wire rack or cake plate to cool completely.",
+      "Make the Cream Cheese Frosting: Let 1 package (8 oz) cream cheese and 1 stick butter come to room temperature, then beat them together until creamy. Add 3 3/4 cups powdered sugar and 2 tsp vanilla and beat until smooth, then frost the cooled bundt cake!"
+    ]
   }
 ];
