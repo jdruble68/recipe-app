@@ -2098,17 +2098,55 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Direct Native Android APK Download Route (/download-apk)
-  if ((parsedUrl.pathname === "/download-apk" || parsedUrl.pathname === "/FamilyTable.apk") && req.method === "GET") {
+  // Dedicated Android Installer Page (/android)
+  if (parsedUrl.pathname === "/android" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Install Family Table for Android</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:480px;margin:32px auto;padding:0 18px;line-height:1.5;color:#1c1917;background:#f1f5f9}.card{background:#fff;border:1px solid #cbd5e1;border-radius:24px;padding:26px;box-shadow:0 4px 16px rgba(0,0,0,0.06);text-align:center}img{width:76px;height:76px;border-radius:20px;box-shadow:0 2px 8px rgba(0,0,0,0.12)}h1{color:#33415C;font-size:22px;margin:14px 0 6px}p{font-size:14px;color:#57534e;margin:0 0 18px}.btn{display:block;background:#B85028;color:#fff;text-decoration:none;font-weight:800;font-size:16px;padding:15px 20px;border-radius:16px;box-shadow:0 3px 10px rgba(184,80,40,0.3)}.steps{text-align:left;background:#f8fafc;border:1px solid #e2e8f0;border-radius:16px;padding:14px 18px;margin-top:20px;font-size:13px;color:#334155}.steps li{margin-bottom:8px}</style>
+</head><body>
+<div class="card">
+  <img src="/dawn-avatar.png" alt="Family Table" />
+  <h1>Family Table — Android App</h1>
+  <p>Native Android package (1.1 MB) with full-screen Cook Mode &amp; Share-from-Messages photo support.</p>
+  <a class="btn" href="/FamilyTable-v1.apk" download="FamilyTable-v1.apk">📲 Download FamilyTable-v1.apk</a>
+  <div class="steps">
+    <strong>Quick Install Steps:</strong>
+    <ol style="padding-left:18px;margin:8px 0 0">
+      <li>Tap the orange button above to download <strong>FamilyTable-v1.apk</strong>.</li>
+      <li>When Chrome finishes downloading, tap <strong>Open</strong>.</li>
+      <li>Tap <strong>Install</strong> (if Play Protect prompts you, tap <strong>More details → Install anyway</strong>).</li>
+    </ol>
+  </div>
+  <p style="margin-top:18px;font-size:13px"><a href="/" style="color:#33415C;font-weight:700">← Back to Web App</a></p>
+</div>
+</body></html>`);
+    return;
+  }
+
+  // Direct Native Android APK Download Route (/download-apk or /FamilyTable-v1.apk)
+  if (
+    (parsedUrl.pathname === "/download-apk" ||
+      parsedUrl.pathname === "/FamilyTable.apk" ||
+      parsedUrl.pathname === "/FamilyTable-v1.apk") &&
+    (req.method === "GET" || req.method === "HEAD")
+  ) {
     const apkPath = path.join(ROOT_DIR, "FamilyTable.apk");
     if (fs.existsSync(apkPath)) {
       const stat = fs.statSync(apkPath);
       res.writeHead(200, {
         "Content-Type": "application/vnd.android.package-archive",
-        "Content-Disposition": 'attachment; filename="FamilyTable.apk"',
-        "Content-Length": stat.size
+        "Content-Disposition": 'attachment; filename="FamilyTable-v1.apk"',
+        "Content-Length": stat.size,
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+        "Accept-Ranges": "bytes"
       });
-      fs.createReadStream(apkPath).pipe(res);
+      if (req.method === "HEAD") {
+        res.end();
+      } else {
+        fs.createReadStream(apkPath).pipe(res);
+      }
       return;
     }
   }

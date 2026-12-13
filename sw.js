@@ -1,7 +1,7 @@
 // Family Table Offline Service Worker
 // Caches the app shell & grocery data so the app works even in grocery stores with poor reception.
 
-const CACHE_NAME = "family-table-pwa-v31";
+const CACHE_NAME = "family-table-pwa-v32";
 const SHARE_CACHE_NAME = "family-table-shared-media-v1";
 const APP_SHELL = [
   "/",
@@ -82,6 +82,16 @@ self.addEventListener("fetch", event => {
   }
 
   if (req.method !== "GET") return;
+
+  // Never intercept or cache binary APK downloads or the Android installer page
+  if (
+    url.pathname === "/download-apk" ||
+    url.pathname === "/android" ||
+    url.pathname.endsWith(".apk") ||
+    url.pathname.startsWith("/.well-known/")
+  ) {
+    return;
+  }
 
   // Network-first for API GET requests (profiles, state, health) with offline cache fallback
   if (url.origin === self.location.origin && url.pathname.startsWith("/api/")) {
