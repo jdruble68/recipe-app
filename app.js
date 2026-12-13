@@ -4376,6 +4376,9 @@ function renderConverterAndLibraryView() {
   const sortedCreators = Object.entries(creatorCounts).sort((a, b) => b[1] - a[1]);
 
   const configuredPills = getActiveRecipeFilterPills();
+  if (state.recipeFilter !== "all" && state.recipeFilter !== "regulars" && !String(state.recipeFilter || "").startsWith("pill:")) {
+    state.recipeFilter = "all";
+  }
 
   const filtered = state.recipes.filter(r => {
     if (state.recipeFilter === "regulars" && !r.isFamilyRegular) return false;
@@ -4383,9 +4386,7 @@ function renderConverterAndLibraryView() {
       const idx = parseInt(state.recipeFilter.slice(5), 10);
       const pillLabel = configuredPills[idx];
       if (pillLabel && !matchesCustomFilterPill(r, pillLabel)) return false;
-    } else if (state.recipeFilter === "low" && r.energy !== "low") return false;
-    else if (state.recipeFilter === "potato" && !r.hasPotatoSplit) return false;
-    else if (state.recipeFilter === "fish" && !r.hasFishSwap) return false;
+    }
     if (!matchesCategoryFilter(r, state.categoryFilter)) return false;
     if (currentSourceFilter && currentSourceFilter !== "all") {
       if (currentSourceFilter === "imported:all") {
@@ -4485,12 +4486,12 @@ function renderConverterAndLibraryView() {
             <p class="text-xs text-stone-500 mt-1.5">Click <strong>+ Tonight (${todayDayKey.slice(0, 3)})</strong> to add any recipe straight to tonight's plan & Grocery List, or <strong>✏️ Edit</strong> to customize.</p>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <button onclick="state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'}">All (${state.recipes.length})</button>
-            <button onclick="state.recipeFilter='regulars'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900 hover:bg-red-200'}">❤️ ${isDawn ? "Dawn's Regular" : "Regular"} (${state.recipes.filter(r => r.isFamilyRegular).length})</button>
+            <button onclick="state.recipeFilter='all'; state.sourceFilter='all'; state.categoryFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'all' && currentSourceFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'}">All (${state.recipes.length})</button>
+            <button onclick="state.recipeFilter='regulars'; state.sourceFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900 hover:bg-red-200'}">❤️ ${isDawn ? "Dawn's Regular" : "Regular"} (${state.recipes.filter(r => r.isFamilyRegular).length})</button>
             ${configuredPills.map((pill, idx) => {
               const pKey = `pill:${idx}`;
               const isActive = state.recipeFilter === pKey;
-              return `<button onclick="state.recipeFilter='${pKey}'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${isActive ? 'bg-[#33415C] text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${escapeHtml(pill)}</button>`;
+              return `<button onclick="state.recipeFilter='${pKey}'; state.sourceFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${isActive ? 'bg-[#33415C] text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${escapeHtml(pill)}</button>`;
             }).join("")}
             <button type="button" onclick="openProfileManager('${escapeHtml(profile.id)}')" title="Customize these filter buttons & Grace Swap items in Profile Settings" class="text-[11px] font-bold text-stone-500 hover:text-stone-800 hover:underline px-1.5 py-0.5">✏️ Edit</button>
           </div>
@@ -4511,7 +4512,7 @@ function renderConverterAndLibraryView() {
             </div>
             <div class="flex items-center gap-1.5">
               <select
-                onchange="state.sourceFilter = this.value; renderApp();"
+                onchange="state.sourceFilter = this.value; state.recipeFilter = 'all'; renderApp();"
                 class="w-full sm:w-auto text-xs sm:text-sm font-bold rounded-xl border ${currentSourceFilter !== 'all' ? 'border-[#B85028] bg-[#fdf4f0] text-[#33415C]' : 'border-stone-300 bg-stone-50 text-stone-800'} px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#B85028] cursor-pointer"
               >
                 <option value="all" ${currentSourceFilter === "all" ? "selected" : ""}>🏪 All Stores & Reel Sources (${state.recipes.length})</option>
