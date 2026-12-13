@@ -1,7 +1,8 @@
 // Family Table Offline Service Worker
 // Caches the app shell & grocery data so the app works even in grocery stores with poor reception.
 
-const CACHE_NAME = "family-table-pwa-v30";
+const CACHE_NAME = "family-table-pwa-v31";
+const SHARE_CACHE_NAME = "family-table-shared-media-v1";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -23,16 +24,64 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
   event.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
+      Promise.all(keys.filter(k => k !== CACHE_NAME && k !== SHARE_CACHE_NAME).map(k => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
 
 self.addEventListener("fetch", event => {
   const req = event.request;
-  if (req.method !== "GET") return;
-
   const url = new URL(req.url);
+
+  // Intercept Android / OS Share Sheet POST (supports sharing photos, handwritten recipe cards, screenshots, or links!)
+  if (req.method === "POST" && url.origin === self.location.origin && url.pathname === "/share-target") {
+    event.respondWith((async () => {
+      try {
+        const formData = await req.formData();
+        const title = String(formData.get("title") || "").trim();
+        const text = String(formData.get("text") || "").trim();
+        const sharedUrl = String(formData.get("url") || "").trim();
+        const mediaFiles = formData.getAll("media").filter(f => f && typeof f.size === "number" && f.size > 0);
+
+        const shareCache = await caches.open(SHARE_CACHE_NAME);
+        let hasImage = false;
+        if (mediaFiles.length > 0) {
+          const file = mediaFiles[0];
+          await shareCache.put(
+            new Request("/__shared-recipe-image"),
+            new Response(file, {
+              headers: {
+                "Content-Type": file.type || "image/jpeg",
+                "X-Shared-Filename": encodeURIComponent(file.name || "shared-recipe.jpg")
+              }
+            })
+          );
+          hasImage = true;
+        }
+
+        await shareCache.put(
+          new Request("/__shared-recipe-meta"),
+          new Response(JSON.stringify({ title, text, url: sharedUrl, hasImage, ts: Date.now() }), {
+            headers: { "Content-Type": "application/json" }
+          })
+        );
+
+        const redirectParams = new URLSearchParams();
+        redirectParams.set("share", "1");
+        if (hasImage) redirectParams.set("sharedImage", "1");
+        if (title) redirectParams.set("title", title);
+        if (text) redirectParams.set("text", text);
+        if (sharedUrl) redirectParams.set("url", sharedUrl);
+
+        return Response.redirect(`/?${redirectParams.toString()}`, 303);
+      } catch (err) {
+        return Response.redirect("/?share=1", 303);
+      }
+    })());
+    return;
+  }
+
+  if (req.method !== "GET") return;
 
   // Network-first for API GET requests (profiles, state, health) with offline cache fallback
   if (url.origin === self.location.origin && url.pathname.startsWith("/api/")) {

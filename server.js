@@ -1164,11 +1164,11 @@ async function parseUnstructuredRecipeWithGemini({
   defaultChef = "Social Recipe"
 }) {
   const parts = [];
-  const prompt = `You are extracting structured cooking recipes from an Instagram post/carousel, Reel, TikTok, social media caption, or recipe screenshot.
+  const prompt = `You are extracting structured cooking recipes from an Instagram post/carousel, Reel, TikTok, social media caption, screenshot, or a photo of a handwritten / printed family recipe card.
 ${sourceUrl ? `Source URL: ${sourceUrl}\n` : ""}${slideHint ? `${slideHint}\n` : ""}${rawText ? `\nPost Caption / Extracted Text:\n${rawText.slice(0, 12000)}\n` : ""}
 Task:
-1. Read BOTH the text caption AND all attached post/slide images carefully (many Instagram creators put recipes & macros on carousel slides, or share roundup posts like "5 Salads" or "5 High-Protein Soups"!).
-2. Extract EVERY distinct food/drink recipe present in the post/slides (up to 8 recipes). If there is only 1 recipe, return 1 item in "recipes". If the post is a roundup of multiple dishes (in the caption and/or across the slides), include ALL of them as separate items in "recipes"!
+1. Read BOTH the text caption AND all attached photos/screenshots carefully (including handwritten index cards, cookbook pages, text message screenshots, or multi-part recipes like a cake + frosting shown on two cards in one photo!).
+2. If one image contains a main dish/cake PLUS a companion frosting/sauce/glaze card (like "Pumpkin Bundt Cake" + "Cream Cheese Frosting"), combine them into ONE complete recipe with all ingredients and steps clearly labeled—OR if the image contains distinct separate meals (like "5 Cozy Soups"), extract each as its own item in "recipes".
 3. Every ingredient line in "ingredients" MUST start with a specific, practical measurement quantity for 4-6 servings (e.g. "2 lbs boneless skinless chicken breast", "4 cups chicken broth", "1.5 cups wild rice", "2 medium carrots, diced", "1 cup shredded cheddar cheese") — NEVER return bare ingredient names without measurements! If the post or slide only lists dish names or brief summaries (like a "5 Cozy Soups" roundup), fill in complete, realistic, delicious chef measurements.
 4. Every recipe's "steps" array MUST contain 4 to 6 thorough, step-by-step cooking instructions that include exact oven temperatures (e.g. 375°F / 400°F), pan/pot heat levels (medium-high, low simmer), cooking times in minutes (e.g. "simmer for 15-20 minutes" so Cook Mode's built-in timers activate!), and specific ingredient measurements right inside the steps (e.g. "Whisk in 4 cups chicken broth and 1 cup wild rice..."). NEVER return vague 1-line summaries like "Cook meat and add broth".
 5. Only set "hasRecipe" to false if there are NO recipe slides/screenshots AND the text has zero dish/ingredient info (e.g. purely a login wall).
@@ -2067,6 +2067,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   const parsedUrl = new URL(req.url, `http://localhost:${PORT}`);
+
+  // Fallback if /share-target POST reaches the server before Service Worker intercepts it
+  if (parsedUrl.pathname === "/share-target" && req.method === "POST") {
+    res.writeHead(303, { Location: "/?share=1" });
+    res.end();
+    return;
+  }
 
   // Digital Asset Links (required for Android Trusted Web Activity / Google Play Store full-screen verification)
   if (parsedUrl.pathname === "/.well-known/assetlinks.json" && req.method === "GET") {

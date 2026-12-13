@@ -1808,23 +1808,31 @@ function resizeImageForGemini(img) {
   return canvas.toDataURL("image/jpeg", 0.80);
 }
 
-function processSocialScreenshotFile(file) {
-  if (!file) return;
+function processSocialScreenshotFile(file, autoSubmit = false) {
+  if (!file) return Promise.resolve(false);
   socialImportState.errorMsg = "";
-  const reader = new FileReader();
-  reader.onload = ev => {
-    const img = new Image();
-    img.onload = () => {
-      const dataUrl = resizeImageForGemini(img);
-      socialImportState.imagePreviewUrl = dataUrl;
-      socialImportState.imageBase64 = dataUrl.split(",")[1] || "";
-      socialImportState.imageMimeType = "image/jpeg";
-      socialImportState.open = true;
-      renderApp();
+  return new Promise(resolve => {
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = async () => {
+        const dataUrl = resizeImageForGemini(img);
+        socialImportState.imagePreviewUrl = dataUrl;
+        socialImportState.imageBase64 = dataUrl.split(",")[1] || "";
+        socialImportState.imageMimeType = "image/jpeg";
+        socialImportState.open = true;
+        renderApp();
+        if (autoSubmit) {
+          await handleParseSocialCaptionOrScreenshot();
+        }
+        resolve(true);
+      };
+      img.onerror = () => resolve(false);
+      img.src = ev.target.result;
     };
-    img.src = ev.target.result;
-  };
-  reader.readAsDataURL(file);
+    reader.onerror = () => resolve(false);
+    reader.readAsDataURL(file);
+  });
 }
 
 function clearSocialScreenshot() {
@@ -1988,13 +1996,14 @@ async function handleIncomingAndroidShareTarget() {
     const sharedUrlParam = (params.get("url") || "").trim();
     const sharedTextParam = (params.get("text") || "").trim();
     const sharedTitleParam = (params.get("title") || "").trim();
+    const hasSharedImage = params.get("sharedImage") === "1";
     const isShareFlag = params.get("share") === "1";
 
-    if (!isShareFlag && !sharedUrlParam && !sharedTextParam) return;
+    if (!isShareFlag && !hasSharedImage && !sharedUrlParam && !sharedTextParam) return;
 
     // Clean share params out of address bar so refreshing doesn't re-import
     const cleanParams = new URLSearchParams(window.location.search);
-    ["share", "url", "text", "title"].forEach(k => cleanParams.delete(k));
+    ["share", "sharedImage", "url", "text", "title"].forEach(k => cleanParams.delete(k));
     const cleanSearch = cleanParams.toString();
     const cleanUrl = window.location.pathname + (cleanSearch ? `?${cleanSearch}` : "");
     window.history.replaceState({}, "", cleanUrl);
@@ -2005,6 +2014,27 @@ async function handleIncomingAndroidShareTarget() {
 
     state.activeTab = "search";
     renderApp();
+
+    // Case 0: User shared a photo / screenshot from Google Messages, Photos, Gallery, or iOS Share Sheet!
+    if (hasSharedImage && "caches" in window) {
+      try {
+        const shareCache = await caches.open("family-table-shared-media-v1");
+        const imgRes = await shareCache.match("/__shared-recipe-image");
+        if (imgRes) {
+          const blob = await imgRes.blob();
+          await shareCache.delete("/__shared-recipe-image");
+          await shareCache.delete("/__shared-recipe-meta");
+          if (blob && blob.size > 0) {
+            socialImportState.open = true;
+            if (nonUrlText) socialImportState.captionText = nonUrlText;
+            socialImportState.sourceUrl = detectedUrl || "Shared Photo / Recipe Card";
+            showToast("📸 Received shared recipe photo — extracting recipe with Gemini...");
+            await processSocialScreenshotFile(blob, true);
+            return;
+          }
+        }
+      } catch (_) {}
+    }
 
     // Case 1: User shared a full caption text (e.g. copied/shared text with ingredients)
     if (nonUrlText.length > 80) {
