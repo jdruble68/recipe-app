@@ -6,13 +6,13 @@ const API_BASE = window.location.protocol.startsWith("http")
   : "http://localhost:3456";
 
 const DAYS_OF_WEEK = [
+  { key: "Sunday", defaultVibe: "pioneer", note: "Sunday Ranch Classic" },
   { key: "Monday", defaultVibe: "low", note: "Busy Work + School Start" },
   { key: "Tuesday", defaultVibe: "seafood", note: "Seasoned Salmon + Grace's Swap" },
   { key: "Wednesday", defaultVibe: "low", note: "Midweek Slow Cooker Relief" },
   { key: "Thursday", defaultVibe: "seafood", note: "Seasoned Shrimp + Grace's Swap" },
   { key: "Friday", defaultVibe: "pioneer", note: "Pioneer Woman Comfort Night!" },
-  { key: "Saturday", defaultVibe: "hse", note: "How Sweet Eats / Leftovers" },
-  { key: "Sunday", defaultVibe: "pioneer", note: "Sunday Ranch Classic" }
+  { key: "Saturday", defaultVibe: "hse", note: "How Sweet Eats / Leftovers" }
 ];
 
 const DEFAULT_DAWN_PROFILE = {
@@ -155,15 +155,15 @@ function getFreshStateForProfile(profile) {
       enablePotatoSplit: isDawn
     },
     weeklyPlan: isDawn ? {
+      Sunday: "pw-italian-meatloaf",
       Monday: "pw-crockpot-spaghetti",
       Tuesday: "pinterest-chili-lime-sweet-potato-taco-bowls",
       Wednesday: "pinterest-slow-cooker-chicken-noodle-soup",
       Thursday: "pw-shrimp-and-grits-grace-swap",
       Friday: "pinterest-mini-calzones-modular",
-      Saturday: "pinterest-italian-grinder-salad",
-      Sunday: "pw-italian-meatloaf"
+      Saturday: "pinterest-italian-grinder-salad"
     } : {
-      Monday: "", Tuesday: "", Wednesday: "", Thursday: "", Friday: "", Saturday: "", Sunday: ""
+      Sunday: "", Monday: "", Tuesday: "", Wednesday: "", Thursday: "", Friday: "", Saturday: ""
     },
     checkedGroceries: {},
     customGroceries: isDawn ? [
