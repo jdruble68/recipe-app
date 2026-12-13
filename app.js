@@ -4324,17 +4324,18 @@ function renderConverterAndLibraryView() {
   `;
   }).join("");
 
+  if (state.recipeFilter === "pioneer" || state.recipeFilter === "hse") {
+    state.recipeFilter = "all";
+  }
+
   return `
     <!-- Dedicated Saved Recipe Library -->
     <div class="bg-white rounded-3xl border border-stone-300/90 p-6 shadow-md">
       <div class="flex flex-col gap-4 mb-5">
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <div class="flex flex-wrap items-center gap-2.5">
-              <h3 class="text-xl font-extrabold text-stone-900">${isDawn ? "Dawn's Saved Family Recipe Box" : `${profile.name} Recipe Box`} (${filtered.length})</h3>
-              <button onclick="switchTab('search')" class="text-xs bg-[#B85028] hover:bg-[#33415C] text-white font-extrabold px-3 py-1.5 rounded-xl transition">
-                🌐 Find / Pull Online Recipe
-              </button>
+            <h3 class="text-xl font-extrabold text-stone-900">${isDawn ? "Dawn's Saved Family Recipe Box" : `${profile.name} Recipe Box`} (${filtered.length})</h3>
+            <div class="flex flex-wrap items-center gap-2 mt-2">
               <button onclick="openDropdownManager()" class="text-xs bg-stone-800 hover:bg-stone-900 text-white font-bold px-3 py-1.5 rounded-xl">
                 📋 Manage List
               </button>
@@ -4344,14 +4345,12 @@ function renderConverterAndLibraryView() {
                 </button>
               ` : ""}
             </div>
-            <p class="text-xs text-stone-500 mt-1">Click <strong>+ Tonight (${todayDayKey.slice(0, 3)})</strong> to add any recipe straight to tonight's plan & Grocery List, or <strong>✏️ Edit</strong> to customize.</p>
+            <p class="text-xs text-stone-500 mt-1.5">Click <strong>+ Tonight (${todayDayKey.slice(0, 3)})</strong> to add any recipe straight to tonight's plan & Grocery List, or <strong>✏️ Edit</strong> to customize.</p>
           </div>
           <div class="flex flex-wrap gap-1.5">
             <button onclick="state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700'}">All (${state.recipes.length})</button>
             <button onclick="state.recipeFilter='regulars'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900'}">❤️ ${isDawn ? "Dawn's Regulars & Custom" : "Family Regulars & Custom"} (${state.recipes.filter(r => r.isFamilyRegular).length})</button>
             ${isDawn || d.seafoodSwapBar ? `<button onclick="state.recipeFilter='fish'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'fish' ? 'bg-sky-800 text-white' : 'bg-sky-100 text-sky-900'}">🐟 Seasoned Salmon & Shrimp (+ Grace Swap)</button>` : ""}
-            <button onclick="state.recipeFilter='pioneer'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'pioneer' ? 'bg-[#33415C] text-white' : 'bg-[#fdf4f0] text-[#33415C]'}">🤠 Pioneer Woman</button>
-            <button onclick="state.recipeFilter='hse'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'hse' ? 'bg-rose-800 text-white' : 'bg-rose-100 text-rose-900'}">✨ How Sweet Eats</button>
             <button onclick="state.recipeFilter='low'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'low' ? 'bg-[#33415C] text-white' : 'bg-emerald-100 text-emerald-900'}">⚡ Slow Cooker / Zero Energy</button>
             <button onclick="state.recipeFilter='potato'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'potato' ? 'bg-[#33415C] text-white' : 'bg-orange-100 text-orange-900'}">🍠 Sweet Potato Split</button>
           </div>
