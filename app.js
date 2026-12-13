@@ -1759,14 +1759,25 @@ function reEvaluateAllRecipeSwaps() {
   });
 }
 
+function needsAutoStepEnrichment(recipe) {
+  if (!recipe || !Array.isArray(recipe.steps)) return true;
+  const steps = recipe.steps.map(s => String(s || "").trim()).filter(Boolean);
+  if (steps.length < 4) return true;
+  if (steps.join(" ").length < 240) return true;
+  const hasTimer = steps.some(s => /\b\d+(?:\s*-\s*\d+)?\s*(?:minutes?|mins?|hours?|hrs?)\b/i.test(s));
+  return !hasTimer;
+}
+
 let isEnrichingRecipeId = null;
-async function enrichRecipeCookingDetails(recipeId) {
+async function enrichRecipeCookingDetails(recipeId, isAutoOnImport = false) {
   const r = getRecipeById(recipeId);
   if (!r || isEnrichingRecipeId) return;
 
   isEnrichingRecipeId = recipeId;
   renderModal();
-  showToast(`✨ Gemini is writing full cooking temperatures, times & measurements for "${r.title}"...`);
+  if (!isAutoOnImport) {
+    showToast(`✨ Gemini is writing full cooking temperatures, times & measurements for "${r.title}"...`);
+  }
 
   try {
     const currentIngs = (r.ingredients || [])
@@ -2400,6 +2411,11 @@ function importStructuredRecipeIntoApp(rawRecipe, targetDay = "none", goToGrocer
       ? `✨ Imported "${rawRecipe.title}" and added to ${targetDay}!`
       : `📚 Saved "${rawRecipe.title}" to your Recipe Box!`);
   }
+
+  // Automatically expand detailed chef steps & countdown timers at import time if the source steps were brief or lacked timers!
+  if (needsAutoStepEnrichment(newRecipe)) {
+    enrichRecipeCookingDetails(newRecipe.id, true);
+  }
 }
 
 function updateFamilyPref(key, value) {
@@ -2961,6 +2977,10 @@ function convertCookbookRecipe(e, goStraightToGrocery = false) {
     addDayRecipe(targetDay, newRecipe.id, false);
   }
   saveState();
+
+  if (needsAutoStepEnrichment(newRecipe)) {
+    enrichRecipeCookingDetails(newRecipe.id, true);
+  }
 
   if (goStraightToGrocery) {
     state.activeTab = "grocery";

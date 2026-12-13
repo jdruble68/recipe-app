@@ -1497,14 +1497,16 @@ async function scrapeRecipeFromUrl(targetUrl) {
         }
 
         const cleanTitle = decodeHtmlEntities(recipeObj.name || "Imported Recipe");
-        if (steps.length < 2 && getGeminiApiKey()) {
+        const hasTimerInSteps = steps.some(s => /\b\d+(?:\s*-\s*\d+)?\s*(?:minutes?|mins?|hours?|hrs?)\b/i.test(s));
+        const needsDetailScan = steps.length < 4 || steps.join(" ").length < 280 || !hasTimerInSteps;
+        if (needsDetailScan && getGeminiApiKey()) {
           try {
             const enriched = await parseUnstructuredRecipeWithGemini({
-              rawText: `Recipe Title: ${cleanTitle}\nIngredients:\n${ingredients.join("\n")}\n\nGenerate complete, detailed step-by-step cooking directions with exact temperatures, times, and ingredient quantities.`,
+              rawText: `Recipe Title: ${cleanTitle}\nExisting Ingredients:\n${ingredients.join("\n")}\nExisting Steps:\n${steps.join("\n")}\n\nExpand into 5-6 complete, detailed step-by-step chef instructions with exact oven temperatures, stove heat levels, ingredient measurements inside the sentences, and cooking times in minutes (e.g. "bake for 25 minutes", "simmer for 15 minutes") so Cook Mode countdown timers activate automatically.`,
               sourceUrl: targetUrl,
               defaultChef: decodeHtmlEntities(authorName || new URL(targetUrl).hostname.replace(/^www\./, ""))
             });
-            if (enriched && Array.isArray(enriched.steps) && enriched.steps.length >= 2) {
+            if (enriched && Array.isArray(enriched.steps) && enriched.steps.length >= 3) {
               steps = enriched.steps;
             }
           } catch (_) {}
@@ -1517,7 +1519,7 @@ async function scrapeRecipeFromUrl(targetUrl) {
           prepTime: parseIsoDuration(recipeObj.prepTime) || "15 min",
           cookTime: parseIsoDuration(recipeObj.cookTime || recipeObj.totalTime) || "25 min",
           ingredients,
-          steps: steps.length ? steps : ["Preheat oven or skillet over medium-high heat, season ingredients generously, and cook until tender and heated through."]
+          steps: steps.length ? steps : ["Preheat oven or skillet over medium-high heat, season ingredients generously, and cook for 20 minutes until tender and heated through."]
         };
       }
     } catch (_) {
@@ -1536,6 +1538,19 @@ async function scrapeRecipeFromUrl(targetUrl) {
     .filter(text => text.length > 3 && text.length < 140 && /^(\d+|½|⅓|¼|⅔|¾|one|two|a\s)/i.test(text));
 
   if (liMatches.length >= 3) {
+    let fallbackSteps = ["Prepare ingredients using your household swaps.", `Full original directions at: ${targetUrl}`];
+    if (getGeminiApiKey()) {
+      try {
+        const enriched = await parseUnstructuredRecipeWithGemini({
+          rawText: `Recipe Title: ${title}\nIngredients:\n${liMatches.slice(0, 18).join("\n")}\n\nGenerate 5-6 complete, detailed step-by-step chef cooking directions with exact temperatures, ingredient measurements, and cooking times in minutes so Cook Mode timers activate.`,
+          sourceUrl: targetUrl,
+          defaultChef: new URL(targetUrl).hostname.replace(/^www\./, "")
+        });
+        if (enriched && Array.isArray(enriched.steps) && enriched.steps.length >= 3) {
+          fallbackSteps = enriched.steps;
+        }
+      } catch (_) {}
+    }
     return {
       title,
       chef: new URL(targetUrl).hostname.replace(/^www\./, ""),
@@ -1543,7 +1558,7 @@ async function scrapeRecipeFromUrl(targetUrl) {
       prepTime: "15 min",
       cookTime: "25 min",
       ingredients: liMatches.slice(0, 18),
-      steps: ["Prepare ingredients using Dawn's automatic GF/DF and No-Sour-Cream swaps.", `Full original directions at: ${targetUrl}`]
+      steps: fallbackSteps
     };
   }
 
