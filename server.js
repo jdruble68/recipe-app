@@ -1057,10 +1057,80 @@ function isSocialPostUrl(urlStr) {
 }
 
 function extractInstagramShortcode(urlStr) {
-  const m = String(urlStr || "").match(/instagram\.com\/(?:[^/]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/i);
+  const s = String(urlStr || "");
+  if (/instagram\.com\/share\//i.test(s)) return null;
+  const m = s.match(/instagram\.com\/(?:(?!share\b)[^/]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]+)/i);
   if (!m) return null;
   const kind = m[1].toLowerCase() === "reels" ? "reel" : m[1].toLowerCase();
   return { kind, code: m[2] };
+}
+
+async function resolveInstagramShareUrl(urlStr) {
+  const s = String(urlStr || "").trim();
+  if (!/instagram\.com\/share\/|instagr\.am\//i.test(s)) return s;
+
+  const uas = [
+    "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+    "TelegramBot (like TwitterBot)",
+    "WhatsApp/2.24.12.78 A",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+  ];
+
+  for (const ua of uas) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 7000);
+    try {
+      const res = await fetch(s, {
+        redirect: "manual",
+        signal: controller.signal,
+        headers: { "User-Agent": ua, "Accept": "text/html,*/*" }
+      });
+      const loc = res.headers.get("location");
+      if (loc) {
+        const absLoc = new URL(loc, s).toString();
+        if (extractInstagramShortcode(absLoc)) return absLoc;
+      }
+      const resFollow = await fetch(s, {
+        redirect: "follow",
+        signal: controller.signal,
+        headers: { "User-Agent": ua, "Accept": "text/html,*/*" }
+      });
+      if (resFollow.url && extractInstagramShortcode(resFollow.url)) {
+        return resFollow.url;
+      }
+      const html = await resFollow.text();
+      const canonMatch = html.match(/https?:\/\/(?:www\.)?instagram\.com\/(?:p|reel|reels|tv)\/[A-Za-z0-9_-]+/i);
+      if (canonMatch && extractInstagramShortcode(canonMatch[0])) {
+        return canonMatch[0];
+      }
+    } catch (_) {
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  return s;
+}
+
+function extractMetaAttr(tag, attrName) {
+  const dbl = tag.match(new RegExp(`\\b${attrName}\\s*=\\s*"([^"]*)"`, "i"));
+  if (dbl) return decodeHtmlEntities(dbl[1].trim());
+  const sgl = tag.match(new RegExp(`\\b${attrName}\\s*=\\s*'([^']*)'`, "i"));
+  if (sgl) return decodeHtmlEntities(sgl[1].trim());
+  return "";
+}
+
+function extractMetaValuesByKeys(html, targetKeys) {
+  const keySet = new Set(targetKeys.map(k => k.toLowerCase()));
+  const results = [];
+  const metaTags = html.match(/<meta\b[^>]*>/gi) || [];
+  for (const tag of metaTags) {
+    const prop = (extractMetaAttr(tag, "property") || extractMetaAttr(tag, "name")).toLowerCase();
+    if (prop && keySet.has(prop)) {
+      const content = extractMetaAttr(tag, "content");
+      if (content) results.push(content);
+    }
+  }
+  return results;
 }
 
 function extractJsonStringValueAfterKey(source, keyToken) {
@@ -1119,11 +1189,27 @@ function extractInstagramEmbedContext(html) {
     } catch (_) {}
   }
 
+  if (!result.username) {
+    const descVals = extractMetaValuesByKeys(html, ["description", "og:description", "og:title"]);
+    for (const d of descVals) {
+      const uMatch = d.match(/-\s*([A-Za-z0-9._]{2,30})\s+on\s+[A-Z][a-z]+/i) ||
+                     d.match(/\(@([A-Za-z0-9._]{2,30})\)/);
+      if (uMatch && uMatch[1]) {
+        result.username = uMatch[1];
+        break;
+      }
+    }
+  }
+
   if (!result.slideUrls.length) {
-    const imgMatch = html.match(/<img[^>]+class=["'][^"']*EmbeddedMediaImage[^"']*["'][^>]+src=["']([^"']+)["']/i) ||
-                     html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
-    if (imgMatch && imgMatch[1]) {
-      result.slideUrls = [decodeHtmlEntities(imgMatch[1])];
+    const embImg = html.match(/<img[^>]+class=["'][^"']*EmbeddedMediaImage[^"']*["'][^>]+src="([^"]+)"/i);
+    if (embImg && embImg[1]) {
+      result.slideUrls = [decodeHtmlEntities(embImg[1])];
+    } else {
+      const ogImgs = extractMetaValuesByKeys(html, ["og:image", "twitter:image"]);
+      if (ogImgs.length > 0) {
+        result.slideUrls = [ogImgs[0]];
+      }
     }
   }
 
@@ -1164,27 +1250,34 @@ function extractMetaDescriptionAndBodyText(html) {
     .replace(/<style[\s\S]*?<\/style>/gi, " ");
 
   const chunks = [];
-  const metaPatterns = [
-    /<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i,
-    /<meta[^>]*name=["']twitter:title["'][^>]*content=["']([^"']+)["']/i,
-    /<meta[^>]*property=["']og:description["'][^>]*content=["']([^"']+)["']/i,
-    /<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i,
-    /<meta[^>]*name=["']twitter:description["'][^>]*content=["']([^"']+)["']/i
-  ];
-  for (const re of metaPatterns) {
-    const m = html.match(re);
-    if (m && m[1]) chunks.push(decodeHtmlEntities(m[1].trim()));
+  const metaVals = extractMetaValuesByKeys(html, [
+    "og:title",
+    "twitter:title",
+    "og:description",
+    "description",
+    "twitter:description"
+  ]);
+  for (const val of metaVals) {
+    if (val && !chunks.includes(val)) chunks.push(val);
+  }
+
+  const titleTagMatch = strippedHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  if (titleTagMatch && titleTagMatch[1]) {
+    const tClean = decodeHtmlEntities(titleTagMatch[1].replace(/\s+/g, " ").trim());
+    if (tClean.length > 10 && !/^Instagram$/i.test(tClean) && !chunks.includes(tClean)) {
+      chunks.push(tClean);
+    }
   }
 
   // Instagram /embed/captioned/ places visible caption inside Caption div
   const captionMatches = [...strippedHtml.matchAll(/class=["'][^"']*Caption[^"']*["'][^>]*>([\s\S]*?)<\/div>/gi)];
   for (const cm of captionMatches) {
     const cleaned = decodeHtmlEntities(cm[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/[ \t]+/g, " ").trim());
-    if (cleaned.length > 20) chunks.push(cleaned);
+    if (cleaned.length > 15) chunks.push(cleaned);
   }
 
   // JSON caption fields sometimes embedded in scripts
-  const jsonCaptionMatches = [...html.matchAll(/"caption"\s*:\s*\{[^{}]*"text"\s*:\s*"((?:\\.|[^"\\]){25,})"/gi)];
+  const jsonCaptionMatches = [...html.matchAll(/"caption"\s*:\s*\{[^{}]*"text"\s*:\s*"((?:\\.|[^"\\]){15,})"/gi)];
   for (const jm of jsonCaptionMatches) {
     try {
       const unescaped = JSON.parse(`"${jm[1]}"`);
@@ -1238,9 +1331,9 @@ ${sourceUrl ? `Source URL: ${sourceUrl}\n` : ""}${slideHint ? `${slideHint}\n` :
 Task:
 1. Read BOTH the text caption AND all attached photos/screenshots carefully (including handwritten index cards, cookbook pages, text message screenshots, or multi-part recipes like a cake + frosting shown on two cards in one photo!).
 2. If one image contains a main dish/cake PLUS a companion frosting/sauce/glaze card (like "Pumpkin Bundt Cake" + "Cream Cheese Frosting"), combine them into ONE complete recipe with all ingredients and steps clearly labeled—OR if the image contains distinct separate meals (like "5 Cozy Soups"), extract each as its own item in "recipes".
-3. Every ingredient line in "ingredients" MUST start with a specific, practical measurement quantity for 4-6 servings (e.g. "2 lbs boneless skinless chicken breast", "4 cups chicken broth", "1.5 cups wild rice", "2 medium carrots, diced", "1 cup shredded cheddar cheese") — NEVER return bare ingredient names without measurements! If the post or slide only lists dish names or brief summaries (like a "5 Cozy Soups" roundup), fill in complete, realistic, delicious chef measurements.
+3. Every ingredient line in "ingredients" MUST start with a specific, practical measurement quantity for 4-6 servings (e.g. "2 lbs boneless skinless chicken breast", "4 cups chicken broth", "1.5 cups wild rice", "2 medium carrots, diced", "1 cup shredded cheddar cheese") — NEVER return bare ingredient names without measurements! If the post or slide only lists dish names or brief summaries (like a "5 Cozy Soups" roundup or a 'Comment RECIPE' teaser Reel that only names the dish and shows the food photo), fill in complete, realistic, delicious chef measurements and instructions based on the dish title, caption clues, and cover photo.
 4. Every recipe's "steps" array MUST contain 4 to 6 thorough, step-by-step cooking instructions that include exact oven temperatures (e.g. 375°F / 400°F), pan/pot heat levels (medium-high, low simmer), cooking times in minutes (e.g. "simmer for 15-20 minutes" so Cook Mode's built-in timers activate!), and specific ingredient measurements right inside the steps (e.g. "Whisk in 4 cups chicken broth and 1 cup wild rice..."). NEVER return vague 1-line summaries like "Cook meat and add broth".
-5. Only set "hasRecipe" to false if there are NO recipe slides/screenshots AND the text has zero dish/ingredient info (e.g. purely a login wall).
+5. Even if an Instagram Reel caption uses 'Comment RECIPE' and does not list all measurements in the caption text, as long as you can identify the dish from the caption or attached cover image, set "hasRecipe": true and build the complete recipe! Only set "hasRecipe" to false if there are NO photos/thumbnails AND the text has zero dish/food clues.
 
 Return ONLY valid JSON matching this exact schema:
 {
@@ -1312,7 +1405,8 @@ Return ONLY valid JSON matching this exact schema:
   };
 }
 
-async function scrapeSocialRecipeUrl(targetUrl) {
+async function scrapeSocialRecipeUrl(rawTargetUrl) {
+  const targetUrl = await resolveInstagramShareUrl(rawTargetUrl);
   const ig = extractInstagramShortcode(targetUrl);
   let collectedText = "";
   let defaultChef = "Instagram";
@@ -1337,15 +1431,27 @@ async function scrapeSocialRecipeUrl(targetUrl) {
       "Sec-Fetch-Site": "cross-site"
     };
 
-    const igBotHeaders = {
+    const igFbBotHeaders = {
       "User-Agent": "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)",
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    };
+
+    const igTelegramHeaders = {
+      "User-Agent": "TelegramBot (like TwitterBot)",
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    };
+
+    const igWhatsAppHeaders = {
+      "User-Agent": "WhatsApp/2.24.12.78 A",
       "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
     };
 
     const attempts = [
       { url: `https://www.instagram.com/${ig.kind}/${ig.code}/embed/captioned/`, headers: igEmbedHeaders },
       { url: `https://www.instagram.com/p/${ig.code}/embed/captioned/`, headers: igEmbedHeaders },
-      { url: `https://www.instagram.com/${ig.kind}/${ig.code}/`, headers: igBotHeaders }
+      { url: `https://www.instagram.com/${ig.kind}/${ig.code}/`, headers: igFbBotHeaders },
+      { url: `https://www.instagram.com/${ig.kind}/${ig.code}/`, headers: igTelegramHeaders },
+      { url: `https://www.instagram.com/${ig.kind}/${ig.code}/`, headers: igWhatsAppHeaders }
     ];
 
     let embedCtx = { username: "", caption: "", slideUrls: [] };
@@ -1363,8 +1469,7 @@ async function scrapeSocialRecipeUrl(targetUrl) {
             collectedText = fallbackText;
           }
         }
-        if (embedCtx.caption && embedCtx.slideUrls.length > 1) break;
-        if (embedCtx.caption && embedCtx.slideUrls.length === 1 && attempt.headers === igEmbedHeaders) break;
+        if ((embedCtx.caption || collectedText.length > 40) && embedCtx.slideUrls.length >= 1) break;
       } catch (_) {}
     }
 

@@ -1872,6 +1872,12 @@ function extractFirstUrlFromText(text) {
   return m ? m[0].replace(/[),.;!?]+$/, "") : "";
 }
 
+function extractAllUrlsFromText(text) {
+  const matches = String(text || "").match(/https?:\/\/[^\s"'<>]+/gi) || [];
+  const clean = matches.map(u => u.replace(/[),.;!?]+$/, "")).filter(u => /^https?:\/\//i.test(u));
+  return [...new Set(clean)];
+}
+
 function toggleSocialCaptionBox(forceOpen = null) {
   socialImportState.open = forceOpen === null ? !socialImportState.open : !!forceOpen;
   socialImportState.errorMsg = "";
@@ -2043,10 +2049,31 @@ function clearOnlineSearchResults() {
 }
 
 async function importFromUrlDirect(rawInput, targetDay = "none") {
-  const extractedUrl = extractFirstUrlFromText(rawInput) || String(rawInput || "").trim();
+  const allUrls = extractAllUrlsFromText(rawInput);
+  const extractedUrl = allUrls[0] || String(rawInput || "").trim();
   if (!extractedUrl || !/^https?:\/\//i.test(extractedUrl)) {
     showToast("Please paste a valid link starting with http:// or https://");
     return false;
+  }
+
+  // If the user pasted multiple Reel/recipe links at once, pull all of them!
+  if (allUrls.length > 1) {
+    showToast(`📱 Pulling ${allUrls.length} shared links & extracting recipes with Gemini...`);
+    const collected = [];
+    for (const u of allUrls) {
+      try {
+        const res = await fetch(`${API_BASE}/api/fetch-recipe?url=${encodeURIComponent(u)}`);
+        const data = await res.json();
+        if (data && data.ok) {
+          const batch = (Array.isArray(data.recipes) && data.recipes.length) ? data.recipes : (data.recipe ? [data.recipe] : []);
+          collected.push(...batch);
+        }
+      } catch (_) {}
+    }
+    if (collected.length > 0) {
+      handleImportedRecipesBatch(collected, targetDay);
+      return true;
+    }
   }
 
   const isSocial = /instagram\.com|instagr\.am|tiktok\.com|facebook\.com|fb\.watch|youtube\.com\/shorts/i.test(extractedUrl);
