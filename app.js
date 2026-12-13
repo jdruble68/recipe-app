@@ -2599,7 +2599,66 @@ function closeRecipeModal() {
   renderModal();
 }
 
+let managerSelectionStore = {};
+
+function toggleManagerSelect(recipeId) {
+  managerSelectionStore[recipeId] = !managerSelectionStore[recipeId];
+  renderModal();
+}
+
+function toggleManagerSelectAll() {
+  const allSelected = state.recipes.length > 0 && state.recipes.every(r => managerSelectionStore[r.id]);
+  if (allSelected) {
+    managerSelectionStore = {};
+  } else {
+    state.recipes.forEach(r => { managerSelectionStore[r.id] = true; });
+  }
+  renderModal();
+}
+
+function bulkSetManagerRegular(makeRegular) {
+  const selectedIds = new Set(Object.keys(managerSelectionStore).filter(id => managerSelectionStore[id]));
+  if (selectedIds.size === 0) return;
+  if (!state.editedRecipes) state.editedRecipes = {};
+  state.recipes = state.recipes.map(r => {
+    if (!selectedIds.has(r.id)) return r;
+    const updated = { ...r, isFamilyRegular: Boolean(makeRegular) };
+    state.editedRecipes[r.id] = updated;
+    return updated;
+  });
+  managerSelectionStore = {};
+  saveState();
+  renderApp();
+  renderModal();
+  showToast(makeRegular
+    ? `❤️ Added ${selectedIds.size} recipe(s) to Regulars & Custom!`
+    : `🤍 Removed ${selectedIds.size} recipe(s) from Regulars & Custom.`);
+}
+
+function bulkRemoveManagerSelected() {
+  const selectedIds = Object.keys(managerSelectionStore).filter(id => managerSelectionStore[id]);
+  if (selectedIds.length === 0) return;
+  if (!confirm(`Remove ${selectedIds.length} selected recipe(s) from the dropdown list? (You can restore default recipes anytime.)`)) return;
+  selectedIds.forEach(id => {
+    state.recipes = state.recipes.filter(item => item.id !== id);
+    if (!state.deletedRecipeIds.includes(id)) state.deletedRecipeIds.push(id);
+    Object.keys(state.weeklyPlan).forEach(day => {
+      const ids = getDayRecipeIds(day);
+      if (ids.includes(id)) {
+        const remaining = ids.filter(x => x !== id);
+        state.weeklyPlan[day] = remaining.length === 0 ? "leftovers" : (remaining.length === 1 ? remaining[0] : remaining);
+      }
+    });
+  });
+  managerSelectionStore = {};
+  saveState();
+  renderApp();
+  renderModal();
+  showToast(`🗑️ Removed ${selectedIds.length} recipe(s) from the list.`);
+}
+
 function openDropdownManager() {
+  managerSelectionStore = {};
   state.showDropdownManager = true;
   state.activeRecipeModal = null;
   state.editingRecipeId = null;
@@ -5670,31 +5729,55 @@ function renderModal() {
 
   // 1. Dropdown List Manager Modal
   if (state.showDropdownManager) {
+    const prevListEl = document.getElementById("dropdown-manager-scroll");
+    const prevScrollTop = prevListEl ? prevListEl.scrollTop : 0;
+    const selectedCount = state.recipes.filter(r => managerSelectionStore[r.id]).length;
+    const allChecked = state.recipes.length > 0 && selectedCount === state.recipes.length;
+
     modalRoot.innerHTML = `
       <div class="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target === this) closeDropdownManager()">
         <div class="bg-white rounded-3xl max-w-3xl w-full p-6 md:p-8 shadow-2xl border border-stone-200 max-h-[90vh] flex flex-col">
-          <div class="flex items-start justify-between gap-4 pb-4 border-b border-stone-200">
+          <div class="flex items-start justify-between gap-4 pb-3 border-b border-stone-200">
             <div>
               <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">📋 Dropdown List Manager</span>
               <h2 class="text-2xl font-extrabold text-stone-900 mt-2">View, Edit & Remove Dropdown Recipes (${state.recipes.length})</h2>
-              <p class="text-xs text-stone-500 mt-1">Every recipe below appears in the day-of-the-week dropdown menus. Edit any title/ingredients or remove recipes you don't want in your rotation.</p>
+              <p class="text-xs text-stone-500 mt-1">Tap any heart or check multiple items to bulk-update Regulars or remove recipes—your scroll position stays right where you are.</p>
             </div>
             <button onclick="closeDropdownManager()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-2">✕</button>
           </div>
 
-          <div class="overflow-y-auto flex-1 divide-y divide-stone-100 my-4 pr-1">
+          <div class="flex flex-wrap items-center justify-between gap-2 py-2.5 px-2 bg-stone-50 border-b border-stone-200 rounded-xl mt-2">
+            <label class="flex items-center gap-2 text-xs font-bold text-stone-700 cursor-pointer">
+              <input type="checkbox" ${allChecked ? "checked" : ""} onchange="toggleManagerSelectAll()" class="w-4 h-4 rounded text-[#33415C]" />
+              <span>${selectedCount > 0 ? `${selectedCount} Selected` : "Select Recipes for Bulk Action"}</span>
+            </label>
+            ${selectedCount > 0 ? `
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" onclick="bulkSetManagerRegular(true)" class="text-xs font-bold bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 px-2.5 py-1 rounded-lg">❤️ Add to Regulars (${selectedCount})</button>
+                <button type="button" onclick="bulkSetManagerRegular(false)" class="text-xs font-bold bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 px-2.5 py-1 rounded-lg">🤍 Remove from Regulars (${selectedCount})</button>
+                <button type="button" onclick="bulkRemoveManagerSelected()" class="text-xs font-bold bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded-lg">🗑️ Delete (${selectedCount})</button>
+              </div>
+            ` : `
+              <span class="text-[11px] text-stone-400">❤️ Regulars: ${state.recipes.filter(r => r.isFamilyRegular).length} of ${state.recipes.length}</span>
+            `}
+          </div>
+
+          <div id="dropdown-manager-scroll" class="overflow-y-auto flex-1 divide-y divide-stone-100 my-2 pr-1">
             ${state.recipes.map((r, idx) => `
-              <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-stone-50 px-2 rounded-xl">
-                <div class="flex-1">
-                  <div class="flex items-center gap-2">
-                    <span class="text-xs font-bold text-stone-400">#${idx + 1}</span>
-                    <span class="font-bold text-stone-900 text-sm">${r.title}</span>
-                  </div>
-                  <div class="text-xs text-stone-500 mt-0.5 flex flex-wrap gap-2">
-                    <span>${r.energyLabel}</span>
-                    <span>• Prep: ${r.prepTime}</span>
-                    ${r.hasPotatoSplit ? `<span class="text-orange-800 font-semibold">• 🍠 Potato Split</span>` : ""}
-                    ${r.hasFishSwap ? `<span class="text-sky-800 font-semibold">• 🍗 Grace Swap</span>` : ""}
+              <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-stone-50 px-2 rounded-xl ${managerSelectionStore[r.id] ? 'bg-amber-50/50' : ''}">
+                <div class="flex items-start gap-2.5 flex-1">
+                  <input type="checkbox" ${managerSelectionStore[r.id] ? "checked" : ""} onchange="toggleManagerSelect('${r.id}')" class="mt-1 w-4 h-4 rounded text-[#33415C] cursor-pointer shrink-0" />
+                  <div class="flex-1">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs font-bold text-stone-400">#${idx + 1}</span>
+                      <span class="font-bold text-stone-900 text-sm">${r.title}</span>
+                    </div>
+                    <div class="text-xs text-stone-500 mt-0.5 flex flex-wrap gap-2">
+                      <span>${r.energyLabel}</span>
+                      <span>• Prep: ${r.prepTime}</span>
+                      ${r.hasPotatoSplit ? `<span class="text-orange-800 font-semibold">• 🍠 Potato Split</span>` : ""}
+                      ${r.hasFishSwap ? `<span class="text-sky-800 font-semibold">• 🍗 Grace Swap</span>` : ""}
+                    </div>
                   </div>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
@@ -5731,6 +5814,8 @@ function renderModal() {
         </div>
       </div>
     `;
+    const nextListEl = document.getElementById("dropdown-manager-scroll");
+    if (nextListEl && prevScrollTop) nextListEl.scrollTop = prevScrollTop;
     return;
   }
 
