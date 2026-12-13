@@ -2404,6 +2404,7 @@ document.getElementById("delForm").addEventListener("submit", async e => {
         let code = generateInviteCode();
         while (store.profiles.some(p => p.inviteCode === code)) code = generateInviteCode();
 
+        const reqDiet = body.dietary && typeof body.dietary === "object" ? body.dietary : {};
         targetProfile = {
           id: newId,
           name: hName,
@@ -2412,15 +2413,15 @@ document.getElementById("delForm").addEventListener("submit", async e => {
           subtitle: "",
           inviteCode: code,
           dietary: {
-            glutenFree: false,
-            dairyFree: false,
-            noSourCream: false,
-            noSeafood: false,
-            vegetarian: false,
-            nutFree: false,
-            lowCarb: false,
+            glutenFree: Boolean(reqDiet.glutenFree),
+            dairyFree: Boolean(reqDiet.dairyFree),
+            noSourCream: Boolean(reqDiet.noSourCream),
+            noSeafood: Boolean(reqDiet.noSeafood),
+            vegetarian: Boolean(reqDiet.vegetarian),
+            nutFree: Boolean(reqDiet.nutFree),
+            lowCarb: Boolean(reqDiet.lowCarb),
             seafoodSwapBar: false,
-            dislikes: ""
+            dislikes: String(reqDiet.dislikes || "").trim()
           },
           stores: ["Aldi", "Publix", "Walmart", "Food Lion"],
           quickSearches: ["🍗 Chicken", "🥩 Beef", "🍝 Pasta", "🍲 Soup", "🥗 High Protein"],
@@ -2651,22 +2652,24 @@ document.getElementById("delForm").addEventListener("submit", async e => {
     if (req.method === "GET") {
       const store = await loadProfilesStore();
       const user = await getUserBySession(req);
+      const memberIds = user ? await getUserHouseholdIds(user.id) : [];
       const providedPin = req.headers["x-admin-pin"] || "";
-      const isAdminUnlocked = !store.adminPinHash || (Boolean(providedPin) && hashPin(providedPin) === store.adminPinHash);
+      const hasValidPin = Boolean(store.adminPinHash && providedPin && hashPin(providedPin) === store.adminPinHash);
+      const isDawnOwnerWithoutPin = !store.adminPinHash && (!user || memberIds.includes("dawn"));
+      const isAdminUnlocked = hasValidPin || isDawnOwnerWithoutPin;
       const requestedId = sanitizeProfileId(parsedUrl.searchParams.get("profile") || "dawn");
       let visibleProfiles;
       if (isAdminUnlocked) {
         visibleProfiles = store.profiles;
-      } else if (user) {
-        const memberIds = await getUserHouseholdIds(user.id);
-        visibleProfiles = store.profiles.filter(p => memberIds.includes(p.id) || p.id === requestedId);
+      } else if (user && memberIds.length > 0) {
+        visibleProfiles = store.profiles.filter(p => memberIds.includes(p.id));
       } else {
         visibleProfiles = store.profiles.filter(p => p.id === requestedId);
       }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({
         ok: true,
-        hasPin: Boolean(store.adminPinHash),
+        hasPin: true,
         isAdminUnlocked,
         profiles: visibleProfiles.length ? visibleProfiles : [store.profiles[0]]
       }));
@@ -2689,10 +2692,13 @@ document.getElementById("delForm").addEventListener("submit", async e => {
         const id = sanitizeProfileId(incoming.id || name);
         const memberIds = user ? await getUserHouseholdIds(user.id) : [];
         const canEditAsMember = Boolean(user && memberIds.includes(id));
+        const hasValidPin = Boolean(store.adminPinHash && providedPin && hashPin(providedPin) === store.adminPinHash);
+        const isDawnOwnerWithoutPin = !store.adminPinHash && (!user || memberIds.includes("dawn"));
+        const isAdminUnlocked = hasValidPin || isDawnOwnerWithoutPin;
 
-        if (store.adminPinHash && hashPin(providedPin) !== store.adminPinHash && !canEditAsMember) {
+        if (!isAdminUnlocked && !canEditAsMember) {
           res.writeHead(403, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ ok: false, error: "Invalid Admin PIN" }));
+          res.end(JSON.stringify({ ok: false, error: "Please sign in to your account (or enter the Admin PIN) to edit this profile." }));
           return;
         }
 
@@ -2744,8 +2750,12 @@ document.getElementById("delForm").addEventListener("submit", async e => {
         }
         await saveProfilesStore(store);
 
+        const visibleAfterSave = isAdminUnlocked
+          ? store.profiles
+          : store.profiles.filter(p => memberIds.includes(p.id) || p.id === cleanProfile.id);
+
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, profile: cleanProfile, profiles: store.profiles }));
+        res.end(JSON.stringify({ ok: true, profile: cleanProfile, profiles: visibleAfterSave }));
       } catch (err) {
         res.writeHead(400, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: false, error: err.message }));

@@ -823,3 +823,244 @@ window.INITIAL_RECIPES = [
     ]
   }
 ];
+
+// Clean, family-friendly starter recipes for brand-new household profiles
+window.GENERIC_STARTER_RECIPES = [
+  {
+    id: "starter-tuscan-garlic-herb-skillet-chicken",
+    title: "🍗 One-Pan Garlic & Herb Skillet Chicken with Roasted Potatoes",
+    category: "Household Favorite",
+    isFamilyRegular: true,
+    isPioneerWoman: false,
+    isHowSweetEats: false,
+    cookbookNote: "A 25-minute weeknight favorite with golden pan-seared chicken, blistered cherry tomatoes, garlic, and crispy baby potatoes.",
+    energy: "medium",
+    energyLabel: "⏱️ 25-Min One-Pan",
+    prepTime: "10 min",
+    cookTime: "20 min",
+    servings: 4,
+    hasPotatoSplit: false,
+    hasFishSwap: false,
+    potatoSwapNote: null,
+    fishSwapNote: null,
+    optionalSideNote: "Serve with a simple green salad or crusty bread.",
+    momShoppingTip: "Pick up thin-sliced chicken breasts, baby Yukon Gold potatoes, and a pint of cherry tomatoes.",
+    helperTasks: [
+      { assignee: "Helper", task: "Halve the baby potatoes and mince 4 cloves of garlic." }
+    ],
+    ingredients: [
+      { item: "Boneless skinless chicken breasts (or thighs)", amount: "2 lbs", aisle: "Meat & Poultry", note: "" },
+      { item: "Baby Yukon Gold potatoes (halved)", amount: "1.5 lbs", aisle: "Produce", note: "" },
+      { item: "Cherry or grape tomatoes", amount: "1 pint", aisle: "Produce", note: "" },
+      { item: "Fresh spinach", amount: "3 cups", aisle: "Produce", note: "" },
+      { item: "Garlic cloves (minced)", amount: "4 cloves", aisle: "Produce", note: "" },
+      { item: "Chicken broth", amount: "3/4 cup", aisle: "Canned Goods", note: "" },
+      { item: "Olive oil", amount: "2 tbsp", aisle: "Pantry & Baking", note: "" },
+      { item: "Italian seasoning", amount: "1.5 tsp", aisle: "Spices", note: "" }
+    ],
+    steps: [
+      "Toss halved baby potatoes with 1 tbsp olive oil, salt, and pepper, and roast at 425°F for 20 minutes until golden and tender.",
+      "Season 2 lbs chicken with Italian seasoning, salt, and pepper. Sear in 1 tbsp olive oil in a large skillet over medium-high heat for 5-6 minutes per side until cooked through (165°F); transfer to a plate.",
+      "Add 4 cloves minced garlic and 1 pint cherry tomatoes to the skillet and cook for 3 minutes until tomatoes begin to burst.",
+      "Pour in 3/4 cup chicken broth and 3 cups fresh spinach, simmer 2 minutes until wilted, and return the chicken to the pan to coat in the savory garlic-herb juices."
+    ]
+  },
+  {
+    id: "starter-honey-garlic-salmon-sheet-pan",
+    title: "🐟 Sheet-Pan Honey Garlic Glazed Salmon & Crispy Broccoli",
+    category: "Quick & Healthy",
+    isFamilyRegular: true,
+    isPioneerWoman: false,
+    isHowSweetEats: false,
+    cookbookNote: "Sweet-savory honey, garlic, and lemon glaze baked on a single sheet pan in under 20 minutes.",
+    energy: "medium",
+    energyLabel: "⏱️ 20-Min Sheet Pan",
+    prepTime: "10 min",
+    cookTime: "14 min",
+    servings: 4,
+    hasPotatoSplit: false,
+    hasFishSwap: false,
+    potatoSwapNote: null,
+    fishSwapNote: null,
+    optionalSideNote: "Great over steamed jasmine rice or quinoa.",
+    momShoppingTip: "Grab 4 fresh salmon fillets (about 6 oz each) and 2 crowns of broccoli.",
+    helperTasks: [
+      { assignee: "Helper", task: "Whisk the honey, soy sauce/tamari, lemon juice, and minced garlic in a small bowl." }
+    ],
+    ingredients: [
+      { item: "Salmon fillets", amount: "4 fillets (1.5 lbs)", aisle: "Seafood", note: "" },
+      { item: "Broccoli florets", amount: "4 cups (2 crowns)", aisle: "Produce", note: "" },
+      { item: "Honey", amount: "3 tbsp", aisle: "Pantry & Baking", note: "" },
+      { item: "Soy sauce", amount: "2 tbsp", aisle: "International & Soy", note: "" },
+      { item: "Fresh lemon juice", amount: "1 tbsp", aisle: "Produce", note: "" },
+      { item: "Garlic cloves (minced)", amount: "3 cloves", aisle: "Produce", note: "" },
+      { item: "Olive oil", amount: "2 tbsp", aisle: "Pantry & Baking", note: "" },
+      { item: "Jasmine rice", amount: "1.5 cups", aisle: "Grains & Pasta", note: "" }
+    ],
+    steps: [
+      "Preheat oven to 400°F and line a large rimmed baking sheet with parchment paper or foil.",
+      "Arrange 4 cups broccoli florets on one side of the sheet pan, toss with 2 tbsp olive oil, salt, and pepper, and roast for 8 minutes first.",
+      "Whisk together 3 tbsp honey, 2 tbsp soy sauce, 1 tbsp lemon juice, and 3 cloves minced garlic.",
+      "Place the 4 salmon fillets on the sheet pan, brush generously with the honey-garlic glaze, and bake for 12-14 minutes until salmon flakes easily with a fork."
+    ]
+  },
+  {
+    id: "starter-slow-cooker-chicken-tortilla-soup",
+    title: "🍲 Slow-Cooker Fiesta Chicken Tortilla Soup",
+    category: "Slow Cooker",
+    isFamilyRegular: true,
+    isPioneerWoman: false,
+    isHowSweetEats: false,
+    cookbookNote: "Set-it-and-forget-it slow cooker comfort soup loaded with shredded chicken, black beans, sweet corn, and fire-roasted tomatoes.",
+    energy: "low",
+    energyLabel: "⚡ Slow Cooker (5-Min Prep)",
+    prepTime: "10 min",
+    cookTime: "6 hrs slow",
+    servings: 6,
+    hasPotatoSplit: false,
+    hasFishSwap: false,
+    potatoSwapNote: null,
+    fishSwapNote: null,
+    optionalSideNote: "Top bowls with diced avocado, fresh lime, and crispy tortilla strips.",
+    momShoppingTip: "Pick up canned black beans, fire-roasted diced tomatoes, chicken broth, and ripe avocados.",
+    helperTasks: [
+      { assignee: "Helper", task: "Dice 1 yellow onion and 2 avocados for topping." }
+    ],
+    ingredients: [
+      { item: "Boneless skinless chicken breasts", amount: "2 lbs", aisle: "Meat & Poultry", note: "" },
+      { item: "Chicken broth", amount: "6 cups", aisle: "Canned Goods", note: "" },
+      { item: "Fire-roasted diced tomatoes", amount: "1 can (14.5 oz)", aisle: "Canned Goods", note: "" },
+      { item: "Black beans (rinsed & drained)", amount: "1 can (15 oz)", aisle: "Canned Goods", note: "" },
+      { item: "Sweet corn kernels", amount: "1 cup", aisle: "Frozen", note: "" },
+      { item: "Yellow onion (diced)", amount: "1 medium", aisle: "Produce", note: "" },
+      { item: "Ground cumin & chili powder", amount: "1 tbsp each", aisle: "Spices", note: "" },
+      { item: "Avocados (diced, for serving)", amount: "2 medium", aisle: "Produce", note: "" },
+      { item: "Tortilla chips or strips", amount: "1 bag", aisle: "Snacks", note: "" }
+    ],
+    steps: [
+      "Place 2 lbs chicken breasts, 6 cups chicken broth, 1 can fire-roasted diced tomatoes, 1 can rinsed black beans, 1 cup corn, 1 diced onion, 1 tbsp cumin, and 1 tbsp chili powder into the slow cooker.",
+      "Cover and cook on LOW for 6 hours (or HIGH for 3 hours) until chicken is tender.",
+      "Shred the chicken with two forks right in the pot, stir well, and ladle into bowls topped with diced avocado and crispy tortilla strips."
+    ]
+  },
+  {
+    id: "starter-sweet-potato-beef-taco-bowls",
+    title: "🌮 Crispy Taco Beef & Roasted Sweet Potato Burrito Bowls",
+    category: "Bowls & Skillets",
+    isFamilyRegular: true,
+    isPioneerWoman: false,
+    isHowSweetEats: false,
+    cookbookNote: "Build-your-own burrito bowls with chili-lime roasted sweet potatoes, savory seasoned ground beef, black beans, and avocado.",
+    energy: "medium",
+    energyLabel: "⏱️ 25-Min Family Bowls",
+    prepTime: "10 min",
+    cookTime: "20 min",
+    servings: 4,
+    hasPotatoSplit: false,
+    hasFishSwap: false,
+    potatoSwapNote: null,
+    fishSwapNote: null,
+    optionalSideNote: "Everyone can customize their own bowl with salsa, lettuce, and lime wedges.",
+    momShoppingTip: "Grab lean ground beef, 2 large sweet potatoes, black beans, and your favorite salsa.",
+    helperTasks: [
+      { assignee: "Helper", task: "Peel and cube the sweet potatoes into 1/2-inch dice." }
+    ],
+    ingredients: [
+      { item: "Lean ground beef (or ground turkey)", amount: "1.5 lbs", aisle: "Meat & Poultry", note: "" },
+      { item: "Sweet potatoes (peeled & cubed)", amount: "2 large", aisle: "Produce", note: "" },
+      { item: "Black beans (rinsed & drained)", amount: "1 can (15 oz)", aisle: "Canned Goods", note: "" },
+      { item: "Romaine lettuce (chopped)", amount: "1 head", aisle: "Produce", note: "" },
+      { item: "Avocados (sliced)", amount: "2 medium", aisle: "Produce", note: "" },
+      { item: "Fresh salsa (pico de gallo)", amount: "1 cup", aisle: "Produce", note: "" },
+      { item: "Chili powder, cumin & garlic powder", amount: "1 tsp each", aisle: "Spices", note: "" },
+      { item: "Olive oil", amount: "2 tbsp", aisle: "Pantry & Baking", note: "" }
+    ],
+    steps: [
+      "Preheat oven to 425°F. Toss cubed sweet potatoes with 2 tbsp olive oil, 1 tsp chili powder, and salt; roast on a sheet pan for 22 minutes until caramelized.",
+      "Brown 1.5 lbs ground beef in a large skillet over medium-high heat for 7-8 minutes; drain excess fat and stir in cumin, garlic powder, salt, and a splash of water.",
+      "Warm the rinsed black beans and assemble bowls with romaine lettuce, roasted sweet potatoes, taco beef, black beans, avocado, and salsa."
+    ]
+  },
+  {
+    id: "starter-weeknight-bolognese-pasta",
+    title: "🍝 Classic Weeknight Beef Bolognese & Pasta",
+    category: "Pasta Night",
+    isFamilyRegular: true,
+    isPioneerWoman: false,
+    isHowSweetEats: false,
+    cookbookNote: "Rich, slow-tasting Italian meat sauce made in 25 minutes with garlic, onion, Italian herbs, and crushed tomatoes.",
+    energy: "low",
+    energyLabel: "⏱️ 25-Min Comfort Classic",
+    prepTime: "10 min",
+    cookTime: "20 min",
+    servings: 6,
+    hasPotatoSplit: false,
+    hasFishSwap: false,
+    potatoSwapNote: null,
+    fishSwapNote: null,
+    optionalSideNote: "Serve with roasted garlic green beans or a Caesar side salad.",
+    momShoppingTip: "Grab 1.5 lbs ground beef, 2 jars of your favorite marinara sauce, and 16 oz spaghetti or penne.",
+    helperTasks: [
+      { assignee: "Helper", task: "Bring a large pot of salted water to a boil for the pasta." }
+    ],
+    ingredients: [
+      { item: "Lean ground beef (or Italian sausage)", amount: "1.5 lbs", aisle: "Meat & Poultry", note: "" },
+      { item: "Spaghetti or penne pasta", amount: "16 oz (1 lb)", aisle: "Grains & Pasta", note: "" },
+      { item: "Marinara or crushed tomato sauce", amount: "2 jars (24 oz each)", aisle: "Canned Goods", note: "" },
+      { item: "Yellow onion (diced)", amount: "1 medium", aisle: "Produce", note: "" },
+      { item: "Garlic cloves (minced)", amount: "4 cloves", aisle: "Produce", note: "" },
+      { item: "Italian seasoning", amount: "2 tsp", aisle: "Spices", note: "" },
+      { item: "Fresh basil or parsley", amount: "1/4 cup", aisle: "Produce", note: "" }
+    ],
+    steps: [
+      "Brown 1.5 lbs ground beef and 1 diced onion in a large Dutch oven or deep skillet over medium-high heat for 7-8 minutes; add 4 cloves minced garlic and 2 tsp Italian seasoning for the last minute.",
+      "Pour in 2 jars (24 oz each) marinara sauce and simmer gently on medium-low for 15 minutes while the pasta water comes to a boil.",
+      "Boil 16 oz pasta in salted water until al dente, drain, and toss with the warm Bolognese meat sauce and fresh basil."
+    ]
+  },
+  {
+    id: "starter-pumpkin-bundt-cake",
+    title: "🍰 Spiced Pumpkin Bundt Cake with Cream Cheese Frosting",
+    category: "Desserts",
+    isFamilyRegular: true,
+    isPioneerWoman: false,
+    isHowSweetEats: false,
+    cookbookNote: "Moist, warmly spiced pumpkin bundt cake topped with smooth homemade cream cheese frosting.",
+    energy: "cozy",
+    energyLabel: "🍰 Homemade Dessert",
+    prepTime: "15 min",
+    cookTime: "60 min",
+    servings: 8,
+    hasPotatoSplit: false,
+    hasFishSwap: false,
+    potatoSwapNote: null,
+    fishSwapNote: null,
+    optionalSideNote: "Cool the bundt cake completely before frosting.",
+    momShoppingTip: "Pick up 1 can (15-16 oz) pure pumpkin puree, powdered sugar, and 1 package cream cheese.",
+    helperTasks: [
+      { assignee: "Helper", task: "Set the cream cheese and butter out ahead of time so they soften to room temperature." }
+    ],
+    ingredients: [
+      { item: "Granulated sugar", amount: "2 cups", aisle: "Pantry & Baking", note: "Cake batter" },
+      { item: "Large eggs", amount: "4 large", aisle: "Dairy & Plant Alternatives", note: "Cake batter" },
+      { item: "Vegetable or canola oil", amount: "1 cup", aisle: "Pantry & Baking", note: "Cake batter" },
+      { item: "All-Purpose Flour", amount: "2 cups", aisle: "Pantry & Baking", note: "Cake batter" },
+      { item: "Baking soda", amount: "2 tsp", aisle: "Pantry & Baking", note: "Cake batter" },
+      { item: "Salt", amount: "1/2 tsp", aisle: "Spices", note: "Cake batter" },
+      { item: "Ground cinnamon", amount: "2 tsp", aisle: "Spices", note: "Cake batter" },
+      { item: "Canned pumpkin puree (16 oz / 15 oz can)", amount: "1 can (16 oz)", aisle: "Canned Goods", note: "Cake batter" },
+      { item: "Cream Cheese (softened — for Frosting)", amount: "1 package (8 oz)", aisle: "Dairy & Plant Alternatives", note: "Frosting", originalItem: "Cream Cheese (for Frosting)", originalAmount: "1 package (8 oz)" },
+      { item: "Butter (softened — for Frosting)", amount: "1 stick (1/2 cup)", aisle: "Dairy & Plant Alternatives", note: "Frosting", originalItem: "Butter (for Frosting)", originalAmount: "1 stick (1/2 cup)" },
+      { item: "Powdered sugar (confectioners' sugar)", amount: "3 3/4 cups", aisle: "Pantry & Baking", note: "Frosting" },
+      { item: "Pure vanilla extract", amount: "2 tsp", aisle: "Pantry & Baking", note: "Frosting" }
+    ],
+    steps: [
+      "Preheat oven to 350°F. Generously grease and flour a standard bundt cake pan.",
+      "Mix 2 cups sugar and 4 eggs together in a very large mixing bowl until well combined. Add 1 cup oil and mix until smooth.",
+      "Add the dry ingredients (2 cups flour, 2 tsp baking soda, 1/2 tsp salt, and 2 tsp cinnamon) and mix just until incorporated. Blend in 1 can (16 oz) pumpkin puree.",
+      "Pour batter evenly into the prepared bundt cake pan. Bake at 350°F for 60 minutes, or until firm to the touch.",
+      "Cool in the pan for 15 minutes, then invert onto a wire rack to cool completely.",
+      "Beat room-temperature 8 oz cream cheese and 1 stick butter together until smooth, then beat in 3 3/4 cups powdered sugar and 2 tsp vanilla and frost the cooled cake."
+    ]
+  }
+];

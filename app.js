@@ -143,12 +143,19 @@ function runQuickSearchByIndex(idx) {
   }
 }
 
+function getBaseRecipesForProfile(profileId = profileStore.activeProfileId) {
+  if (!profileId || profileId === "dawn") {
+    return window.INITIAL_RECIPES || [];
+  }
+  return window.GENERIC_STARTER_RECIPES || window.INITIAL_RECIPES || [];
+}
+
 function getFreshStateForProfile(profile) {
-  const dietary = (profile && profile.dietary) || DEFAULT_DAWN_PROFILE.dietary;
   const isDawn = !profile || profile.id === "dawn";
+  const baseRecipes = getBaseRecipesForProfile(profile ? profile.id : "dawn");
   return {
     activeTab: "planner",
-    recipes: [...window.INITIAL_RECIPES],
+    recipes: [...baseRecipes],
     familyPrefs: {
       graceSwapKey: "chicken-tenders",
       seafoodSeasoningKey: "recipe-default",
@@ -163,7 +170,13 @@ function getFreshStateForProfile(profile) {
       Friday: "pinterest-mini-calzones-modular",
       Saturday: "pinterest-italian-grinder-salad"
     } : {
-      Sunday: "", Monday: "", Tuesday: "", Wednesday: "", Thursday: "", Friday: "", Saturday: ""
+      Sunday: "starter-weeknight-bolognese-pasta",
+      Monday: "starter-tuscan-garlic-herb-skillet-chicken",
+      Tuesday: "starter-sweet-potato-beef-taco-bowls",
+      Wednesday: "starter-slow-cooker-chicken-tortilla-soup",
+      Thursday: "starter-honey-garlic-salmon-sheet-pan",
+      Friday: "leftovers",
+      Saturday: "leftovers"
     },
     checkedGroceries: {},
     customGroceries: isDawn ? [
@@ -368,6 +381,10 @@ let state = {
 function applyLoadedData(parsed) {
   if (!parsed) return;
   const currentTab = state.activeTab;
+  const activeProfile = getActiveProfile();
+  const isDawn = !activeProfile || activeProfile.id === "dawn";
+  const baseList = getBaseRecipesForProfile(activeProfile ? activeProfile.id : "dawn");
+
   state = {
     ...state,
     ...parsed,
@@ -383,9 +400,17 @@ function applyLoadedData(parsed) {
     showDropdownManager: false
   };
   const deletedSet = new Set(state.deletedRecipeIds);
-  const initialById = new Map(window.INITIAL_RECIPES.map(r => [r.id, r]));
-  const customRecipes = (parsed.recipes || []).filter(r => !initialById.has(r.id) && !deletedSet.has(r.id));
-  const activeInitials = window.INITIAL_RECIPES
+  const baseById = new Map(baseList.map(r => [r.id, r]));
+  const dawnInitialIds = new Set((window.INITIAL_RECIPES || []).map(r => r.id));
+
+  // For non-Dawn profiles, exclude unedited Dawn-specific initial recipes so new profiles only have their own custom recipes + starter recipes
+  const customRecipes = (parsed.recipes || []).filter(r => {
+    if (deletedSet.has(r.id) || baseById.has(r.id)) return false;
+    if (!isDawn && dawnInitialIds.has(r.id) && !state.editedRecipes[r.id]) return false;
+    return true;
+  });
+
+  const activeInitials = baseList
     .filter(r => !deletedSet.has(r.id))
     .map(r => state.editedRecipes[r.id] ? { ...r, ...state.editedRecipes[r.id] } : r);
   state.recipes = [...customRecipes, ...activeInitials];
@@ -396,6 +421,7 @@ let authStore = {
   user: null,
   households: [],
   showModal: false,
+  requireOnboarding: false,
   authTab: "login", // login | register
   registerMode: "create", // create | join
   errorMsg: "",
@@ -501,6 +527,30 @@ async function loadCurrentUser() {
   } catch (_) {}
 }
 
+function hasExistingDeviceHousehold() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("profile")) {
+      localStorage.setItem("ft_household_claimed", "1");
+      return true;
+    }
+    if (localStorage.getItem("ft_household_claimed") === "1") return true;
+    if (localStorage.getItem(STORAGE_KEY)) {
+      localStorage.setItem("ft_household_claimed", "1");
+      return true;
+    }
+    if (localStorage.getItem("recipe_app_active_profile")) {
+      localStorage.setItem("ft_household_claimed", "1");
+      return true;
+    }
+    if (sessionStorage.getItem("recipe_app_admin_pin")) {
+      localStorage.setItem("ft_household_claimed", "1");
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
 function openAuthModal(tab = "login") {
   authStore.showModal = true;
   authStore.authTab = tab;
@@ -510,6 +560,7 @@ function openAuthModal(tab = "login") {
 }
 
 function closeAuthModal() {
+  if (authStore.requireOnboarding && !authStore.user) return;
   authStore.showModal = false;
   authStore.errorMsg = "";
   renderModal();
@@ -543,7 +594,9 @@ async function submitLoginForm(e) {
     }
     authStore.user = data.user;
     authStore.households = data.households || [];
+    authStore.requireOnboarding = false;
     authStore.showModal = false;
+    try { localStorage.setItem("ft_household_claimed", "1"); } catch (_) {}
     if (data.activeProfileId) {
       await switchProfile(data.activeProfileId);
     }
@@ -566,12 +619,19 @@ async function submitRegisterForm(e) {
   const mode = authStore.registerMode;
   const householdName = e.target.householdName ? e.target.householdName.value.trim() : "";
   const inviteCode = e.target.inviteCode ? e.target.inviteCode.value.trim().toUpperCase() : "";
+  const dietary = {
+    glutenFree: Boolean(e.target.regGlutenFree && e.target.regGlutenFree.checked),
+    dairyFree: Boolean(e.target.regDairyFree && e.target.regDairyFree.checked),
+    vegetarian: Boolean(e.target.regVegetarian && e.target.regVegetarian.checked),
+    noSeafood: Boolean(e.target.regNoSeafood && e.target.regNoSeafood.checked),
+    lowCarb: Boolean(e.target.regLowCarb && e.target.regLowCarb.checked)
+  };
 
   try {
     const res = await fetch(`${API_BASE}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, email, password, mode, householdName, inviteCode })
+      body: JSON.stringify({ name, email, password, mode, householdName, inviteCode, dietary })
     });
     const data = await res.json();
     if (!res.ok || !data.ok) {
@@ -581,7 +641,9 @@ async function submitRegisterForm(e) {
     }
     authStore.user = data.user;
     authStore.households = data.households || [];
+    authStore.requireOnboarding = false;
     authStore.showModal = false;
+    try { localStorage.setItem("ft_household_claimed", "1"); } catch (_) {}
     if (data.activeProfileId) {
       await switchProfile(data.activeProfileId);
     }
@@ -590,7 +652,7 @@ async function submitRegisterForm(e) {
     renderModal();
     showToast(mode === "join"
       ? `🎉 Welcome, ${data.user.name}! Joined household.`
-      : `🎉 Welcome, ${data.user.name}! Your household is ready.`);
+      : `🎉 Welcome, ${data.user.name}! Your household & starter recipes are ready.`);
   } catch (err) {
     authStore.errorMsg = err.message || "Network error";
     renderModal();
@@ -635,7 +697,17 @@ async function logoutAccount() {
   } catch (_) {}
   authStore.user = null;
   authStore.households = [];
-  authStore.showModal = false;
+  if (!localStorage.getItem(STORAGE_KEY)) {
+    try {
+      localStorage.removeItem("ft_household_claimed");
+      localStorage.removeItem("recipe_app_active_profile");
+    } catch (_) {}
+    authStore.requireOnboarding = true;
+    authStore.showModal = true;
+    authStore.authTab = "login";
+  } else {
+    authStore.showModal = false;
+  }
   await loadProfiles();
   renderApp();
   renderModal();
@@ -663,7 +735,17 @@ async function deleteOwnAccount() {
     }
     authStore.user = null;
     authStore.households = [];
-    authStore.showModal = false;
+    if (!localStorage.getItem(STORAGE_KEY)) {
+      try {
+        localStorage.removeItem("ft_household_claimed");
+        localStorage.removeItem("recipe_app_active_profile");
+      } catch (_) {}
+      authStore.requireOnboarding = true;
+      authStore.showModal = true;
+      authStore.authTab = "register";
+    } else {
+      authStore.showModal = false;
+    }
     await loadProfiles();
     renderApp();
     renderModal();
@@ -2370,17 +2452,31 @@ function autoPlanWeek(mode = "balanced") {
   };
 
   const used = new Set();
+  const isDawn = getActiveProfile().id === "dawn";
   if (mode === "family-regulars") {
-    state.weeklyPlan = {
-      Monday: "pw-crockpot-spaghetti",
-      Tuesday: "pinterest-chili-lime-sweet-potato-taco-bowls",
-      Wednesday: "pinterest-slow-cooker-chicken-noodle-soup",
-      Thursday: "pw-shrimp-and-grits-grace-swap",
-      Friday: "pinterest-mini-calzones-modular",
-      Saturday: "pinterest-italian-grinder-salad",
-      Sunday: pickRandom(regulars.filter(r => r.id === "pw-italian-meatloaf" || r.id === "pinterest-ultimate-crockpot-chili"), used)
-    };
-    showToast("❤️ Loaded Dawn's Regular Family Favorites Week (100% GF/DF)!");
+    if (isDawn) {
+      state.weeklyPlan = {
+        Sunday: pickRandom(regulars.filter(r => r.id === "pw-italian-meatloaf" || r.id === "pinterest-ultimate-crockpot-chili"), used),
+        Monday: "pw-crockpot-spaghetti",
+        Tuesday: "pinterest-chili-lime-sweet-potato-taco-bowls",
+        Wednesday: "pinterest-slow-cooker-chicken-noodle-soup",
+        Thursday: "pw-shrimp-and-grits-grace-swap",
+        Friday: "pinterest-mini-calzones-modular",
+        Saturday: "pinterest-italian-grinder-salad"
+      };
+      showToast("❤️ Loaded Dawn's Regular Family Favorites Week (100% GF/DF)!");
+    } else {
+      state.weeklyPlan = {
+        Sunday: pickRandom(regulars, used),
+        Monday: pickRandom(regulars, used),
+        Tuesday: pickRandom(regulars, used),
+        Wednesday: pickRandom(lowEnergy, used),
+        Thursday: pickRandom(regulars, used),
+        Friday: pickRandom(all, used),
+        Saturday: "leftovers"
+      };
+      showToast("❤️ Loaded your Household Favorites Week!");
+    }
   } else if (mode === "exam-week") {
     state.weeklyPlan = {
       Monday: pickRandom(lowEnergy, used),
@@ -2640,7 +2736,8 @@ function deleteRecipeFromDropdown(recipeId, keepManagerOpen = false) {
 function restoreDefaultRecipes() {
   state.deletedRecipeIds = [];
   const existingIds = new Set(state.recipes.map(r => r.id));
-  window.INITIAL_RECIPES.forEach(r => {
+  const baseList = getBaseRecipesForProfile(getActiveProfile().id);
+  baseList.forEach(r => {
     if (!existingIds.has(r.id)) {
       state.recipes.push(state.editedRecipes[r.id] ? { ...r, ...state.editedRecipes[r.id] } : r);
     }
@@ -2648,7 +2745,7 @@ function restoreDefaultRecipes() {
   saveState();
   renderApp();
   renderModal();
-  showToast("↺ Restored all default recipes to the dropdown list!");
+  showToast("↺ Restored starter recipes to the dropdown list!");
 }
 
 function toggleGroceryCheck(key) {
@@ -5115,7 +5212,7 @@ function renderProfileManagerModal() {
         <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Recipe Quick Search Buttons (comma-separated — emojis optional)</label>
         <input name="profileQuickSearches" value="${(getProfileQuickSearches(editing.id ? editing : { id: "new", quickSearches: editing.quickSearches }).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🤠 Pioneer Woman, Skinnytaste, 🐟 Salmon, Air Fryer Chicken, High Protein Soup" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
       </div>
-      ${profileStore.hasPin ? `
+      ${profileStore.hasPin && !authStore.user && !profileStore.isAdminUnlocked ? `
         <div>
           <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Admin PIN (required to save)</label>
           <input type="password" name="adminPin" value="${profileStore.adminPin}" placeholder="Enter Admin PIN" class="w-full sm:w-48 text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
@@ -5127,7 +5224,8 @@ function renderProfileManagerModal() {
     </form>
   ` : "";
 
-  const isLocked = profileStore.hasPin && !profileStore.isAdminUnlocked;
+  const isLocked = profileStore.hasPin && !profileStore.isAdminUnlocked && !authStore.user;
+  const isMemberView = Boolean(authStore.user && !profileStore.isAdminUnlocked);
 
   return `
     <div class="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target === this) closeProfileManager()">
@@ -5135,14 +5233,16 @@ function renderProfileManagerModal() {
         <div class="flex items-start justify-between gap-4 pb-4 border-b border-stone-200">
           <div>
             <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">
-              ${isLocked ? "🔒 Admin Access" : "👨‍👩‍👧‍👦 Household Profiles & Admin"}
+              ${isLocked ? "🔒 Admin Access" : isMemberView ? "🏠 My Household Settings" : "👨‍👩‍👧‍👦 Household Profiles & Admin"}
             </span>
             <h2 class="text-2xl font-extrabold text-stone-900 mt-2">
-              ${isLocked ? "Enter Admin PIN" : "Family Profiles & Dietary Rules"}
+              ${isLocked ? "Enter Admin PIN" : isMemberView ? "Your Household & Dietary Rules" : "Family Profiles & Dietary Rules"}
             </h2>
             <p class="text-xs text-stone-500 mt-1">
               ${isLocked
-                ? "Other family profiles are hidden. Enter your Admin PIN to switch households, create profiles, or edit dietary rules."
+                ? "Other family profiles are private. Sign in to your own account or enter the Admin PIN."
+                : isMemberView
+                ? "Customize your household members, dietary auto-swaps, preferred grocery stores, and invite code."
                 : "Each profile has its own meal plan, grocery list, dietary auto-swaps, and personal share link."
               }
             </p>
@@ -5162,54 +5262,66 @@ function renderProfileManagerModal() {
         ` : `
           <div class="overflow-y-auto flex-1 py-4 space-y-3 pr-1">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500">Saved Households (${profileStore.profiles.length})</h3>
-              <div class="flex items-center gap-2">
-                ${profileStore.hasPin ? `<button onclick="lockAdminMode()" class="bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold px-3 py-2 rounded-xl">🔒 Lock View</button>` : ""}
-                <button onclick="openProfileManager('__new__')" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-3.5 py-2 rounded-xl">+ New Profile</button>
-              </div>
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500">${isMemberView ? `Your Linked Households (${profileStore.profiles.length})` : `Saved Households (${profileStore.profiles.length})`}</h3>
+              ${!isMemberView ? `
+                <div class="flex items-center gap-2">
+                  ${profileStore.hasPin ? `<button onclick="lockAdminMode()" class="bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold px-3 py-2 rounded-xl">🔒 Lock View</button>` : ""}
+                  <button onclick="openProfileManager('__new__')" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-3.5 py-2 rounded-xl">+ New Profile</button>
+                </div>
+              ` : ""}
             </div>
             ${profilesListHtml}
             ${formHtml}
 
-            <form onsubmit="saveAdminPinSetting(event)" class="mt-4 pt-4 border-t border-stone-200 flex flex-wrap items-end gap-2">
-              <div>
-                <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">
-                  ${profileStore.hasPin ? "🔒 Change or Clear Admin PIN" : "🔓 Optional Admin PIN (hides switcher & locks profile edits)"}
-                </label>
-                <div class="flex flex-wrap gap-2">
-                  ${profileStore.hasPin ? `<input type="password" name="currentPin" value="${profileStore.adminPin}" placeholder="Current PIN" class="text-xs rounded-xl border border-stone-300 px-3 py-1.5 bg-white w-32" />` : ""}
-                  <input type="password" name="newPin" placeholder="${profileStore.hasPin ? "New PIN (blank to clear)" : "Set Admin PIN"}" class="text-xs rounded-xl border border-stone-300 px-3 py-1.5 bg-white w-44" />
-                  <button type="submit" class="bg-stone-800 hover:bg-stone-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-xl">Save PIN</button>
+            ${!isMemberView ? `
+              <form onsubmit="saveAdminPinSetting(event)" class="mt-4 pt-4 border-t border-stone-200 flex flex-wrap items-end gap-2">
+                <div>
+                  <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">
+                    ${profileStore.hasPin ? "🔒 Change or Clear Admin PIN" : "🔓 Optional Admin PIN (hides switcher & locks profile edits)"}
+                  </label>
+                  <div class="flex flex-wrap gap-2">
+                    ${profileStore.hasPin ? `<input type="password" name="currentPin" value="${profileStore.adminPin}" placeholder="Current PIN" class="text-xs rounded-xl border border-stone-300 px-3 py-1.5 bg-white w-32" />` : ""}
+                    <input type="password" name="newPin" placeholder="${profileStore.hasPin ? "New PIN (blank to clear)" : "Set Admin PIN"}" class="text-xs rounded-xl border border-stone-300 px-3 py-1.5 bg-white w-44" />
+                    <button type="submit" class="bg-stone-800 hover:bg-stone-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-xl">Save PIN</button>
+                  </div>
                 </div>
-              </div>
-            </form>
+              </form>
 
-            <div class="mt-4 pt-4 border-t border-stone-200">
-              <div class="flex items-center justify-between mb-2">
-                <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500">👥 Registered User Accounts (${authStore.adminUsers.length})</h3>
-                <button type="button" onclick="loadAdminUsers()" class="text-[11px] font-bold text-[#33415C] hover:underline">↻ Refresh Accounts</button>
-              </div>
-              ${!authStore.adminUsersLoaded ? `
-                <button type="button" onclick="loadAdminUsers()" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold px-3 py-2 rounded-xl">Load Registered Accounts</button>
-              ` : authStore.adminUsers.length === 0 ? `
-                <p class="text-xs text-stone-400">No user accounts registered yet.</p>
-              ` : `
-                <div class="space-y-2">
-                  ${authStore.adminUsers.map(au => `
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-xs">
-                      <div>
-                        <div class="font-bold text-stone-900">${au.name} <span class="font-normal text-stone-500">(${au.email})</span></div>
-                        <div class="text-[11px] text-stone-500">Households: ${au.households.length ? au.households.join(", ") : "None"}</div>
-                      </div>
-                      <div class="flex items-center gap-1.5 shrink-0">
-                        <button type="button" onclick="adminResetUserPassword('${au.id}', '${au.email.replace(/'/g, "\\'")}')" class="bg-amber-50 hover:bg-amber-100 text-[#B85028] font-bold px-2.5 py-1 rounded-lg">🔑 Reset PW</button>
-                        <button type="button" onclick="adminDeleteUser('${au.id}', '${au.email.replace(/'/g, "\\'")}')" class="bg-red-50 hover:bg-red-100 text-red-700 font-bold px-2.5 py-1 rounded-lg">🗑️</button>
-                      </div>
-                    </div>
-                  `).join("")}
+              <div class="mt-4 pt-4 border-t border-stone-200">
+                <div class="flex items-center justify-between mb-2">
+                  <h3 class="text-xs font-extrabold uppercase tracking-wider text-stone-500">👥 Registered User Accounts (${authStore.adminUsers.length})</h3>
+                  <button type="button" onclick="loadAdminUsers()" class="text-[11px] font-bold text-[#33415C] hover:underline">↻ Refresh Accounts</button>
                 </div>
-              `}
-            </div>
+                ${!authStore.adminUsersLoaded ? `
+                  <button type="button" onclick="loadAdminUsers()" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold px-3 py-2 rounded-xl">Load Registered Accounts</button>
+                ` : authStore.adminUsers.length === 0 ? `
+                  <p class="text-xs text-stone-400">No user accounts registered yet.</p>
+                ` : `
+                  <div class="space-y-2">
+                    ${authStore.adminUsers.map(au => `
+                      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-xs">
+                        <div>
+                          <div class="font-bold text-stone-900">${au.name} <span class="font-normal text-stone-500">(${au.email})</span></div>
+                          <div class="text-[11px] text-stone-500">Households: ${au.households.length ? au.households.join(", ") : "None"}</div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          <button type="button" onclick="adminResetUserPassword('${au.id}', '${au.email.replace(/'/g, "\\'")}')" class="bg-amber-50 hover:bg-amber-100 text-[#B85028] font-bold px-2.5 py-1 rounded-lg">🔑 Reset PW</button>
+                          <button type="button" onclick="adminDeleteUser('${au.id}', '${au.email.replace(/'/g, "\\'")}')" class="bg-red-50 hover:bg-red-100 text-red-700 font-bold px-2.5 py-1 rounded-lg">🗑️</button>
+                        </div>
+                      </div>
+                    `).join("")}
+                  </div>
+                `}
+              </div>
+            ` : `
+              <details class="mt-4 pt-3 border-t border-stone-200 text-xs text-stone-500">
+                <summary class="cursor-pointer font-bold hover:text-stone-700">🔒 App Administrator Unlock</summary>
+                <form onsubmit="unlockAdminMode(event)" class="mt-2 flex gap-2">
+                  <input type="password" name="adminUnlockPin" required placeholder="Admin PIN" class="text-xs rounded-xl border border-stone-300 px-3 py-1.5 bg-white w-40" />
+                  <button type="submit" class="bg-stone-800 text-white text-xs font-bold px-3 py-1.5 rounded-xl">Unlock All Profiles</button>
+                </form>
+              </details>
+            `}
           </div>
         `}
       </div>
@@ -5286,22 +5398,23 @@ function renderAuthModal() {
 
   const isLogin = authStore.authTab === "login";
   const isJoin = authStore.registerMode === "join";
+  const isRequired = Boolean(authStore.requireOnboarding && !authStore.user);
 
   return `
-    <div class="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" onclick="if(event.target === this) closeAuthModal()">
+    <div class="fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" onclick="if(!${isRequired} && event.target === this) closeAuthModal()">
       <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200">
         <div class="flex items-start justify-between gap-3 pb-4 border-b border-stone-200">
           <div>
-            <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">👤 Family Account</span>
-            <h2 class="text-xl font-extrabold text-stone-900 mt-1.5">${isLogin ? "Sign In to Family Table" : "Create Account"}</h2>
-            <p class="text-xs text-stone-500 mt-0.5">Sync your household recipes & grocery list across phones.</p>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#33415C]">🍽️ Family Table</span>
+            <h2 class="text-xl font-extrabold text-stone-900 mt-1.5">${isLogin ? "Sign In to Your Household" : "Create Your Household Profile"}</h2>
+            <p class="text-xs text-stone-500 mt-0.5">${isLogin ? "Sign in to load your private weekly meal plan & grocery list." : "Start your own private family meal planner with 6 starter recipes, or join with an Invite Code."}</p>
           </div>
-          <button onclick="closeAuthModal()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-1">✕</button>
+          ${!isRequired ? `<button onclick="closeAuthModal()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-1">✕</button>` : ""}
         </div>
 
         <div class="grid grid-cols-2 gap-2 mt-4 bg-stone-100 p-1 rounded-xl">
           <button type="button" onclick="authStore.authTab='login'; authStore.errorMsg=''; renderModal();" class="py-2 rounded-lg text-xs font-bold transition ${isLogin ? "bg-white text-stone-900 shadow-xs" : "text-stone-600"}">Sign In</button>
-          <button type="button" onclick="authStore.authTab='register'; authStore.errorMsg=''; renderModal();" class="py-2 rounded-lg text-xs font-bold transition ${!isLogin ? "bg-white text-stone-900 shadow-xs" : "text-stone-600"}">Create Account</button>
+          <button type="button" onclick="authStore.authTab='register'; authStore.errorMsg=''; renderModal();" class="py-2 rounded-lg text-xs font-bold transition ${!isLogin ? "bg-white text-stone-900 shadow-xs" : "text-stone-600"}">Create New Profile</button>
         </div>
 
         ${authStore.errorMsg ? `<div class="mt-3 bg-red-50 border border-red-200 text-red-800 text-xs font-semibold p-3 rounded-xl">${authStore.errorMsg}</div>` : ""}
@@ -5322,7 +5435,7 @@ function renderAuthModal() {
           <form onsubmit="submitRegisterForm(event)" class="space-y-3 mt-4">
             <div>
               <label class="block text-xs font-bold text-stone-700 mb-1">Your Name</label>
-              <input type="text" name="name" required placeholder="e.g. Dawn or Mom" class="w-full text-sm rounded-xl border border-stone-300 px-3.5 py-2" />
+              <input type="text" name="name" required placeholder="e.g. Sarah" class="w-full text-sm rounded-xl border border-stone-300 px-3.5 py-2" />
             </div>
             <div>
               <label class="block text-xs font-bold text-stone-700 mb-1">Email</label>
@@ -5351,10 +5464,19 @@ function renderAuthModal() {
                 <label class="block text-xs font-bold text-stone-700 mb-1">Household / Kitchen Name</label>
                 <input type="text" name="householdName" required placeholder="e.g. Smith Family Table" class="w-full text-sm rounded-xl border border-stone-300 px-3.5 py-2" />
               </div>
+              <div>
+                <label class="block text-[11px] font-bold text-stone-600 mb-1">Optional Dietary Preferences (can change anytime)</label>
+                <div class="grid grid-cols-2 gap-1.5 text-xs font-semibold text-stone-700">
+                  <label class="flex items-center gap-1.5 bg-stone-50 px-2.5 py-1.5 rounded-lg border border-stone-200 cursor-pointer"><input type="checkbox" name="regGlutenFree" /> 🌾 Gluten-Free</label>
+                  <label class="flex items-center gap-1.5 bg-stone-50 px-2.5 py-1.5 rounded-lg border border-stone-200 cursor-pointer"><input type="checkbox" name="regDairyFree" /> 🥛 Dairy-Free</label>
+                  <label class="flex items-center gap-1.5 bg-stone-50 px-2.5 py-1.5 rounded-lg border border-stone-200 cursor-pointer"><input type="checkbox" name="regVegetarian" /> 🥬 Vegetarian</label>
+                  <label class="flex items-center gap-1.5 bg-stone-50 px-2.5 py-1.5 rounded-lg border border-stone-200 cursor-pointer"><input type="checkbox" name="regLowCarb" /> 🥑 Low-Carb</label>
+                </div>
+              </div>
             `}
 
             <button type="submit" class="w-full bg-[#B85028] hover:bg-[#33415C] text-white text-sm font-bold py-2.5 rounded-xl transition">
-              ${isJoin ? "Create Account & Join Household" : "Create Account & Start Household"}
+              ${isJoin ? "Create Account & Join Household" : "Create Account & Start My Profile"}
             </button>
           </form>
         `}
@@ -5894,8 +6016,8 @@ function renderHeaderForProfile() {
       controlsEl.innerHTML = `
         ${switcherHtml}
         ${authBtn}
-        <button onclick="openProfileManager()" title="Admin Login" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-[#33415C] border border-slate-300 transition">
-          🔒 Admin
+        <button onclick="openProfileManager(${authStore.user ? `'${profile.id}'` : ""})" title="${authStore.user ? "Household Settings & Dietary Rules" : "Admin Login"}" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-[#33415C] border border-slate-300 transition">
+          ${authStore.user ? "⚙️ My Household" : "🔒 Admin"}
         </button>
       `;
     } else {
@@ -5944,6 +6066,21 @@ function renderApp() {
   const mainEl = document.getElementById("app-main");
   if (!mainEl) return;
 
+  if (authStore.requireOnboarding && !authStore.user) {
+    mainEl.innerHTML = `
+      <div class="max-w-xl mx-auto my-12 bg-white rounded-3xl border border-stone-200 p-8 text-center shadow-sm">
+        <div class="text-4xl mb-3">🍽️</div>
+        <h2 class="text-2xl font-extrabold text-stone-900">Welcome to Family Table</h2>
+        <p class="text-sm text-stone-600 mt-2">Create your own private Household Profile (complete with 6 starter recipes, AI recipe importer, and smart aisle-grouped grocery list) or sign in to an existing household.</p>
+        <div class="mt-5 flex flex-wrap justify-center gap-3">
+          <button onclick="openAuthModal('register')" class="bg-[#B85028] hover:bg-[#33415C] text-white font-bold text-sm px-5 py-2.5 rounded-xl transition">✨ Create Household Profile</button>
+          <button onclick="openAuthModal('login')" class="bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-sm px-5 py-2.5 rounded-xl transition">🔑 Sign In</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
   if (state.activeTab === "planner") {
     mainEl.innerHTML = renderPlannerView();
   } else if (state.activeTab === "search") {
@@ -5964,8 +6101,20 @@ function renderApp() {
 
 window.addEventListener("DOMContentLoaded", async () => {
   await loadCurrentUser();
+  if (authStore.user) {
+    try { localStorage.setItem("ft_household_claimed", "1"); } catch (_) {}
+    if (authStore.households.length > 0 && !authStore.households.some(h => h.id === profileStore.activeProfileId)) {
+      profileStore.activeProfileId = authStore.households[0].id;
+      try { localStorage.setItem("recipe_app_active_profile", profileStore.activeProfileId); } catch (_) {}
+    }
+  } else if (!hasExistingDeviceHousehold()) {
+    authStore.requireOnboarding = true;
+    authStore.showModal = true;
+    authStore.authTab = "register";
+  }
   await loadState();
   renderApp();
+  renderModal();
   handleIncomingAndroidShareTarget();
   setInterval(syncFromServerSilently, 20000);
   document.addEventListener("visibilitychange", () => {
