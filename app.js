@@ -3564,6 +3564,11 @@ function renderPlannerView() {
             <button onclick="openRecipeModal('${recipe.id}')" class="text-xs bg-[#B85028] hover:bg-[#33415C] text-white font-semibold px-2.5 py-1 rounded-lg transition">
               📖 Recipe
             </button>
+            ${dayRecipes.length > 1 ? `
+              <button onclick="removeDayRecipe('${d.key}', '${recipe.id}'); showToast('Removed Dish ${idx + 1} from ${d.key} (stays in Recipe Box).')" title="Remove only this dish from ${d.key}" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-2 py-1 rounded-lg transition">
+                ✕ Remove
+              </button>
+            ` : ""}
           </div>
         </div>
 
