@@ -1406,6 +1406,13 @@ Return ONLY valid JSON matching this exact schema:
 }
 
 async function scrapeSocialRecipeUrl(rawTargetUrl) {
+  if (/instagram\.com\/direct\/(?:t|inbox)/i.test(String(rawTargetUrl || ""))) {
+    const err = new Error(
+      "That link (instagram.com/direct/t/...) is your private Instagram DM chat window rather than the Reel itself! Click on the Reel thumbnail inside your DM first to open the Reel (so the address bar changes to instagram.com/reel/... or instagram.com/p/...), or tap the Share / Copy Link button on the Reel."
+    );
+    err.needsCaptionFallback = false;
+    throw err;
+  }
   const targetUrl = await resolveInstagramShareUrl(rawTargetUrl);
   const ig = extractInstagramShortcode(targetUrl);
   let collectedText = "";
