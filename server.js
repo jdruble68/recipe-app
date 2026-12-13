@@ -1295,10 +1295,12 @@ function normalizeExtractedRecipeItem(item, sourceUrl, defaultChef) {
 
   const m = item.macros || {};
   const hasMacros = Number(m.calories) > 0 || Number(m.proteinGrams) > 0;
+  const storeTag = String(item.storeTag || "").trim();
 
   return {
     title: String(item.title || "Imported Social Recipe").trim(),
     chef: String(item.chef || defaultChef).trim(),
+    storeTag,
     sourceUrl: sourceUrl || "Social Import",
     prepTime: String(item.prepTime || "15 min").trim(),
     cookTime: String(item.cookTime || "25 min").trim(),
@@ -1343,6 +1345,7 @@ Return ONLY valid JSON matching this exact schema:
     {
       "title": "Clean Recipe Title (no hashtags or 'Comment RECIPE' clutter)",
       "chef": "Creator handle or site name (e.g. '@creator' or '${defaultChef}')",
+      "storeTag": "If the post/slide/caption is themed around a specific grocery store (e.g. 'Aldi', 'Trader Joe\\'s', 'Costco', 'Publix', 'Walmart', 'Sam\\'s Club'), put that store name here; otherwise ''",
       "prepTime": "15 min",
       "cookTime": "25 min",
       "macros": {

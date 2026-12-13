@@ -187,6 +187,7 @@ function getFreshStateForProfile(profile) {
     checkedHelpers: {},
     recipeFilter: "all",
     categoryFilter: "all",
+    sourceFilter: "all",
     searchQuery: "",
     onlineSearchResults: [],
     isSearchingOnline: false,
@@ -369,6 +370,7 @@ let state = {
   checkedHelpers: {},
   recipeFilter: "all", // all | regulars | pioneer | hse | fish | low | potato
   categoryFilter: "all", // all | chicken | beef | pork | seafood | pasta | soup | salad | vegetarian
+  sourceFilter: "all",
   searchQuery: "",
   onlineSearchResults: [],
   isSearchingOnline: false,
@@ -1860,6 +1862,7 @@ let socialImportState = {
   imageBase64: "",
   imageMimeType: "image/jpeg",
   targetDay: "none",
+  batchStoreTag: "",
   isParsing: false,
   errorMsg: "",
   infoBanner: "",
@@ -2033,18 +2036,21 @@ function saveAllMultiImportedRecipes() {
     : (socialImportState.multiRecipes || []);
   if (!list.length) return;
 
+  const chosenStore = socialImportState.batchStoreTag || "";
   for (let i = list.length - 1; i >= 0; i--) {
-    const newObj = buildImportedRecipeObject(list[i]);
+    const rawItem = chosenStore ? { ...list[i], storeTag: chosenStore } : list[i];
+    const newObj = buildImportedRecipeObject(rawItem);
     state.recipes.unshift(newObj);
   }
   const count = list.length;
   socialImportState.multiRecipes = [];
   socialImportState.multiChef = "";
+  socialImportState.batchStoreTag = "";
   state.onlineSearchResults = [];
   state.activeTab = "converter";
   saveState();
   renderApp();
-  showToast(`📚 Saved all ${count} recipes to your Recipe Box!`);
+  showToast(`📚 Saved all ${count} recipes${chosenStore ? ` (tagged 🏪 ${chosenStore})` : ""} to your Recipe Box!`);
 }
 
 function dismissMultiImportedBanner() {
@@ -2373,6 +2379,44 @@ function importCatalogResultByIndex(idx, targetDay = "Friday", goToGrocery = fal
   importStructuredRecipeIntoApp(item, targetDay, goToGrocery);
 }
 
+function detectStoreTagFromText(text) {
+  const t = String(text || "");
+  if (/\baldi\b|@kmschiller|@alisonhavens_/i.test(t)) return "Aldi";
+  if (/trader\s*joe|@landrayounghughes/i.test(t)) return "Trader Joe's";
+  if (/\bcostco\b|\bkirkland\b/i.test(t)) return "Costco";
+  if (/\bsam'?s\s*club\b/i.test(t)) return "Sam's Club";
+  if (/\bpublix\b/i.test(t)) return "Publix";
+  if (/\bwalmart\b/i.test(t)) return "Walmart";
+  return "";
+}
+
+function getRecipeStoreTag(r) {
+  if (!r) return "";
+  if (r.storeTag) return String(r.storeTag).trim();
+  const hay = `${r.title || ""} ${r.energyLabel || ""} ${r.cookbookNote || ""} ${(r.ingredients || []).map(i => i.item || "").join(" ")}`;
+  return detectStoreTagFromText(hay);
+}
+
+function getRecipeCreatorSource(r) {
+  if (!r) return "";
+  if (r.isPioneerWoman) return "🤠 Pioneer Woman";
+  if (r.isHowSweetEats) return "✨ How Sweet Eats";
+  const label = String(r.energyLabel || "");
+  const impMatch = label.match(/Imported\s*\((.+)\)$/i);
+  if (impMatch && impMatch[1]) {
+    let raw = impMatch[1].trim();
+    raw = raw.replace(/\s*\((?:Instagram|TikTok)\)\s*$/i, "").trim();
+    if (/pioneer\s*woman|ree\s*drummond/i.test(raw)) return "🤠 Pioneer Woman";
+    if (/how\s*sweet\s*eats|jessica\s*merchant/i.test(raw)) return "✨ How Sweet Eats";
+    return raw;
+  }
+  const noteMatch = String(r.cookbookNote || "").match(/Pulled from\s+([^\s(]+(?:\s+[^\s(]+){0,3})\s*\(/i);
+  if (noteMatch && noteMatch[1]) {
+    return noteMatch[1].replace(/\s*\((?:Instagram|TikTok)\)\s*$/i, "").trim();
+  }
+  return "";
+}
+
 function buildImportedRecipeObject(rawRecipe) {
   const rawIngList = rawRecipe.ingredients || [];
   const hasSeafood = detectSeafoodInIngredients(rawIngList);
@@ -2401,18 +2445,21 @@ function buildImportedRecipeObject(rawRecipe) {
 
   const isPW = /pioneer|drummond/i.test(rawRecipe.title + " " + rawRecipe.chef);
   const isHSE = /how sweet|jessica merchant/i.test(rawRecipe.title + " " + rawRecipe.chef);
+  const cleanChef = String(rawRecipe.chef || "Chef Recipe").replace(/\s*\((?:Instagram|TikTok)\)\s*$/i, "").trim();
+  const detectedStore = rawRecipe.storeTag || detectStoreTagFromText(`${rawRecipe.title || ""} ${rawRecipe.chef || ""} ${(rawRecipe.ingredients || []).join(" ")}`);
 
   return {
     id: `imported-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     title: `${isPW ? "🤠 " : isHSE ? "✨ " : "👩‍🍳 "}${rawRecipe.title} (GF/DF)`,
     sourceUrl: rawRecipe.sourceUrl && /^https?:\/\//i.test(rawRecipe.sourceUrl) ? rawRecipe.sourceUrl : "",
+    storeTag: detectedStore || "",
     category: isPW ? "Pioneer Woman" : isHSE ? "How Sweet Eats" : "Family Regulars",
     isFamilyRegular: true,
     isPioneerWoman: isPW,
     isHowSweetEats: isHSE,
-    cookbookNote: `Pulled from ${rawRecipe.chef || "Online Chef Recipe"} (${rawRecipe.sourceUrl || "Custom"}) — Automatically converted to 100% GF/DF for Dawn & No-Sour-Cream for Husband!`,
+    cookbookNote: `Pulled from ${cleanChef} (${rawRecipe.sourceUrl || "Custom"}) — Automatically converted to 100% GF/DF for Dawn & No-Sour-Cream for Husband!`,
     energy: "medium",
-    energyLabel: `🌐 Imported (${rawRecipe.chef || "Chef Recipe"})`,
+    energyLabel: `🌐 Imported (${cleanChef})`,
     prepTime: rawRecipe.prepTime || "15 min",
     cookTime: rawRecipe.cookTime || "25 min",
     servings: 4,
@@ -2785,6 +2832,8 @@ function saveEditedRecipe(e) {
   const tipVal = document.getElementById("edit-recipe-tip").value.trim();
   const urlEl = document.getElementById("edit-recipe-url");
   const urlVal = urlEl ? urlEl.value.trim() : (r.sourceUrl || "");
+  const storeTagEl = document.getElementById("edit-recipe-store-tag");
+  const storeTagVal = storeTagEl ? storeTagEl.value.trim() : (r.storeTag || "");
   const isRegularEl = document.getElementById("edit-recipe-regular");
   const isRegular = isRegularEl ? isRegularEl.checked : Boolean(r.isFamilyRegular);
   const hasPotato = document.getElementById("edit-recipe-potato").checked;
@@ -2825,6 +2874,7 @@ function saveEditedRecipe(e) {
     prepTime: prepVal || r.prepTime,
     cookTime: cookVal || r.cookTime,
     sourceUrl: urlVal,
+    storeTag: storeTagVal,
     momShoppingTip: tipVal || r.momShoppingTip,
     isFamilyRegular: isRegular,
     hasPotatoSplit: hasPotato,
@@ -4133,7 +4183,15 @@ function renderOnlineSearchView() {
                     Save all ${socialImportState.multiRecipes.length} at once, or click <strong>+ Pull & View</strong> on just the ones you want below.
                   </p>
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                  <select onchange="socialImportState.batchStoreTag = this.value" class="rounded-xl border border-emerald-300 bg-white px-2.5 py-2 text-xs font-bold text-stone-800">
+                    <option value="" ${!socialImportState.batchStoreTag ? "selected" : ""}>🏪 Tag Store (Auto / Optional)</option>
+                    <option value="Aldi" ${socialImportState.batchStoreTag === "Aldi" ? "selected" : ""}>🏪 Aldi</option>
+                    <option value="Trader Joe's" ${socialImportState.batchStoreTag === "Trader Joe's" ? "selected" : ""}>🏪 Trader Joe's</option>
+                    <option value="Costco" ${socialImportState.batchStoreTag === "Costco" ? "selected" : ""}>🏪 Costco</option>
+                    <option value="Publix" ${socialImportState.batchStoreTag === "Publix" ? "selected" : ""}>🏪 Publix</option>
+                    <option value="Walmart" ${socialImportState.batchStoreTag === "Walmart" ? "selected" : ""}>🏪 Walmart</option>
+                  </select>
                   <button type="button" onclick="saveAllMultiImportedRecipes()" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold px-4 py-2 rounded-xl shadow-xs transition">
                     ✨ Save All ${socialImportState.multiRecipes.length} to Recipe Box
                   </button>
@@ -4163,6 +4221,27 @@ function renderConverterAndLibraryView() {
   const profile = getActiveProfile();
   const d = getActiveDietary();
   const isDawn = profile.id === "dawn";
+  const currentSourceFilter = state.sourceFilter || "all";
+
+  // Build dynamic Store counts & Creator/Source counts across all recipes
+  const storeOptions = ["Aldi", "Trader Joe's", "Costco", "Publix", "Walmart", "Sam's Club"];
+  const storeCounts = {};
+  storeOptions.forEach(s => { storeCounts[s] = 0; });
+  const creatorCounts = {};
+  let allImportedCount = 0;
+
+  state.recipes.forEach(r => {
+    const st = getRecipeStoreTag(r);
+    if (st && storeCounts[st] !== undefined) storeCounts[st]++;
+    const cr = getRecipeCreatorSource(r);
+    if (cr) {
+      creatorCounts[cr] = (creatorCounts[cr] || 0) + 1;
+      if (/^@|Imported/i.test(cr) || /Imported/i.test(r.energyLabel || "")) allImportedCount++;
+    }
+  });
+
+  const sortedCreators = Object.entries(creatorCounts).sort((a, b) => b[1] - a[1]);
+
   const filtered = state.recipes.filter(r => {
     if (state.recipeFilter === "regulars" && !r.isFamilyRegular) return false;
     if (state.recipeFilter === "pioneer" && !r.isPioneerWoman) return false;
@@ -4171,12 +4250,25 @@ function renderConverterAndLibraryView() {
     if (state.recipeFilter === "potato" && !r.hasPotatoSplit) return false;
     if (state.recipeFilter === "fish" && !r.hasFishSwap) return false;
     if (!matchesCategoryFilter(r, state.categoryFilter)) return false;
+    if (currentSourceFilter && currentSourceFilter !== "all") {
+      if (currentSourceFilter === "imported:all") {
+        if (!/Imported/i.test(r.energyLabel || "") && !String(r.id || "").startsWith("imported-")) return false;
+      } else if (currentSourceFilter.startsWith("store:")) {
+        const targetStore = currentSourceFilter.slice(6);
+        if (getRecipeStoreTag(r).toLowerCase() !== targetStore.toLowerCase()) return false;
+      } else if (currentSourceFilter.startsWith("creator:")) {
+        const targetCreator = currentSourceFilter.slice(8);
+        if (getRecipeCreatorSource(r).toLowerCase() !== targetCreator.toLowerCase()) return false;
+      }
+    }
     if (state.searchQuery.trim()) {
       const q = state.searchQuery.toLowerCase();
       return (
         r.title.toLowerCase().includes(q) ||
         (r.category || "").toLowerCase().includes(q) ||
         (r.chef || "").toLowerCase().includes(q) ||
+        (getRecipeStoreTag(r) || "").toLowerCase().includes(q) ||
+        (getRecipeCreatorSource(r) || "").toLowerCase().includes(q) ||
         r.ingredients.some(i => i.item.toLowerCase().includes(q))
       );
     }
@@ -4205,6 +4297,7 @@ function renderConverterAndLibraryView() {
         </div>
         <h3 class="text-base font-bold text-stone-900">${r.title}</h3>
         <div class="flex flex-wrap gap-1.5 mt-2">
+          ${getRecipeStoreTag(r) ? `<button type="button" onclick="state.sourceFilter='store:${getRecipeStoreTag(r).replace(/'/g, "\\'")}'; renderApp();" title="Filter by ${getRecipeStoreTag(r)} recipes" class="text-[11px] bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-full font-extrabold transition">🏪 ${getRecipeStoreTag(r)}</button>` : ""}
           ${plannedOnDays.length > 0 ? `<span class="text-[11px] bg-emerald-100 text-emerald-950 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold">📅 On ${plannedOnDays.join(", ")} (In Grocery List)</span>` : ""}
           ${r.hasFishSwap ? `<span class="text-[11px] bg-sky-100 text-sky-900 px-2 py-0.5 rounded-full font-bold">🐟 Seasoned Seafood + Grace Swap</span>` : ""}
           ${r.hasPotatoSplit ? `<span class="text-[11px] bg-orange-100 text-orange-900 px-2 py-0.5 rounded-full font-medium">🍠 Sweet Potato Split</span>` : ""}
@@ -4264,17 +4357,35 @@ function renderConverterAndLibraryView() {
           </div>
         </div>
 
-        <div class="w-full pt-3 border-t border-stone-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div class="relative w-full lg:w-80 shrink-0">
-            <input
-              id="recipe-box-search"
-              type="text"
-              value="${(state.searchQuery || "").replace(/"/g, "&quot;")}"
-              oninput="updateRecipeSearchQuery(this.value)"
-              placeholder="🔍 Search saved recipes by name or ingredient (e.g. chicken, pasta, tacos)..."
-              class="w-full text-xs sm:text-sm rounded-xl border border-stone-300 bg-stone-50 focus:bg-white pl-3.5 pr-16 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]"
-            />
-            ${state.searchQuery ? `<button onclick="updateRecipeSearchQuery('')" class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-stone-500 hover:text-stone-800 bg-stone-200/80 px-2 py-0.5 rounded-lg">Clear</button>` : ""}
+        <div class="w-full pt-3 border-t border-stone-100 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+            <div class="relative w-full sm:w-64">
+              <input
+                id="recipe-box-search"
+                type="text"
+                value="${(state.searchQuery || "").replace(/"/g, "&quot;")}"
+                oninput="updateRecipeSearchQuery(this.value)"
+                placeholder="🔍 Search recipes or ingredients..."
+                class="w-full text-xs sm:text-sm rounded-xl border border-stone-300 bg-stone-50 focus:bg-white pl-3.5 pr-14 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]"
+              />
+              ${state.searchQuery ? `<button onclick="updateRecipeSearchQuery('')" class="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-stone-500 hover:text-stone-800 bg-stone-200/80 px-2 py-0.5 rounded-lg">Clear</button>` : ""}
+            </div>
+            <div class="flex items-center gap-1.5">
+              <select
+                onchange="state.sourceFilter = this.value; renderApp();"
+                class="w-full sm:w-auto text-xs sm:text-sm font-bold rounded-xl border ${currentSourceFilter !== 'all' ? 'border-[#B85028] bg-[#fdf4f0] text-[#33415C]' : 'border-stone-300 bg-stone-50 text-stone-800'} px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#B85028] cursor-pointer"
+              >
+                <option value="all" ${currentSourceFilter === "all" ? "selected" : ""}>🏪 All Stores & Reel Sources (${state.recipes.length})</option>
+                <optgroup label="── 🏪 Store Meal Reels (Aldi, Trader Joe's, etc.) ──">
+                  ${storeOptions.map(s => `<option value="store:${escapeHtml(s)}" ${currentSourceFilter === `store:${s}` ? "selected" : ""}>🏪 ${escapeHtml(s)} Meals (${storeCounts[s] || 0})</option>`).join("")}
+                </optgroup>
+                <optgroup label="── 📱 Reel Creators & Recipe Sources ──">
+                  <option value="imported:all" ${currentSourceFilter === "imported:all" ? "selected" : ""}>📱 All Imported Reels & Links (${allImportedCount})</option>
+                  ${sortedCreators.map(([cr, cnt]) => `<option value="creator:${escapeHtml(cr)}" ${currentSourceFilter === `creator:${cr}` ? "selected" : ""}>${cr.startsWith("@") ? "📱 " : ""}${escapeHtml(cr)} (${cnt})</option>`).join("")}
+                </optgroup>
+              </select>
+              ${currentSourceFilter !== "all" ? `<button type="button" onclick="state.sourceFilter='all'; renderApp();" class="text-xs font-bold text-[#B85028] hover:underline px-1.5 shrink-0">Reset</button>` : ""}
+            </div>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-[11px] font-bold uppercase tracking-wider text-stone-400 mr-1">Type:</span>
@@ -6039,10 +6150,22 @@ function renderModal() {
               <label class="block text-xs font-bold text-stone-700 mb-1">Recipe Title (Shown in Dropdown List)</label>
               <input id="edit-recipe-title" type="text" required value="${r.title.replace(/"/g, '&quot;')}" class="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm font-semibold text-stone-900" />
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div>
                 <label class="block text-xs font-bold text-stone-700 mb-1">Badge / Label</label>
                 <input id="edit-recipe-label" type="text" value="${(r.energyLabel || '').replace(/"/g, '&quot;')}" class="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs text-stone-800" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-stone-700 mb-1">🏪 Store / Reel Collection</label>
+                <select id="edit-recipe-store-tag" class="w-full rounded-xl border border-stone-300 px-2.5 py-2 text-xs font-bold text-stone-800 bg-white">
+                  <option value="" ${!getRecipeStoreTag(r) ? "selected" : ""}>None / General</option>
+                  <option value="Aldi" ${getRecipeStoreTag(r) === "Aldi" ? "selected" : ""}>🏪 Aldi</option>
+                  <option value="Trader Joe's" ${getRecipeStoreTag(r) === "Trader Joe's" ? "selected" : ""}>🏪 Trader Joe's</option>
+                  <option value="Costco" ${getRecipeStoreTag(r) === "Costco" ? "selected" : ""}>🏪 Costco</option>
+                  <option value="Sam's Club" ${getRecipeStoreTag(r) === "Sam's Club" ? "selected" : ""}>🏪 Sam's Club</option>
+                  <option value="Publix" ${getRecipeStoreTag(r) === "Publix" ? "selected" : ""}>🏪 Publix</option>
+                  <option value="Walmart" ${getRecipeStoreTag(r) === "Walmart" ? "selected" : ""}>🏪 Walmart</option>
+                </select>
               </div>
               <div>
                 <label class="block text-xs font-bold text-stone-700 mb-1">Prep Time</label>
