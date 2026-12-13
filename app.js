@@ -34,11 +34,26 @@ const DEFAULT_DAWN_PROFILE = {
   },
   stores: ["Aldi", "Publix", "Walmart", "Food Lion"],
   quickSearches: ["🤠 Pioneer Woman", "✨ How Sweet Eats", "🍋 Ina Garten", "🐟 Salmon", "🍤 Shrimp"],
+  recipeFilterPills: ["🍗 Grace Swap", "⚡ Slow Cooker", "🍠 Sweet Potato Split"],
+  graceSwapItems: [
+    "🍗 Chicken Breast Tenders (1/2 lb)",
+    "🥩 Sirloin Steak Bites (1/2 lb)",
+    "🍗 Rotisserie / Pulled Chicken (2 cups)",
+    "🥡 Makes Own / Leftovers"
+  ],
   isDefault: true
 };
 
 const DEFAULT_QUICK_SEARCHES_DAWN = ["🤠 Pioneer Woman", "✨ How Sweet Eats", "🍋 Ina Garten", "🐟 Salmon", "🍤 Shrimp"];
 const DEFAULT_QUICK_SEARCHES_GENERIC = ["🍗 Chicken", "🥩 Beef", "🍝 Pasta", "🍲 Soup", "🥗 High Protein"];
+const DEFAULT_FILTER_PILLS_DAWN = ["🍗 Grace Swap", "⚡ Slow Cooker", "🍠 Sweet Potato Split"];
+const DEFAULT_FILTER_PILLS_GENERIC = ["⚡ Slow Cooker"];
+const DEFAULT_GRACE_SWAP_ITEMS = [
+  "🍗 Chicken Breast Tenders (1/2 lb)",
+  "🥩 Sirloin Steak Bites (1/2 lb)",
+  "🍗 Rotisserie / Pulled Chicken (2 cups)",
+  "🥡 Makes Own / Leftovers"
+];
 
 const STORAGE_KEY = "dawn_family_table_gf_df_state_v6";
 
@@ -128,6 +143,78 @@ function getProfileQuickSearches(profile) {
 
 function getActiveQuickSearches() {
   return getProfileQuickSearches(getActiveProfile());
+}
+
+function getProfileRecipeFilterPills(profile) {
+  if (profile && Array.isArray(profile.recipeFilterPills)) {
+    return profile.recipeFilterPills;
+  }
+  return (!profile || profile.id === "dawn") ? DEFAULT_FILTER_PILLS_DAWN : DEFAULT_FILTER_PILLS_GENERIC;
+}
+
+function getActiveRecipeFilterPills() {
+  return getProfileRecipeFilterPills(getActiveProfile());
+}
+
+function matchesCustomFilterPill(r, pillLabel) {
+  const clean = String(pillLabel || "").toLowerCase();
+  if (/grace|swap|seafood|fish/.test(clean)) return Boolean(r.hasFishSwap);
+  if (/slow\s*cook|crockpot|zero\s*energy|low\s*energy/.test(clean)) {
+    return r.energy === "low" || /slow\s*cook|crockpot/i.test(`${r.title || ""} ${r.energyLabel || ""}`);
+  }
+  if (/sweet\s*potato|potato\s*split/.test(clean)) return Boolean(r.hasPotatoSplit);
+  if (/pioneer|drummond/.test(clean)) return Boolean(r.isPioneerWoman);
+  if (/how\s*sweet|merchant/.test(clean)) return Boolean(r.isHowSweetEats);
+  const keyword = clean.replace(/^[^\w@#]+/i, "").trim();
+  if (!keyword) return true;
+  const hay = `${r.title || ""} ${r.category || ""} ${r.energyLabel || ""} ${getRecipeStoreTag(r) || ""} ${(r.ingredients || []).map(i => i.item || "").join(" ")}`.toLowerCase();
+  return hay.includes(keyword);
+}
+
+function getProfileGraceSwapList(profile) {
+  if (profile && Array.isArray(profile.graceSwapItems) && profile.graceSwapItems.length) {
+    return profile.graceSwapItems;
+  }
+  return DEFAULT_GRACE_SWAP_ITEMS;
+}
+
+function buildGraceSwapOptionsMap(profile = getActiveProfile()) {
+  const rawItems = getProfileGraceSwapList(profile);
+  const map = {};
+  rawItems.forEach((rawStr, idx) => {
+    const label = String(rawStr || "").trim();
+    if (!label) return;
+    const key = idx === 0 ? "chicken-tenders" : `swap-${idx}`;
+    const isSkip = /makes?\s*(her|their)?\s*own|leftover|skip|none/i.test(label);
+    if (isSkip) {
+      map[key] = {
+        label,
+        groceryItem: null,
+        groceryAmount: null,
+        aisle: null,
+        cookInstruction: "Doing leftovers or their own meal tonight—no extra swap protein needed!"
+      };
+    } else {
+      const parenMatch = label.match(/\(([^)]+)\)\s*$/);
+      const amount = parenMatch ? parenMatch[1].trim() : "1/2 lb";
+      const cleanName = label
+        .replace(/\([^)]*\)\s*$/, "")
+        .replace(/^[^\w]+/, "")
+        .trim() || label;
+      map[key] = {
+        label,
+        groceryItem: `${cleanName} (Grace Swap)`,
+        groceryAmount: amount,
+        aisle: classifyGroceryAisle(cleanName),
+        cookInstruction: `Cook ${cleanName} (${amount}) in a separate small pan or tray with the same seasoning.`
+      };
+    }
+  });
+  // Keep legacy keys mapped if someone previously selected steak-bites / rotisserie-chicken / grace-own
+  if (!map["chicken-tenders"] && window.GRACE_SWAP_OPTIONS?.["chicken-tenders"]) {
+    map["chicken-tenders"] = window.GRACE_SWAP_OPTIONS["chicken-tenders"];
+  }
+  return map;
 }
 
 function runQuickSearchByIndex(idx) {
@@ -1321,6 +1408,14 @@ async function saveProfileFromForm(e) {
         .map(s => s.trim())
         .filter(Boolean),
       quickSearches: (form.profileQuickSearches ? form.profileQuickSearches.value : "")
+        .split(",")
+        .map(s => s.trim())
+        .filter(Boolean),
+      recipeFilterPills: (form.profileRecipeFilterPills ? form.profileRecipeFilterPills.value : "")
+        .split(",")
+        .map(s => s.trim())
+        .filter(Boolean),
+      graceSwapItems: (form.profileGraceSwapItems ? form.profileGraceSwapItems.value : "")
         .split(",")
         .map(s => s.trim())
         .filter(Boolean),
@@ -2547,7 +2642,12 @@ function updateFamilyPref(key, value) {
 }
 
 function getGraceSwapConfig() {
-  return window.GRACE_SWAP_OPTIONS[state.familyPrefs.graceSwapKey] || window.GRACE_SWAP_OPTIONS["chicken-tenders"];
+  const map = buildGraceSwapOptionsMap(getActiveProfile());
+  const key = state?.familyPrefs?.graceSwapKey || "chicken-tenders";
+  if (map[key]) return map[key];
+  if (window.GRACE_SWAP_OPTIONS && window.GRACE_SWAP_OPTIONS[key]) return window.GRACE_SWAP_OPTIONS[key];
+  const firstKey = Object.keys(map)[0];
+  return firstKey ? map[firstKey] : window.GRACE_SWAP_OPTIONS["chicken-tenders"];
 }
 
 function getSeafoodSeasoningConfig() {
@@ -3441,8 +3541,9 @@ function renderFamilyConfigBar() {
     `;
   }
 
-  const graceOptionsHtml = Object.entries(window.GRACE_SWAP_OPTIONS).map(([k, v]) => `
-    <option value="${k}" ${state.familyPrefs.graceSwapKey === k ? "selected" : ""}>${v.label}</option>
+  const swapOptionsMap = buildGraceSwapOptionsMap(profile);
+  const graceOptionsHtml = Object.entries(swapOptionsMap).map(([k, v]) => `
+    <option value="${k}" ${state.familyPrefs.graceSwapKey === k ? "selected" : ""}>${escapeHtml(v.label)}</option>
   `).join("");
 
   const seasoningOptionsHtml = Object.entries(window.SEAFOOD_SEASONING_PROFILES).map(([k, v]) => `
@@ -3464,9 +3565,12 @@ function renderFamilyConfigBar() {
         <div class="mt-3 pt-3 border-t border-slate-200/80">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="bg-sky-50/80 border border-sky-200 rounded-2xl p-3">
-              <label class="block text-[11px] font-bold text-sky-950 uppercase tracking-wider mb-1">
-                🍗 What Should Grace Eat on Salmon/Shrimp Nights?
-              </label>
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <label class="block text-[11px] font-bold text-sky-950 uppercase tracking-wider">
+                  🍗 Grace Swap Item:
+                </label>
+                <button type="button" onclick="openProfileManager('${escapeHtml(profile.id)}')" class="text-[11px] font-bold text-sky-900 hover:underline">✏️ Configure Swap List</button>
+              </div>
               <select onchange="updateFamilyPref('graceSwapKey', this.value)" class="w-full text-xs font-semibold rounded-xl border border-sky-300 bg-white px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-sky-600">
                 ${graceOptionsHtml}
               </select>
@@ -4271,13 +4375,17 @@ function renderConverterAndLibraryView() {
 
   const sortedCreators = Object.entries(creatorCounts).sort((a, b) => b[1] - a[1]);
 
+  const configuredPills = getActiveRecipeFilterPills();
+
   const filtered = state.recipes.filter(r => {
     if (state.recipeFilter === "regulars" && !r.isFamilyRegular) return false;
-    if (state.recipeFilter === "pioneer" && !r.isPioneerWoman) return false;
-    if (state.recipeFilter === "hse" && !r.isHowSweetEats) return false;
-    if (state.recipeFilter === "low" && r.energy !== "low") return false;
-    if (state.recipeFilter === "potato" && !r.hasPotatoSplit) return false;
-    if (state.recipeFilter === "fish" && !r.hasFishSwap) return false;
+    if (state.recipeFilter && state.recipeFilter.startsWith("pill:")) {
+      const idx = parseInt(state.recipeFilter.slice(5), 10);
+      const pillLabel = configuredPills[idx];
+      if (pillLabel && !matchesCustomFilterPill(r, pillLabel)) return false;
+    } else if (state.recipeFilter === "low" && r.energy !== "low") return false;
+    else if (state.recipeFilter === "potato" && !r.hasPotatoSplit) return false;
+    else if (state.recipeFilter === "fish" && !r.hasFishSwap) return false;
     if (!matchesCategoryFilter(r, state.categoryFilter)) return false;
     if (currentSourceFilter && currentSourceFilter !== "all") {
       if (currentSourceFilter === "imported:all") {
@@ -4328,7 +4436,7 @@ function renderConverterAndLibraryView() {
         <div class="flex flex-wrap gap-1.5 mt-2">
           ${getRecipeStoreTag(r) ? `<button type="button" onclick="state.sourceFilter='store:${getRecipeStoreTag(r).replace(/'/g, "\\'")}'; renderApp();" title="Filter by ${getRecipeStoreTag(r)} recipes" class="text-[11px] bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-full font-extrabold transition">🏪 ${getRecipeStoreTag(r)}</button>` : ""}
           ${plannedOnDays.length > 0 ? `<span class="text-[11px] bg-emerald-100 text-emerald-950 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold">📅 On ${plannedOnDays.join(", ")} (In Grocery List)</span>` : ""}
-          ${r.hasFishSwap ? `<span class="text-[11px] bg-sky-100 text-sky-900 px-2 py-0.5 rounded-full font-bold">🐟 Seasoned Seafood + Grace Swap</span>` : ""}
+          ${r.hasFishSwap ? `<span class="text-[11px] bg-sky-100 text-sky-900 px-2 py-0.5 rounded-full font-bold">🍗 Grace Swap</span>` : ""}
           ${r.hasPotatoSplit ? `<span class="text-[11px] bg-orange-100 text-orange-900 px-2 py-0.5 rounded-full font-medium">🍠 Sweet Potato Split</span>` : ""}
           <span class="text-[11px] bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded-full font-medium">🚫 No Sour Cream</span>
         </div>
@@ -4376,12 +4484,15 @@ function renderConverterAndLibraryView() {
             </div>
             <p class="text-xs text-stone-500 mt-1.5">Click <strong>+ Tonight (${todayDayKey.slice(0, 3)})</strong> to add any recipe straight to tonight's plan & Grocery List, or <strong>✏️ Edit</strong> to customize.</p>
           </div>
-          <div class="flex flex-wrap gap-1.5">
-            <button onclick="state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700'}">All (${state.recipes.length})</button>
-            <button onclick="state.recipeFilter='regulars'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900'}">❤️ ${isDawn ? "Dawn's Regulars & Custom" : "Family Regulars & Custom"} (${state.recipes.filter(r => r.isFamilyRegular).length})</button>
-            ${isDawn || d.seafoodSwapBar ? `<button onclick="state.recipeFilter='fish'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'fish' ? 'bg-sky-800 text-white' : 'bg-sky-100 text-sky-900'}">🐟 Seasoned Salmon & Shrimp (+ Grace Swap)</button>` : ""}
-            <button onclick="state.recipeFilter='low'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'low' ? 'bg-[#33415C] text-white' : 'bg-emerald-100 text-emerald-900'}">⚡ Slow Cooker / Zero Energy</button>
-            <button onclick="state.recipeFilter='potato'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'potato' ? 'bg-[#33415C] text-white' : 'bg-orange-100 text-orange-900'}">🍠 Sweet Potato Split</button>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button onclick="state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'}">All (${state.recipes.length})</button>
+            <button onclick="state.recipeFilter='regulars'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900 hover:bg-red-200'}">❤️ ${isDawn ? "Dawn's Regular" : "Regular"} (${state.recipes.filter(r => r.isFamilyRegular).length})</button>
+            ${configuredPills.map((pill, idx) => {
+              const pKey = `pill:${idx}`;
+              const isActive = state.recipeFilter === pKey;
+              return `<button onclick="state.recipeFilter='${pKey}'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${isActive ? 'bg-[#33415C] text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${escapeHtml(pill)}</button>`;
+            }).join("")}
+            <button type="button" onclick="openProfileManager('${escapeHtml(profile.id)}')" title="Customize these filter buttons & Grace Swap items in Profile Settings" class="text-[11px] font-bold text-stone-500 hover:text-stone-800 hover:underline px-1.5 py-0.5">✏️ Edit</button>
           </div>
         </div>
 
@@ -5584,9 +5695,19 @@ function renderProfileManagerModal() {
           <input name="profileStores" value="${((editing.stores && editing.stores.length ? editing.stores : ["Aldi", "Publix", "Walmart", "Food Lion"]).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. Costco, Sam's Club, Trader Joe's, Publix" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
         </div>
       </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">📚 Recipe Box Filter Buttons (comma-separated)</label>
+          <input name="profileRecipeFilterPills" value="${(getProfileRecipeFilterPills(editing.id ? editing : { id: "new", recipeFilterPills: editing.recipeFilterPills }).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🍗 Grace Swap, ⚡ Slow Cooker, 🍠 Sweet Potato Split" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">🔍 Online Quick Search Buttons (comma-separated)</label>
+          <input name="profileQuickSearches" value="${(getProfileQuickSearches(editing.id ? editing : { id: "new", quickSearches: editing.quickSearches }).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🤠 Pioneer Woman, ✨ How Sweet Eats, 🐟 Salmon" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+        </div>
+      </div>
       <div>
-        <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Recipe Quick Search Buttons (comma-separated — emojis optional)</label>
-        <input name="profileQuickSearches" value="${(getProfileQuickSearches(editing.id ? editing : { id: "new", quickSearches: editing.quickSearches }).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🤠 Pioneer Woman, Skinnytaste, 🐟 Salmon, Air Fryer Chicken, High Protein Soup" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+        <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">🍗 Grace Swap Options (comma-separated — put grocery quantity in parentheses)</label>
+        <input name="profileGraceSwapItems" value="${(getProfileGraceSwapList(editing.id ? editing : { id: "new", graceSwapItems: editing.graceSwapItems }).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🍗 Chicken Breast Tenders (1/2 lb), 🥩 Sirloin Steak Bites (1/2 lb), 🍗 Rotisserie Chicken (2 cups), 🥡 Makes Own / Leftovers" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
       </div>
       ${profileStore.hasPin && !authStore.user && !profileStore.isAdminUnlocked ? `
         <div>

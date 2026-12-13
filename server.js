@@ -2946,6 +2946,27 @@ document.getElementById("delForm").addEventListener("submit", async e => {
                     : (id === "dawn"
                         ? ["🤠 Pioneer Woman", "✨ How Sweet Eats", "🍋 Ina Garten", "🐟 Salmon", "🍤 Shrimp"]
                         : ["🍗 Chicken", "🥩 Beef", "🍝 Pasta", "🍲 Soup", "🥗 High Protein"]))),
+          recipeFilterPills: Array.isArray(incoming.recipeFilterPills)
+            ? incoming.recipeFilterPills.map(s => String(s).trim()).filter(Boolean)
+            : (typeof incoming.recipeFilterPills === "string"
+                ? incoming.recipeFilterPills.split(",").map(s => s.trim()).filter(Boolean)
+                : (Array.isArray(existingProfile?.recipeFilterPills)
+                    ? existingProfile.recipeFilterPills
+                    : (id === "dawn"
+                        ? ["🍗 Grace Swap", "⚡ Slow Cooker", "🍠 Sweet Potato Split"]
+                        : ["⚡ Slow Cooker"]))),
+          graceSwapItems: Array.isArray(incoming.graceSwapItems) && incoming.graceSwapItems.length
+            ? incoming.graceSwapItems.map(s => String(s).trim()).filter(Boolean)
+            : (typeof incoming.graceSwapItems === "string" && incoming.graceSwapItems.trim()
+                ? incoming.graceSwapItems.split(",").map(s => s.trim()).filter(Boolean)
+                : (existingProfile?.graceSwapItems?.length
+                    ? existingProfile.graceSwapItems
+                    : [
+                        "🍗 Chicken Breast Tenders (1/2 lb)",
+                        "🥩 Sirloin Steak Bites (1/2 lb)",
+                        "🍗 Rotisserie / Pulled Chicken (2 cups)",
+                        "🥡 Makes Own / Leftovers"
+                      ])),
           isDefault: id === "dawn"
         };
 
