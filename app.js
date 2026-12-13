@@ -3891,7 +3891,7 @@ function matchesCategoryFilter(r, cat) {
   if (!cat || cat === "all") return true;
   const text = `${r.title || ""} ${r.category || ""} ${(r.ingredients || []).map(i => i.item || "").join(" ")}`.toLowerCase();
   if (cat === "chicken") return /\bchicken\b/.test(text);
-  if (cat === "beef") return /\b(beef|steak|sirloin|chuck|meatball|meatloaf|brisket|roast)\b/.test(text);
+  if (cat === "beef") return /\b(beef|steak|sirloin|chuck|meatball|meatloaf|brisket|roast|burger|burgers)\b/.test(text);
   if (cat === "pork") return /\b(pork|sausage|bacon|ham|pepperoni|salami)\b/.test(text);
   if (cat === "seafood") return /\b(salmon|shrimp|fish|cod|tilapia|tuna|crab|scallop|seafood)\b/.test(text);
   if (cat === "pasta") return /\b(pasta|spaghetti|penne|rotini|noodle|tagliatelle|lasagna|alfredo|orzo|macaroni)\b/.test(text);
@@ -3915,7 +3915,7 @@ function updateRecipeSearchQuery(val) {
 
 function renderOnlineSearchView() {
   const profile = getActiveProfile();
-  const todayDayKey = DAYS_OF_WEEK[(new Date().getDay() + 6) % 7]?.key || "Saturday";
+  const todayDayKey = DAYS_OF_WEEK[new Date().getDay()]?.key || "Sunday";
   const dayOptionsHtml = DAYS_OF_WEEK.map(d => `<option value="${d.key}">${d.key}${d.key === todayDayKey ? " (Tonight)" : ""}</option>`).join("");
 
   const searchResultsHtml = state.onlineSearchResults.map((res, idx) => `
@@ -4137,7 +4137,7 @@ function renderConverterAndLibraryView() {
     return true;
   });
 
-  const todayDayKey = DAYS_OF_WEEK[(new Date().getDay() + 6) % 7]?.key || "Saturday";
+  const todayDayKey = DAYS_OF_WEEK[new Date().getDay()]?.key || "Sunday";
   const dayOptionsHtml = DAYS_OF_WEEK.map(d => `<option value="${d.key}">${d.key}${d.key === todayDayKey ? " (Tonight)" : ""}</option>`).join("");
 
   const recipeCardsHtml = filtered.map(r => {
@@ -4219,7 +4219,7 @@ function renderConverterAndLibraryView() {
         </div>
 
         <div class="w-full pt-3 border-t border-stone-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div class="relative flex-1 max-w-md">
+          <div class="relative w-full lg:w-80 shrink-0">
             <input
               id="recipe-box-search"
               type="text"
