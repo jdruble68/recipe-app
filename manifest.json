@@ -41,7 +41,7 @@
       "files": [
         {
           "name": "media",
-          "accept": ["image/*", ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"]
+          "accept": ["image/*"]
         }
       ]
     }
