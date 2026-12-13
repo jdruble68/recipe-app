@@ -5919,9 +5919,9 @@ function renderCookModeModal() {
                 ${cookModeStore.showVideo ? "▲ Hide Video" : mediaInfo.buttonLabel}
               </button>
             ` : `
-              <button type="button" onclick="openExternalVideoViewer('${escapeHtml(mediaInfo.url)}')" class="text-xs font-extrabold px-3 py-2 rounded-xl border bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border-[#B85028]/40 transition flex items-center gap-1.5">
+              <a href="${escapeHtml(mediaInfo.url)}" target="_blank" rel="noopener noreferrer" class="text-xs font-extrabold px-3 py-2 rounded-xl border bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border-[#B85028]/40 transition flex items-center gap-1.5">
                 ${mediaInfo.buttonLabel} ↗
-              </button>
+              </a>
             `) : ""}
             <div class="inline-flex items-center gap-1 bg-white border border-stone-300 rounded-xl px-2 py-1">
               <span class="text-[10px] font-extrabold uppercase text-stone-500 mr-0.5">Serves:</span>
@@ -6250,7 +6250,7 @@ function renderModal() {
           <div>
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">${r.energyLabel}</span>
-              ${recipeMediaInfo ? `<button type="button" onclick="openExternalVideoViewer('${escapeHtml(recipeMediaInfo.url)}')" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-amber-100 hover:bg-[#B85028] text-amber-950 hover:text-white transition">${recipeMediaInfo.buttonLabel} ↗</button>` : ""}
+              ${recipeMediaInfo ? `<a href="${escapeHtml(recipeMediaInfo.url)}" target="_blank" rel="noopener noreferrer" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-amber-100 hover:bg-[#B85028] text-amber-950 hover:text-white transition inline-flex items-center gap-1">${recipeMediaInfo.buttonLabel} ↗</a>` : ""}
             </div>
             <h2 class="text-2xl font-extrabold text-stone-900 mt-2">${r.title}</h2>
             <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500 mt-1.5">
