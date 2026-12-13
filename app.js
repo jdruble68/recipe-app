@@ -2014,8 +2014,23 @@ function handleImportedRecipesBatch(recipesList, targetDay = "none") {
   showToast(`🎉 Found ${recipesList.length} recipes in that post! Save all ${recipesList.length} or pick individual cards below.`);
 }
 
+function removeOnlineSearchResultByIndex(idx) {
+  if (!Array.isArray(state.onlineSearchResults) || idx < 0 || idx >= state.onlineSearchResults.length) return;
+  const removed = state.onlineSearchResults[idx];
+  state.onlineSearchResults = state.onlineSearchResults.filter((_, i) => i !== idx);
+  if (Array.isArray(socialImportState.multiRecipes) && socialImportState.multiRecipes.length > 0) {
+    socialImportState.multiRecipes = [...state.onlineSearchResults];
+  }
+  renderApp();
+  if (removed && removed.title) {
+    showToast(`✕ Skipped "${removed.title}" (${state.onlineSearchResults.length} remaining).`);
+  }
+}
+
 function saveAllMultiImportedRecipes() {
-  const list = socialImportState.multiRecipes || [];
+  const list = (Array.isArray(state.onlineSearchResults) && state.onlineSearchResults.length)
+    ? state.onlineSearchResults
+    : (socialImportState.multiRecipes || []);
   if (!list.length) return;
 
   for (let i = list.length - 1; i >= 0; i--) {
@@ -3953,6 +3968,7 @@ function renderOnlineSearchView() {
           <div class="flex items-center gap-1.5">
             ${res.macros && (res.macros.proteinGrams || res.macros.calories) ? `<span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">💪 ${res.macros.proteinGrams ? res.macros.proteinGrams + "g P" : ""}${res.macros.proteinGrams && res.macros.calories ? " • " : ""}${res.macros.calories ? res.macros.calories + " cal" : ""}</span>` : ""}
             <span class="text-xs font-semibold text-stone-500">⏱️ ${escapeHtml(res.cookTime || "25 min")}</span>
+            <button type="button" onclick="removeOnlineSearchResultByIndex(${idx})" title="Remove this recipe from the batch" class="text-xs font-extrabold bg-red-50 hover:bg-red-100 text-red-700 px-2 py-0.5 rounded-lg transition">✕</button>
           </div>
         </div>
         <h4 class="font-bold text-stone-900 text-sm mt-1.5">${escapeHtml(res.title)}</h4>
@@ -4127,7 +4143,10 @@ function renderOnlineSearchView() {
             ` : `
               <div class="flex items-center justify-between px-1">
                 <span class="text-xs font-extrabold uppercase tracking-wider text-stone-600">🔍 Search Results (${state.onlineSearchResults.length})</span>
-                <button type="button" onclick="clearOnlineSearchResults()" class="text-xs font-bold text-stone-600 hover:text-red-700 bg-white border border-stone-300 px-3 py-1 rounded-lg transition">✕ Clear Results</button>
+                <div class="flex items-center gap-2">
+                  ${state.onlineSearchResults.length > 1 ? `<button type="button" onclick="saveAllMultiImportedRecipes()" class="text-xs font-extrabold bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1 rounded-lg transition">✨ Save All ${state.onlineSearchResults.length} to Recipe Box</button>` : ""}
+                  <button type="button" onclick="clearOnlineSearchResults()" class="text-xs font-bold text-stone-600 hover:text-red-700 bg-white border border-stone-300 px-3 py-1 rounded-lg transition">✕ Clear Results</button>
+                </div>
               </div>
             `}
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
