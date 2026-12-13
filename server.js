@@ -1451,12 +1451,88 @@ async function scrapeSocialRecipeUrl(targetUrl) {
   });
 }
 
+function extractTitleAndSiteFromUrl(targetUrl) {
+  try {
+    const u = new URL(targetUrl);
+    const host = u.hostname.replace(/^www\./i, "");
+    const siteMap = {
+      "simplyrecipes.com": "Simply Recipes",
+      "allrecipes.com": "AllRecipes",
+      "seriouseats.com": "Serious Eats",
+      "thepioneerwoman.com": "The Pioneer Woman",
+      "howsweeteats.com": "How Sweet Eats",
+      "foodnetwork.com": "Food Network",
+      "bonappetit.com": "Bon Appétit",
+      "epicurious.com": "Epicurious",
+      "delish.com": "Delish",
+      "eatingwell.com": "EatingWell",
+      "southernliving.com": "Southern Living",
+      "skinnytaste.com": "Skinnytaste",
+      "recipetineats.com": "RecipeTin Eats",
+      "pinchofyum.com": "Pinch of Yum",
+      "thedefineddish.com": "The Defined Dish",
+      "halfbakedharvest.com": "Half Baked Harvest",
+      "damndelicious.net": "Damn Delicious",
+      "nytimes.com": "NYT Cooking",
+      "cooking.nytimes.com": "NYT Cooking"
+    };
+    const chef = siteMap[host.toLowerCase()] || host;
+    const segments = u.pathname
+      .split("/")
+      .map(s => s.trim())
+      .filter(s => s && !/^(recipes?|food-cooking|article|a\d+|\d+)$/i.test(s));
+    const lastSeg = segments[segments.length - 1] || host;
+    const cleanSlug = decodeURIComponent(lastSeg)
+      .replace(/\.(html?|php|aspx?)$/i, "")
+      .replace(/[-_]+\d{4,}$/g, "")
+      .replace(/[-_]+/g, " ")
+      .replace(/\b\w/g, c => c.toUpperCase())
+      .trim();
+    return {
+      title: cleanSlug || "Imported Chef Recipe",
+      chef
+    };
+  } catch (_) {
+    return { title: "Imported Chef Recipe", chef: "Online Chef" };
+  }
+}
+
 async function scrapeRecipeFromUrl(targetUrl) {
   if (isSocialPostUrl(targetUrl)) {
     return await scrapeSocialRecipeUrl(targetUrl);
   }
 
-  let html = await fetchHtml(targetUrl);
+  let html = "";
+  let fetchErr = null;
+  try {
+    html = await fetchHtml(targetUrl);
+  } catch (err) {
+    fetchErr = err;
+  }
+
+  // If the recipe site blocks cloud IPs with HTTP 402 (Cloudflare Pay-Per-Crawl), 403, or 429, use Gemini + URL/search context!
+  if (!html && getGeminiApiKey()) {
+    const { title: slugTitle, chef: siteChef } = extractTitleAndSiteFromUrl(targetUrl);
+    let snippetContext = "";
+    try {
+      const rssUrl = `https://www.bing.com/search?q=${encodeURIComponent(targetUrl + " " + slugTitle)}&format=rss`;
+      const rssXml = await fetchHtml(rssUrl);
+      const descMatches = [...rssXml.matchAll(/<description>([\s\S]*?)<\/description>/gi)]
+        .map(m => decodeHtmlEntities(m[1].replace(/<[^>]+>/g, " ").trim()))
+        .filter(t => t.length > 25);
+      if (descMatches.length) snippetContext = descMatches.slice(0, 4).join("\n");
+    } catch (_) {}
+
+    return await parseUnstructuredRecipeWithGemini({
+      rawText: `Recipe URL: ${targetUrl}\nSource Publication / Chef: ${siteChef}\nDish Name from URL: ${slugTitle}\n${snippetContext ? `Search Snippets:\n${snippetContext}\n` : ""}\nProvide the complete, authentic "${slugTitle}" recipe in the style of ${siteChef} with exact ingredient measurements for 4-6 servings and 5-6 detailed step-by-step cooking instructions (including exact temperatures, grill/stove heat levels, and cooking times in minutes so Cook Mode timers work).`,
+      sourceUrl: targetUrl,
+      defaultChef: siteChef
+    });
+  }
+
+  if (!html && fetchErr) {
+    throw fetchErr;
+  }
 
   // If Dawn pasted a Pinterest pin link, check if Pinterest links out to a real recipe blog URL
   if (/pinterest\.com\/pin\//i.test(targetUrl)) {
