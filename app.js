@@ -2453,30 +2453,21 @@ function autoPlanWeek(mode = "balanced") {
 
   const used = new Set();
   const isDawn = getActiveProfile().id === "dawn";
+  const dinnerRegulars = regulars.filter(r => !matchesCategoryFilter(r, "dessert"));
+  const regularPool = dinnerRegulars.length > 0 ? dinnerRegulars : (regulars.length > 0 ? regulars : all);
   if (mode === "family-regulars") {
-    if (isDawn) {
-      state.weeklyPlan = {
-        Sunday: pickRandom(regulars.filter(r => r.id === "pw-italian-meatloaf" || r.id === "pinterest-ultimate-crockpot-chili"), used),
-        Monday: "pw-crockpot-spaghetti",
-        Tuesday: "pinterest-chili-lime-sweet-potato-taco-bowls",
-        Wednesday: "pinterest-slow-cooker-chicken-noodle-soup",
-        Thursday: "pw-shrimp-and-grits-grace-swap",
-        Friday: "pinterest-mini-calzones-modular",
-        Saturday: "pinterest-italian-grinder-salad"
-      };
-      showToast("❤️ Loaded Dawn's Regular Family Favorites Week (100% GF/DF)!");
-    } else {
-      state.weeklyPlan = {
-        Sunday: pickRandom(regulars, used),
-        Monday: pickRandom(regulars, used),
-        Tuesday: pickRandom(regulars, used),
-        Wednesday: pickRandom(lowEnergy, used),
-        Thursday: pickRandom(regulars, used),
-        Friday: pickRandom(all, used),
-        Saturday: "leftovers"
-      };
-      showToast("❤️ Loaded your Household Favorites Week!");
-    }
+    state.weeklyPlan = {
+      Sunday: pickRandom(regularPool, used),
+      Monday: pickRandom(regularPool, used),
+      Tuesday: pickRandom(regularPool, used),
+      Wednesday: pickRandom(regularPool, used),
+      Thursday: pickRandom(regularPool, used),
+      Friday: pickRandom(regularPool, used),
+      Saturday: pickRandom(regularPool, used)
+    };
+    showToast(isDawn
+      ? `❤️ Planned week from Dawn's Regulars & Custom (${regularPool.length} favorites)!`
+      : `❤️ Planned week from your Household Regulars & Custom!`);
   } else if (mode === "exam-week") {
     state.weeklyPlan = {
       Monday: pickRandom(lowEnergy, used),
@@ -2634,6 +2625,23 @@ function closeEditRecipeModal() {
   renderModal();
 }
 
+function toggleFamilyRegular(recipeId) {
+  const r = getRecipeById(recipeId);
+  if (!r) return;
+  const nextVal = !r.isFamilyRegular;
+  const updatedRecipe = { ...r, isFamilyRegular: nextVal };
+  state.recipes = state.recipes.map(item => item.id === r.id ? updatedRecipe : item);
+  if (!state.editedRecipes) state.editedRecipes = {};
+  state.editedRecipes[r.id] = updatedRecipe;
+  saveState();
+  renderApp();
+  if (state.showDropdownManager || state.activeRecipeModal || state.editingRecipeId) renderModal();
+  const isDawn = getActiveProfile().id === "dawn";
+  showToast(nextVal
+    ? `❤️ Added "${r.title}" to ${isDawn ? "Dawn's Regulars & Custom" : "Family Regulars & Custom"}!`
+    : `🤍 Removed "${r.title}" from ${isDawn ? "Dawn's Regulars & Custom" : "Family Regulars & Custom"} (stays in All Recipes).`);
+}
+
 function saveEditedRecipe(e) {
   if (e) e.preventDefault();
   const r = getRecipeById(state.editingRecipeId);
@@ -2646,6 +2654,8 @@ function saveEditedRecipe(e) {
   const tipVal = document.getElementById("edit-recipe-tip").value.trim();
   const urlEl = document.getElementById("edit-recipe-url");
   const urlVal = urlEl ? urlEl.value.trim() : (r.sourceUrl || "");
+  const isRegularEl = document.getElementById("edit-recipe-regular");
+  const isRegular = isRegularEl ? isRegularEl.checked : Boolean(r.isFamilyRegular);
   const hasPotato = document.getElementById("edit-recipe-potato").checked;
   const hasFish = document.getElementById("edit-recipe-fish").checked;
   const rawIngs = document.getElementById("edit-recipe-ings").value.trim();
@@ -2685,6 +2695,7 @@ function saveEditedRecipe(e) {
     cookTime: cookVal || r.cookTime,
     sourceUrl: urlVal,
     momShoppingTip: tipVal || r.momShoppingTip,
+    isFamilyRegular: isRegular,
     hasPotatoSplit: hasPotato,
     hasFishSwap: hasFish,
     potatoSwapNote: hasPotato ? (r.potatoSwapNote || "Prepare Sweet Potatoes for Dawn & Mom, and regular potatoes for Husband & Grace.") : null,
@@ -3964,7 +3975,12 @@ function renderConverterAndLibraryView() {
             r.isPioneerWoman ? "bg-[#fdf4f0] text-[#33415C]" :
             r.isHowSweetEats ? "bg-rose-100 text-rose-900" : "bg-stone-100 text-stone-700"
           }">${r.energyLabel}</span>
-          <span class="text-xs text-stone-500">⏱️ ${r.prepTime} prep</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="toggleFamilyRegular('${r.id}')" title="${r.isFamilyRegular ? "In Regulars & Custom (Click to remove from Regulars)" : "Click to add to Regulars & Custom"}" class="text-[11px] font-bold px-2 py-0.5 rounded-full border transition ${r.isFamilyRegular ? "bg-red-50 border-red-200 text-red-800 hover:bg-red-100" : "bg-stone-50 border-stone-200 text-stone-500 hover:bg-stone-100"}">
+              ${r.isFamilyRegular ? "❤️ Regular" : "🤍 + Regular"}
+            </button>
+            <span class="text-xs text-stone-500">⏱️ ${r.prepTime}</span>
+          </div>
         </div>
         <h3 class="text-base font-bold text-stone-900">${r.title}</h3>
         <div class="flex flex-wrap gap-1.5 mt-2">
@@ -4018,7 +4034,7 @@ function renderConverterAndLibraryView() {
           </div>
           <div class="flex flex-wrap gap-1.5">
             <button onclick="state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700'}">All (${state.recipes.length})</button>
-            <button onclick="state.recipeFilter='regulars'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900'}">❤️ ${isDawn ? "Dawn's Regulars & Custom" : "Family Regulars & Custom"}</button>
+            <button onclick="state.recipeFilter='regulars'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900'}">❤️ ${isDawn ? "Dawn's Regulars & Custom" : "Family Regulars & Custom"} (${state.recipes.filter(r => r.isFamilyRegular).length})</button>
             ${isDawn || d.seafoodSwapBar ? `<button onclick="state.recipeFilter='fish'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'fish' ? 'bg-sky-800 text-white' : 'bg-sky-100 text-sky-900'}">🐟 Seasoned Salmon & Shrimp (+ Grace Swap)</button>` : ""}
             <button onclick="state.recipeFilter='pioneer'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'pioneer' ? 'bg-[#33415C] text-white' : 'bg-[#fdf4f0] text-[#33415C]'}">🤠 Pioneer Woman</button>
             <button onclick="state.recipeFilter='hse'; renderApp();" class="text-xs font-bold px-3 py-1.5 rounded-full ${state.recipeFilter === 'hse' ? 'bg-rose-800 text-white' : 'bg-rose-100 text-rose-900'}">✨ How Sweet Eats</button>
@@ -5682,6 +5698,9 @@ function renderModal() {
                   </div>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
+                  <button onclick="toggleFamilyRegular('${r.id}')" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border ${r.isFamilyRegular ? 'bg-red-50 border-red-200 text-red-800' : 'bg-stone-50 border-stone-200 text-stone-500'}">
+                    ${r.isFamilyRegular ? "❤️ Regular" : "🤍 + Regular"}
+                  </button>
                   <button onclick="openRecipeModal('${r.id}')" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold px-3 py-1.5 rounded-lg">
                     📖 View
                   </button>
@@ -5757,6 +5776,10 @@ function renderModal() {
               </div>
             </div>
             <div class="flex flex-wrap gap-4 py-1 text-xs font-semibold text-stone-800">
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="edit-recipe-regular" type="checkbox" ${r.isFamilyRegular ? "checked" : ""} class="rounded text-[#B85028]" />
+                <span>❤️ Include in Regulars & Custom</span>
+              </label>
               <label class="flex items-center gap-2 cursor-pointer">
                 <input id="edit-recipe-potato" type="checkbox" ${r.hasPotatoSplit ? "checked" : ""} class="rounded text-[#B85028]" />
                 <span>🍠 Include Sweet Potato Split (Dawn & Mom)</span>
