@@ -2079,7 +2079,7 @@ const server = http.createServer(async (req, res) => {
   // Digital Asset Links (required for Android Trusted Web Activity / Google Play Store full-screen verification)
   if (parsedUrl.pathname === "/.well-known/assetlinks.json" && req.method === "GET") {
     const pkgName = String(process.env.ANDROID_PACKAGE_NAME || "app.railway.familytable.twa").trim();
-    const defaultPrint = "85:C5:14:FF:42:30:90:58:27:39:4D:D4:6D:11:BA:5A:A4:EC:3A:8E:23:28:98:B3:15:D2:AB:91:C7:BA:0F:0E";
+    const defaultPrint = "2D:4D:D8:A1:53:D9:A0:7A:07:C4:23:98:48:79:10:3D:BD:D9:D8:59:02:0A:31:C5:42:A5:AF:3D:A5:8A:92:31";
     const rawPrints = String(process.env.ANDROID_SHA256_FINGERPRINTS || defaultPrint)
       .split(",")
       .map(s => s.trim())
@@ -2110,11 +2110,11 @@ const server = http.createServer(async (req, res) => {
   <img src="/dawn-avatar.png" alt="Family Table" />
   <h1>Family Table — Android App</h1>
   <p>Native Android package (1.1 MB) with full-screen Cook Mode &amp; Share-from-Messages photo support.</p>
-  <a class="btn" href="/FamilyTable-v1.apk" download="FamilyTable-v1.apk">📲 Download FamilyTable-v1.apk</a>
+  <a class="btn" href="/FamilyTable-v2.apk" download="FamilyTable-v2.apk">📲 Download FamilyTable-v2.apk</a>
   <div class="steps">
     <strong>Quick Install Steps:</strong>
     <ol style="padding-left:18px;margin:8px 0 0">
-      <li>Tap the orange button above to download <strong>FamilyTable-v1.apk</strong>.</li>
+      <li>Tap the orange button above to download <strong>FamilyTable-v2.apk</strong>.</li>
       <li>When Chrome finishes downloading, tap <strong>Open</strong>.</li>
       <li>Tap <strong>Install</strong> (if Play Protect prompts you, tap <strong>More details → Install anyway</strong>).</li>
     </ol>
@@ -2125,11 +2125,12 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // Direct Native Android APK Download Route (/download-apk or /FamilyTable-v1.apk)
+  // Direct Native Android APK Download Route (/download-apk or /FamilyTable-v2.apk)
   if (
     (parsedUrl.pathname === "/download-apk" ||
       parsedUrl.pathname === "/FamilyTable.apk" ||
-      parsedUrl.pathname === "/FamilyTable-v1.apk") &&
+      parsedUrl.pathname === "/FamilyTable-v1.apk" ||
+      parsedUrl.pathname === "/FamilyTable-v2.apk") &&
     (req.method === "GET" || req.method === "HEAD")
   ) {
     const apkPath = path.join(ROOT_DIR, "FamilyTable.apk");
@@ -2137,7 +2138,7 @@ const server = http.createServer(async (req, res) => {
       const stat = fs.statSync(apkPath);
       res.writeHead(200, {
         "Content-Type": "application/vnd.android.package-archive",
-        "Content-Disposition": 'attachment; filename="FamilyTable-v1.apk"',
+        "Content-Disposition": 'attachment; filename="FamilyTable-v2.apk"',
         "Content-Length": stat.size,
         "Cache-Control": "no-store, no-cache, must-revalidate",
         "Accept-Ranges": "bytes"
