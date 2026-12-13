@@ -194,7 +194,9 @@ function getFreshStateForProfile(profile) {
     activeRecipeModal: null,
     editingRecipeId: null,
     showDropdownManager: false,
+    showRemovedPicker: false,
     deletedRecipeIds: [],
+    removedRecipesTrash: [],
     editedRecipes: {}
   };
 }
@@ -392,6 +394,7 @@ function applyLoadedData(parsed) {
     familyPrefs: { ...state.familyPrefs, ...(parsed.familyPrefs || {}) },
     pantryStaples: parsed.pantryStaples || {},
     deletedRecipeIds: parsed.deletedRecipeIds || [],
+    removedRecipesTrash: Array.isArray(parsed.removedRecipesTrash) ? parsed.removedRecipesTrash : [],
     editedRecipes: parsed.editedRecipes || {},
     onlineSearchResults: state.onlineSearchResults,
     isSearchingOnline: false,
@@ -870,6 +873,7 @@ function saveState() {
         storeOverrides: state.storeOverrides,
         checkedHelpers: state.checkedHelpers,
         deletedRecipeIds: state.deletedRecipeIds,
+        removedRecipesTrash: state.removedRecipesTrash || [],
         editedRecipes: state.editedRecipes
       })
     }).catch(() => {});
@@ -2654,8 +2658,13 @@ function bulkSetManagerRegular(makeRegular) {
 function bulkRemoveManagerSelected() {
   const selectedIds = Object.keys(managerSelectionStore).filter(id => managerSelectionStore[id]);
   if (selectedIds.length === 0) return;
-  if (!confirm(`Remove ${selectedIds.length} selected recipe(s) from the dropdown list? (You can restore default recipes anytime.)`)) return;
+  if (!confirm(`Remove ${selectedIds.length} selected recipe(s) from your Recipe Box?\n\n(You can restore any individual recipe later under Recently Removed.)`)) return;
+  if (!Array.isArray(state.removedRecipesTrash)) state.removedRecipesTrash = [];
   selectedIds.forEach(id => {
+    const found = getRecipeById(id);
+    if (found && !state.removedRecipesTrash.some(x => x.id === id)) {
+      state.removedRecipesTrash.unshift(found);
+    }
     state.recipes = state.recipes.filter(item => item.id !== id);
     if (!state.deletedRecipeIds.includes(id)) state.deletedRecipeIds.push(id);
     Object.keys(state.weeklyPlan).forEach(day => {
@@ -2670,12 +2679,17 @@ function bulkRemoveManagerSelected() {
   saveState();
   renderApp();
   renderModal();
-  showToast(`🗑️ Removed ${selectedIds.length} recipe(s) from the list.`);
+  showToast(`🗑️ Removed ${selectedIds.length} recipe(s).`, "↩️ View Removed", () => {
+    state.showDropdownManager = true;
+    state.showRemovedPicker = true;
+    renderModal();
+  });
 }
 
-function openDropdownManager() {
+function openDropdownManager(openRemoved = false) {
   managerSelectionStore = {};
   state.showDropdownManager = true;
+  state.showRemovedPicker = Boolean(openRemoved);
   state.activeRecipeModal = null;
   state.editingRecipeId = null;
   pushOverlayHistoryState();
@@ -2788,9 +2802,40 @@ function saveEditedRecipe(e) {
   showToast(`✏️ Saved changes to "${updatedRecipe.title}"!`);
 }
 
+let lastRemovedRecipeBackup = null;
+
+function getRemovedRecipesList() {
+  const activeIds = new Set((state.recipes || []).map(r => r.id));
+  const map = new Map();
+  if (Array.isArray(state.removedRecipesTrash)) {
+    state.removedRecipesTrash.forEach(r => {
+      if (r && r.id && !activeIds.has(r.id)) map.set(r.id, r);
+    });
+  }
+  const baseList = getBaseRecipesForProfile(getActiveProfile().id);
+  const deletedSet = new Set(state.deletedRecipeIds || []);
+  baseList.forEach(r => {
+    if (deletedSet.has(r.id) && !activeIds.has(r.id) && !map.has(r.id)) {
+      map.set(r.id, state.editedRecipes && state.editedRecipes[r.id] ? { ...r, ...state.editedRecipes[r.id] } : r);
+    }
+  });
+  return Array.from(map.values());
+}
+
 function deleteRecipeFromDropdown(recipeId, keepManagerOpen = false) {
   const r = getRecipeById(recipeId);
   if (!r) return;
+
+  if (!confirm(`Remove "${r.title}" from your Recipe Box?\n\n(You can click ↩️ Undo right after, or restore individual recipes anytime.)`)) {
+    return;
+  }
+
+  lastRemovedRecipeBackup = { recipe: { ...r } };
+  if (!Array.isArray(state.removedRecipesTrash)) state.removedRecipesTrash = [];
+  state.removedRecipesTrash = [
+    { ...r },
+    ...state.removedRecipesTrash.filter(item => item && item.id !== recipeId)
+  ];
 
   state.recipes = state.recipes.filter(item => item.id !== recipeId);
   if (!state.deletedRecipeIds.includes(recipeId)) {
@@ -2809,6 +2854,9 @@ function deleteRecipeFromDropdown(recipeId, keepManagerOpen = false) {
   if (state.activeRecipeModal === recipeId) {
     state.activeRecipeModal = null;
   }
+  if (state.editingRecipeId === recipeId) {
+    state.editingRecipeId = null;
+  }
 
   saveState();
   renderApp();
@@ -2816,22 +2864,54 @@ function deleteRecipeFromDropdown(recipeId, keepManagerOpen = false) {
     state.showDropdownManager = true;
   }
   renderModal();
-  showToast(`🗑️ Removed "${r.title}" from the recipe dropdown list.`);
+  showToast(`🗑️ Removed "${r.title}"`, "↩️ Undo", () => {
+    restoreSingleRemovedRecipe(recipeId);
+  });
+}
+
+function restoreSingleRemovedRecipe(recipeId) {
+  const removedList = getRemovedRecipesList();
+  const target = removedList.find(r => r.id === recipeId) || (lastRemovedRecipeBackup && lastRemovedRecipeBackup.recipe.id === recipeId ? lastRemovedRecipeBackup.recipe : null);
+  if (!target) return;
+
+  state.deletedRecipeIds = (state.deletedRecipeIds || []).filter(id => id !== recipeId);
+  if (Array.isArray(state.removedRecipesTrash)) {
+    state.removedRecipesTrash = state.removedRecipesTrash.filter(r => r && r.id !== recipeId);
+  }
+  if (!state.recipes.some(r => r.id === recipeId)) {
+    state.recipes.unshift(target);
+  }
+  saveState();
+  renderApp();
+  renderModal();
+  showToast(`↺ Restored "${target.title}" to your Recipe Box!`);
+}
+
+function permanentlyForgetRemovedRecipe(recipeId) {
+  if (Array.isArray(state.removedRecipesTrash)) {
+    state.removedRecipesTrash = state.removedRecipesTrash.filter(r => r && r.id !== recipeId);
+  }
+  saveState();
+  renderApp();
+  renderModal();
 }
 
 function restoreDefaultRecipes() {
+  const removedList = getRemovedRecipesList();
+  if (removedList.length === 0) return;
+  if (!confirm(`Restore all ${removedList.length} removed recipe(s) back into your Recipe Box?`)) return;
   state.deletedRecipeIds = [];
+  state.removedRecipesTrash = [];
   const existingIds = new Set(state.recipes.map(r => r.id));
-  const baseList = getBaseRecipesForProfile(getActiveProfile().id);
-  baseList.forEach(r => {
+  removedList.forEach(r => {
     if (!existingIds.has(r.id)) {
-      state.recipes.push(state.editedRecipes[r.id] ? { ...r, ...state.editedRecipes[r.id] } : r);
+      state.recipes.push(r);
     }
   });
   saveState();
   renderApp();
   renderModal();
-  showToast("↺ Restored starter recipes to the dropdown list!");
+  showToast(`↺ Restored all ${removedList.length} recipes to your Recipe Box!`);
 }
 
 function toggleGroceryCheck(key) {
@@ -2994,16 +3074,32 @@ function convertCookbookRecipe(e, goStraightToGrocery = false) {
   }
 }
 
-function showToast(msg) {
+function showToast(msg, actionLabel = null, actionFn = null) {
   const container = document.getElementById("toast-container");
   if (!container) return;
   const el = document.createElement("div");
-  el.className = "bg-[#33415C] text-slate-50 px-4 py-3 rounded-xl shadow-lg border border-[#B85028] text-sm font-medium flex items-center gap-2";
-  el.innerHTML = `<span>✨</span><span>${msg}</span>`;
+  el.className = "bg-[#33415C] text-slate-50 px-4 py-3 rounded-xl shadow-lg border border-[#B85028] text-sm font-medium flex items-center justify-between gap-3";
+  const textWrap = document.createElement("div");
+  textWrap.className = "flex items-center gap-2";
+  textWrap.innerHTML = `<span>✨</span><span>${msg}</span>`;
+  el.appendChild(textWrap);
+
+  if (actionLabel && typeof actionFn === "function") {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "bg-[#B85028] hover:bg-[#9e4320] text-white text-xs font-extrabold px-3 py-1 rounded-lg shrink-0 transition cursor-pointer";
+    btn.textContent = actionLabel;
+    btn.onclick = () => {
+      el.remove();
+      actionFn();
+    };
+    el.appendChild(btn);
+  }
+
   container.appendChild(el);
   setTimeout(() => {
     el.remove();
-  }, 4000);
+  }, actionLabel ? 7000 : 4000);
 }
 
 function suggestStoreForItem(itemName, aisle, stores) {
@@ -4103,9 +4199,9 @@ function renderConverterAndLibraryView() {
               <button onclick="openDropdownManager()" class="text-xs bg-stone-800 hover:bg-stone-900 text-white font-bold px-3 py-1.5 rounded-xl">
                 📋 Manage List
               </button>
-              ${state.deletedRecipeIds.length > 0 ? `
-                <button onclick="restoreDefaultRecipes()" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold px-3 py-1.5 rounded-xl">
-                  ↺ Restore ${state.deletedRecipeIds.length} Removed
+              ${getRemovedRecipesList().length > 0 ? `
+                <button onclick="openDropdownManager(true)" class="text-xs bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-900 font-bold px-3 py-1.5 rounded-xl">
+                  ↺ Restore Removed (${getRemovedRecipesList().length})
                 </button>
               ` : ""}
             </div>
@@ -5818,16 +5914,47 @@ function renderModal() {
             `).join("")}
           </div>
 
-          <div class="pt-4 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
+          ${(() => {
+            const removedRecipes = getRemovedRecipesList();
+            if (!removedRecipes.length) return "";
+            return `
+              <div class="border-t border-stone-200 pt-3 mt-1">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <button type="button" onclick="state.showRemovedPicker = !state.showRemovedPicker; renderModal();" class="text-xs font-extrabold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-3 py-1.5 rounded-xl">
+                    ${state.showRemovedPicker ? "▼ Hide Removed Recipes" : `↺ View / Restore Individual Removed Recipes (${removedRecipes.length})`}
+                  </button>
+                  ${state.showRemovedPicker && removedRecipes.length > 1 ? `
+                    <button type="button" onclick="restoreDefaultRecipes()" class="text-[11px] font-bold text-stone-500 hover:text-stone-800 underline">
+                      Restore All (${removedRecipes.length})
+                    </button>
+                  ` : ""}
+                </div>
+                ${state.showRemovedPicker ? `
+                  <div class="mt-2.5 max-h-44 overflow-y-auto divide-y divide-amber-100 bg-amber-50/40 border border-amber-200 rounded-2xl p-2.5">
+                    ${removedRecipes.map(rem => `
+                      <div class="py-2 px-2 flex items-center justify-between gap-2 text-xs">
+                        <div class="min-w-0 flex-1">
+                          <div class="font-bold text-stone-800 truncate">${rem.title}</div>
+                          <div class="text-[11px] text-stone-500">${rem.energyLabel || "Removed Recipe"}</div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          <button type="button" onclick="restoreSingleRemovedRecipe('${rem.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1 rounded-lg">
+                            ↺ Restore
+                          </button>
+                        </div>
+                      </div>
+                    `).join("")}
+                  </div>
+                ` : ""}
+              </div>
+            `;
+          })()}
+
+          <div class="pt-3 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-2">
               <button onclick="closeDropdownManager(); switchTab('search');" class="bg-[#B85028] hover:bg-[#33415C] text-white text-xs font-bold px-4 py-2.5 rounded-xl">
                 🌐 Find / Import Online Recipe
               </button>
-              ${state.deletedRecipeIds.length > 0 ? `
-                <button onclick="restoreDefaultRecipes()" class="bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold px-4 py-2.5 rounded-xl">
-                  ↺ Restore ${state.deletedRecipeIds.length} Removed Default Recipe(s)
-                </button>
-              ` : ""}
             </div>
             <button onclick="closeDropdownManager()" class="bg-stone-900 hover:bg-stone-800 text-white text-sm font-bold px-6 py-2.5 rounded-xl">Done</button>
           </div>
@@ -5912,7 +6039,7 @@ function renderModal() {
             </div>
 
             <div class="pt-4 border-t border-stone-200 flex items-center justify-between gap-3">
-              <button type="button" onclick="deleteRecipeFromDropdown('${r.id}', false); closeEditRecipeModal();" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-4 py-2.5 rounded-xl">
+              <button type="button" onclick="deleteRecipeFromDropdown('${r.id}', false)" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-4 py-2.5 rounded-xl">
                 🗑️ Remove Recipe from Dropdown
               </button>
               <div class="flex gap-2">
