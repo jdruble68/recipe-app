@@ -413,6 +413,13 @@ function applyLoadedData(parsed) {
     if (deletedSet.has(r.id) || baseById.has(r.id)) return false;
     if (!isDawn && dawnInitialIds.has(r.id) && !state.editedRecipes[r.id]) return false;
     return true;
+  }).map(r => {
+    const isImportedId = /^(imported-|fridge-)/.test(String(r.id || ""));
+    const wasExplicitlyEdited = Boolean(state.editedRecipes && state.editedRecipes[r.id]);
+    if (isImportedId && !wasExplicitlyEdited && r.isFamilyRegular) {
+      return { ...r, isFamilyRegular: false };
+    }
+    return r;
   });
 
   const activeInitials = baseList
@@ -2453,8 +2460,8 @@ function buildImportedRecipeObject(rawRecipe) {
     title: `${isPW ? "🤠 " : isHSE ? "✨ " : "👩‍🍳 "}${rawRecipe.title} (GF/DF)`,
     sourceUrl: rawRecipe.sourceUrl && /^https?:\/\//i.test(rawRecipe.sourceUrl) ? rawRecipe.sourceUrl : "",
     storeTag: detectedStore || "",
-    category: isPW ? "Pioneer Woman" : isHSE ? "How Sweet Eats" : "Family Regulars",
-    isFamilyRegular: true,
+    category: isPW ? "Pioneer Woman" : isHSE ? "How Sweet Eats" : "Imported Recipe",
+    isFamilyRegular: false,
     isPioneerWoman: isPW,
     isHowSweetEats: isHSE,
     cookbookNote: `Pulled from ${cleanChef} (${rawRecipe.sourceUrl || "Custom"}) — Automatically converted to 100% GF/DF for Dawn & No-Sour-Cream for Husband!`,
@@ -3118,8 +3125,8 @@ function convertCookbookRecipe(e, goStraightToGrocery = false) {
   const newRecipe = {
     id: "custom-" + Date.now(),
     title: prefix + rawTitle,
-    category: isPW ? "Pioneer Woman" : isHSE ? "How Sweet Eats" : "Family Regulars",
-    isFamilyRegular: true,
+    category: isPW ? "Pioneer Woman" : isHSE ? "How Sweet Eats" : "Imported Recipe",
+    isFamilyRegular: false,
     isPioneerWoman: isPW,
     isHowSweetEats: isHSE,
     cookbookNote: author === "dawn"
@@ -4928,7 +4935,7 @@ function buildRecipeObjectFromFridgeMeal(meal) {
     id: `fridge-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     title: `📸 ${meal.title}`,
     category: "Fridge Planner",
-    isFamilyRegular: true,
+    isFamilyRegular: false,
     isPioneerWoman: false,
     isHowSweetEats: false,
     energy: "low",
