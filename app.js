@@ -1755,19 +1755,39 @@ function upgradeSparseCookingSteps(recipe) {
   return rawSteps;
 }
 
+function cleanBrokenUnicodeStr(str, fallbackPrefix = "") {
+  if (!str) return "";
+  let s = String(str);
+  if (!s.includes("\uFFFD")) return s;
+  // Repair corrupted emoji prefixes like " Imported (...)" or "👩🍳 Title"
+  s = s.replace(/^\uFFFD+\s*(?=Imported\b)/i, "🌐 ");
+  s = s.replace(/👩\uFFFD+🍳/g, "👩‍🍳");
+  s = s.replace(/^\uFFFD+\s*/, fallbackPrefix ? `${fallbackPrefix} ` : "");
+  s = s.replace(/\uFFFD+/g, "");
+  return s.replace(/\s{2,}/g, " ").trim();
+}
+
 function reEvaluateAllRecipeSwaps() {
   if (!state || !Array.isArray(state.recipes)) return;
   state.recipes = state.recipes.map(r => {
-    const upgradedSteps = upgradeSparseCookingSteps(r);
+    const cleanTitle = cleanBrokenUnicodeStr(r.title, "👩‍🍳");
+    const cleanLabel = cleanBrokenUnicodeStr(r.energyLabel, "🌐");
+    const cleanNote = cleanBrokenUnicodeStr(r.cookbookNote, "");
+    const upgradedSteps = upgradeSparseCookingSteps(r).map(s => cleanBrokenUnicodeStr(s));
     const recoveredUrl = r.sourceUrl && /^https?:\/\//i.test(r.sourceUrl)
       ? r.sourceUrl
-      : extractFirstUrlFromText(r.cookbookNote || "");
-    if (!Array.isArray(r.ingredients)) return { ...r, sourceUrl: recoveredUrl || r.sourceUrl || "", steps: upgradedSteps };
+      : extractFirstUrlFromText(cleanNote || "");
+    if (!Array.isArray(r.ingredients)) {
+      return { ...r, title: cleanTitle, energyLabel: cleanLabel, cookbookNote: cleanNote, sourceUrl: recoveredUrl || r.sourceUrl || "", steps: upgradedSteps };
+    }
     return {
       ...r,
+      title: cleanTitle,
+      energyLabel: cleanLabel,
+      cookbookNote: cleanNote,
       sourceUrl: recoveredUrl || r.sourceUrl || "",
       steps: upgradedSteps,
-      ingredients: r.ingredients.map(ing => applyDietarySwapsToIngredient(ing, r.title))
+      ingredients: r.ingredients.map(ing => applyDietarySwapsToIngredient(ing, cleanTitle))
     };
   });
 }
@@ -3539,13 +3559,10 @@ function renderPlannerView() {
               👩‍🍳 Cook
             </button>
             <button onclick="swapSingleDay('${d.key}', ${idx})" title="Pick a different random meal" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold px-2 py-1 rounded-lg transition">
-              🎲 Swap
+              🎲 Random Swap
             </button>
             <button onclick="openRecipeModal('${recipe.id}')" class="text-xs bg-[#B85028] hover:bg-[#33415C] text-white font-semibold px-2.5 py-1 rounded-lg transition">
               📖 Recipe
-            </button>
-            <button onclick="removeDayRecipe('${d.key}', '${recipe.id}'); showToast('Removed from ${d.key} (stays in Recipe Box).')" title="Remove this dish from ${d.key}" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-2 py-1 rounded-lg transition">
-              ✕
             </button>
           </div>
         </div>
