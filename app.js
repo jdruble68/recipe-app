@@ -3869,25 +3869,25 @@ function renderGroceryView() {
   const aisleCardsHtml = groupKeys.map(groupName => {
     const items = activeGroups[groupName];
     return `
-      <div class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
-        <div class="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-stone-100">
-          <h3 class="font-bold text-stone-900 text-base flex items-center gap-2">
+      <div class="bg-white rounded-2xl border border-slate-300 border-t-4 border-t-[#B85028] p-5 shadow-sm">
+        <div class="flex items-center justify-between gap-2 bg-slate-50/90 -mx-5 -mt-5 px-5 py-3 mb-3 rounded-t-xl border-b border-slate-200">
+          <h3 class="font-bold text-[#33415C] text-base flex items-center gap-2">
             <span class="w-2.5 h-2.5 rounded-full bg-[#B85028]"></span>
             ${viewMode === "store" ? `🏪 ${groupName}` : groupName}
           </h3>
           <div class="flex items-center gap-1.5">
-            ${viewMode === "store" ? `<button onclick="copyStoreListToClipboard('${groupName.replace(/'/g, "\\'")}')" class="text-[11px] font-bold bg-[#fdf4f0] hover:bg-slate-200 text-[#33415C] px-2 py-0.5 rounded-full">📋 Copy</button>` : ""}
-            <span class="text-xs font-semibold text-stone-500 bg-stone-100 px-2.5 py-0.5 rounded-full">${items.length} items</span>
+            ${viewMode === "store" ? `<button onclick="copyStoreListToClipboard('${groupName.replace(/'/g, "\\'")}')" class="text-[11px] font-bold bg-[#fdf4f0] border border-[#B85028]/30 hover:bg-slate-200 text-[#33415C] px-2 py-0.5 rounded-full">📋 Copy</button>` : ""}
+            <span class="text-xs font-bold text-[#33415C] bg-white border border-slate-200 px-2.5 py-0.5 rounded-full">${items.length} items</span>
           </div>
         </div>
-        <ul class="space-y-2.5">
+        <ul class="space-y-2">
           ${items.map(g => {
             const checked = !!state.checkedGroceries[g.key];
             const itemAisle = g.aisle || groupName;
             const assignedStore = getStoreForGroceryItem(g.item, itemAisle);
             const escapedItem = g.item.replace(/'/g, "\\'");
             return `
-              <li class="flex items-start justify-between gap-2 p-2.5 rounded-xl hover:bg-stone-50 transition ${checked ? "opacity-50 bg-stone-50" : ""}">
+              <li class="flex items-start justify-between gap-2 p-2.5 rounded-xl border border-slate-200/80 bg-slate-50/40 hover:bg-slate-50 transition ${checked ? "opacity-50 bg-slate-100" : ""}">
                 <label class="flex items-start gap-3 cursor-pointer flex-1 min-w-0">
                   <input type="checkbox" ${checked ? "checked" : ""} onchange="toggleGroceryCheck('${g.key.replace(/'/g, "\\'")}')" class="mt-1 w-4 h-4 rounded text-[#B85028] focus:ring-[#B85028]" />
                   <div class="text-sm min-w-0 flex-1">
@@ -3952,7 +3952,7 @@ function renderGroceryView() {
   ` : "";
 
   return `
-    <div class="bg-white rounded-2xl border border-stone-200 px-4 py-3.5 mb-4 shadow-2xs">
+    <div class="bg-white rounded-2xl border border-slate-300 border-l-4 border-l-[#33415C] px-4 py-3.5 mb-4 shadow-sm">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2.5">
           <h2 class="text-lg sm:text-xl font-extrabold text-stone-900">
@@ -4025,7 +4025,7 @@ function renderGroceryView() {
 
     <!-- Collapsible Label-Checking Cheat Sheet (Collapsed by default so Shopping List is immediate!) -->
     ${safetyTips.length > 0 ? `
-      <div class="bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 mb-5">
+      <div class="bg-[#fdf4f0] border border-[#e6bfb0] border-l-4 border-l-[#B85028] rounded-2xl px-4 py-3 mb-5 shadow-2xs">
         <div class="flex items-center justify-between gap-3 cursor-pointer" onclick="state.showLabelGuide = !state.showLabelGuide; renderApp();">
           <h3 class="font-bold text-[#33415C] text-xs sm:text-sm flex items-center gap-2">
             <span>🛡️</span> ${isDawn ? "Hidden Gluten & Dairy Label Guide for This Week's Meals" : "Ingredient & Swap Notes for This Week's Meals"} (${safetyTips.length})
@@ -4070,7 +4070,7 @@ function renderHelpersView() {
     }
 
     return dayRecipes.map((r, rIdx) => `
-      <div class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
+      <div class="bg-white rounded-2xl border border-slate-300 border-l-4 border-l-[#33415C] p-5 shadow-sm">
         <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-stone-100">
           <div>
             <span class="px-2.5 py-1 rounded-full bg-[#33415C] text-white text-xs font-bold mr-2">${d.key}${dayRecipes.length > 1 ? ` (#${rIdx + 1})` : ""}</span>
