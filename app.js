@@ -4185,82 +4185,83 @@ function renderOnlineSearchView() {
   `).join("");
 
   return `
-    <div class="bg-white rounded-3xl border border-stone-300/90 shadow-md overflow-hidden">
-      <div class="bg-gradient-to-r from-slate-100 via-[#fdf4f0] to-orange-50/60 px-6 py-4 border-b border-slate-200/80">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-extrabold uppercase tracking-wider text-[#33415C] bg-white/90 border border-slate-300/70 px-3 py-1 rounded-full shadow-2xs">
-            🌐 Online Recipe Search + 📱 Instagram / URL Importer
-          </span>
-          <div class="flex items-center gap-2">
-            <span class="text-xs text-emerald-800 bg-emerald-100/80 px-2.5 py-1 rounded-full font-bold">✓ Auto-Converts for ${profile.name}</span>
-            <button type="button" onclick="switchTab('converter')" class="text-xs font-extrabold bg-[#33415C] hover:bg-[#B85028] text-white px-3 py-1 rounded-full transition">
-              📚 View Saved Recipes (${state.recipes.length}) →
+    <!-- Uniform Dark Slate Header Bar -->
+    <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+          <h2 class="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">🌐 Online Search & Importer</h2>
+          <span class="bg-white/10 px-2.5 py-0.5 rounded-full text-[11px] font-semibold text-emerald-200">✓ Auto-Converts for ${profile.name}</span>
+          <span class="text-[11px] text-slate-200 hidden sm:inline">Instagram Reels, TikTok, Pinterest, Blogs, or Ask ✨ Gemini</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button type="button" onclick="switchTab('converter')" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-bold text-xs px-3.5 py-1.5 rounded-xl shadow-xs transition">
+            📚 View Saved Recipes (${state.recipes.length}) →
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-3xl border border-slate-300 border-l-4 border-l-[#33415C] p-5 sm:p-6 shadow-sm">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+        <!-- Option 1: Paste Any Recipe or Instagram URL -->
+        <form onsubmit="handleImportFromUrl(event)" class="bg-white rounded-2xl border border-slate-300 border-t-4 border-t-[#B85028] p-4 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="bg-slate-50/90 -mx-4 -mt-4 px-4 py-2.5 mb-3 rounded-t-xl border-b border-slate-200 flex items-center justify-between gap-2">
+              <label class="block text-xs font-extrabold text-[#33415C] uppercase tracking-wider">
+                🔗 Option 1: Paste Website, Pinterest, IG, or TikTok Link
+              </label>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="import-url-input" type="text" placeholder="Paste Instagram Reel, Pinterest, or recipe URL..." class="flex-1 rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
+              <select id="import-url-day" class="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-stone-800">
+                <option value="none" selected>📚 Recipe Box Only (No Day)</option>
+                ${dayOptionsHtml}
+              </select>
+              <button type="submit" class="bg-[#B85028] hover:bg-[#33415C] text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow-xs shrink-0 transition">
+                🌐 Pull Recipe
+              </button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2.5 mt-3 pt-2.5 border-t border-slate-200/80">
+            <p class="text-[11px] text-[#33415C]/75">
+              Extracts ingredients & applies ${profile.name} swaps automatically.
+            </p>
+            <button type="button" onclick="toggleSocialCaptionBox()" class="text-xs sm:text-sm font-extrabold bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/40 px-3.5 py-2 rounded-xl shadow-2xs transition flex items-center gap-1.5">
+              ${socialImportState.open ? "▲ Hide Caption / Screenshot Box" : "📱 IG Blocked? Paste Caption / Screenshot"}
             </button>
           </div>
-        </div>
-        <h2 class="text-xl sm:text-2xl font-extrabold text-stone-900 mt-2">Find New Recipes Online, Ask Gemini, or Paste Any Link</h2>
-        <p class="text-xs text-stone-700 mt-0.5">
-          Paste a link from <strong>Instagram Reels</strong>, <strong>TikTok</strong>, <strong>Pinterest</strong>, <strong>ThePioneerWoman.com</strong>, <strong>HowSweetEats.com</strong>, <strong>AllRecipes</strong>, or ask <strong>✨ Gemini</strong> for fresh ideas based on your current plan!
-        </p>
+        </form>
+
+        <!-- Option 2: Search Any Chef / Dish OR Ask Gemini Based on Dawn's Plan -->
+        <form onsubmit="handleSearchOnlineChefRecipes(event)" class="bg-white rounded-2xl border border-slate-300 border-t-4 border-t-[#33415C] p-4 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="bg-slate-50/90 -mx-4 -mt-4 px-4 py-2.5 mb-3 rounded-t-xl border-b border-slate-200 flex items-center justify-between gap-2">
+              <label class="block text-xs font-extrabold text-[#33415C] uppercase tracking-wider">
+                🔍 Option 2: Search by Chef / Craving — or ✨ Ask Gemini
+              </label>
+            </div>
+            <div class="flex flex-wrap sm:flex-nowrap gap-2">
+              <input id="online-search-input" type="text" placeholder="Type a craving/chef (or leave blank & click Ask Gemini)..." class="flex-1 min-w-[180px] rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#33415C]" />
+              <button type="submit" ${state.isSearchingOnline || state.isAskingGemini ? "disabled" : ""} class="bg-stone-900 hover:bg-stone-800 disabled:opacity-60 text-white font-bold text-xs px-3.5 py-2 rounded-xl shrink-0 transition">
+                ${state.isSearchingOnline ? "Searching..." : "🔍 Search"}
+              </button>
+              <button type="button" onclick="handleAskGeminiForRecipes()" ${state.isAskingGemini || state.isSearchingOnline ? "disabled" : ""} title="Have Gemini design custom recipes based on your craving + current weekly selections!" class="bg-gradient-to-r from-[#33415C] to-[#B85028] hover:opacity-95 disabled:opacity-60 text-white font-extrabold text-xs px-3.5 py-2 rounded-xl shadow-xs shrink-0 transition flex items-center gap-1">
+                ${state.isAskingGemini ? "⏳ Thinking..." : "✨ Ask Gemini"}
+              </button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 mt-3 pt-2.5 border-t border-slate-200/80">
+            <button type="button" onclick="handleAskGeminiForRecipes('')" ${state.isAskingGemini ? "disabled" : ""} class="text-[11px] bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/40 px-2.5 py-1 rounded-full font-extrabold transition">
+              ✨ Suggest Based on Current Plan
+            </button>
+            <span class="text-[11px] text-stone-400">•</span>
+            ${getActiveQuickSearches().map((tag, idx) => `
+              <button type="button" onclick="runQuickSearchByIndex(${idx})" class="text-[11px] bg-slate-50 hover:bg-[#fdf4f0] border border-slate-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold transition">${escapeHtml(tag)}</button>
+            `).join("")}
+            <button type="button" onclick="openProfileManager('${escapeHtml(profile.id)}')" title="Customize Quick Search buttons for ${escapeHtml(profile.name)}" class="text-[11px] text-[#33415C]/75 hover:text-[#33415C] hover:underline px-1.5 py-0.5 font-bold">✏️ Edit</button>
+          </div>
+        </form>
       </div>
-
-      <div class="p-5 sm:p-6">
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-          <!-- Option 1: Paste Any Recipe or Instagram URL -->
-          <form onsubmit="handleImportFromUrl(event)" class="bg-slate-50/90 border border-slate-300/80 rounded-2xl p-4 flex flex-col justify-between">
-            <div>
-              <label class="block text-xs font-extrabold text-[#33415C] uppercase tracking-wider mb-1.5">
-                🔗 Option 1: Paste Website, Pinterest, Instagram, or TikTok Link
-              </label>
-              <div class="flex flex-col sm:flex-row gap-2">
-                <input id="import-url-input" type="text" placeholder="Paste Instagram Reel, Pinterest, or recipe URL..." class="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
-                <select id="import-url-day" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-stone-800">
-                  <option value="none" selected>📚 Recipe Box Only (No Day)</option>
-                  ${dayOptionsHtml}
-                </select>
-                <button type="submit" class="bg-[#B85028] hover:bg-[#33415C] text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow-xs shrink-0 transition">
-                  🌐 Pull Recipe
-                </button>
-              </div>
-            </div>
-            <div class="flex flex-wrap items-center justify-between gap-2.5 mt-3 pt-2.5 border-t border-slate-200/70">
-              <p class="text-[11px] text-[#33415C]/75">
-                Extracts ingredients & applies ${profile.name} swaps automatically.
-              </p>
-              <button type="button" onclick="toggleSocialCaptionBox()" class="text-xs sm:text-sm font-extrabold bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/40 px-3.5 py-2 rounded-xl shadow-2xs transition flex items-center gap-1.5">
-                ${socialImportState.open ? "▲ Hide Caption / Screenshot Box" : "📱 IG Blocked? Paste Caption / Screenshot"}
-              </button>
-            </div>
-          </form>
-
-          <!-- Option 2: Search Any Chef / Dish OR Ask Gemini Based on Dawn's Plan -->
-          <form onsubmit="handleSearchOnlineChefRecipes(event)" class="bg-sky-50/60 border border-sky-200 rounded-2xl p-4 flex flex-col justify-between">
-            <div>
-              <label class="block text-xs font-extrabold text-sky-950 uppercase tracking-wider mb-1.5">
-                🔍 Option 2: Search by Chef / Craving — or ✨ Ask Gemini Based on Your Plan
-              </label>
-              <div class="flex flex-wrap sm:flex-nowrap gap-2">
-                <input id="online-search-input" type="text" placeholder="Type a craving/chef (or leave blank & click Ask Gemini)..." class="flex-1 min-w-[180px] rounded-xl border border-sky-200 bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-sky-600" />
-                <button type="submit" ${state.isSearchingOnline || state.isAskingGemini ? "disabled" : ""} class="bg-stone-900 hover:bg-stone-800 disabled:opacity-60 text-white font-bold text-xs px-3.5 py-2 rounded-xl shrink-0 transition">
-                  ${state.isSearchingOnline ? "Searching..." : "🔍 Search"}
-                </button>
-                <button type="button" onclick="handleAskGeminiForRecipes()" ${state.isAskingGemini || state.isSearchingOnline ? "disabled" : ""} title="Have Gemini design custom recipes based on your craving + current weekly selections!" class="bg-gradient-to-r from-[#33415C] to-[#B85028] hover:opacity-95 disabled:opacity-60 text-white font-extrabold text-xs px-3.5 py-2 rounded-xl shadow-xs shrink-0 transition flex items-center gap-1">
-                  ${state.isAskingGemini ? "⏳ Thinking..." : "✨ Ask Gemini"}
-                </button>
-              </div>
-            </div>
-            <div class="flex flex-wrap items-center gap-1.5 mt-3 pt-2.5 border-t border-sky-200/70">
-              <button type="button" onclick="handleAskGeminiForRecipes('')" ${state.isAskingGemini ? "disabled" : ""} class="text-[11px] bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/40 px-2.5 py-1 rounded-full font-extrabold transition">
-                ✨ Suggest Based on Current Plan
-              </button>
-              <span class="text-[11px] text-stone-400">•</span>
-              ${getActiveQuickSearches().map((tag, idx) => `
-                <button type="button" onclick="runQuickSearchByIndex(${idx})" class="text-[11px] bg-white hover:bg-[#fdf4f0] border border-stone-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold transition">${escapeHtml(tag)}</button>
-              `).join("")}
-              <button type="button" onclick="openProfileManager('${escapeHtml(profile.id)}')" title="Customize Quick Search buttons for ${escapeHtml(profile.name)}" class="text-[11px] text-sky-900/70 hover:text-sky-950 hover:underline px-1.5 py-0.5 font-bold">✏️ Edit</button>
-            </div>
-          </form>
-        </div>
 
         ${socialImportState.open ? `
           <form onsubmit="handleParseSocialCaptionOrScreenshot(event)" class="mb-5 bg-gradient-to-r from-[#fdf4f0] to-amber-50/70 border border-[#B85028]/40 rounded-2xl p-4 space-y-3">
