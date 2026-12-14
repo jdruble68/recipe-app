@@ -3952,39 +3952,40 @@ function renderGroceryView() {
   ` : "";
 
   return `
-    <div class="bg-white rounded-2xl border border-slate-300 border-l-4 border-l-[#33415C] px-4 py-3.5 mb-4 shadow-sm">
+    <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <h2 class="text-lg sm:text-xl font-extrabold text-stone-900">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+          <h2 class="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">
             🛒 ${isDawn ? "Grocery List" : `${profile.name} Grocery List`}
           </h2>
-          <span class="text-xs text-stone-500 font-medium hidden sm:inline">(${stores.join(", ")})</span>
+          <span class="bg-white/10 px-2.5 py-0.5 rounded-full text-[11px] font-semibold text-slate-200">🏪 ${stores.join(", ")}</span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-          <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
-            <button onclick="setGroceryViewMode('aisle')" class="text-xs font-bold px-2.5 py-1 rounded-lg transition ${viewMode === 'aisle' ? 'bg-[#33415C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">📍 By Aisle</button>
-            <button onclick="setGroceryViewMode('store')" class="text-xs font-bold px-2.5 py-1 rounded-lg transition ${viewMode === 'store' ? 'bg-[#33415C] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'}">🏪 By Store</button>
+          <div class="inline-flex rounded-xl bg-white/10 p-0.5 border border-white/15">
+            <button onclick="setGroceryViewMode('aisle')" class="text-xs font-bold px-2.5 py-1 rounded-lg transition ${viewMode === 'aisle' ? 'bg-white text-[#33415C] shadow-xs' : 'text-slate-200 hover:text-white'}">📍 By Aisle</button>
+            <button onclick="setGroceryViewMode('store')" class="text-xs font-bold px-2.5 py-1 rounded-lg transition ${viewMode === 'store' ? 'bg-white text-[#33415C] shadow-xs' : 'text-slate-200 hover:text-white'}">🏪 By Store</button>
           </div>
-          <button onclick="toggleWakeLock()" title="Keep phone screen lit while shopping" class="text-xs font-bold px-2.5 py-1.5 rounded-xl border transition ${wakeLockState.active ? 'bg-amber-100 border-amber-300 text-amber-900' : 'bg-stone-100 hover:bg-stone-200 border-stone-200 text-stone-700'}">
+          <button onclick="toggleWakeLock()" title="Keep phone screen lit while shopping" class="text-xs font-bold px-2.5 py-1.5 rounded-xl border transition ${wakeLockState.active ? 'bg-amber-300 border-amber-400 text-stone-950' : 'bg-white/10 hover:bg-white/20 border-white/15 text-white'}">
             ${wakeLockState.active ? "☀️ Awake: ON" : "☀️ Keep Awake"}
           </button>
-          <button onclick="copyGroceryListToClipboard()" class="bg-[#B85028] hover:bg-[#33415C] text-white font-semibold text-xs px-3 py-1.5 rounded-xl shadow-xs transition">
+          <button onclick="copyGroceryListToClipboard()" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition">
             📋 Copy
           </button>
-          <button onclick="window.print()" class="bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold text-xs px-3 py-1.5 rounded-xl transition">
+          <button onclick="window.print()" class="bg-white/15 hover:bg-white/25 text-white font-semibold text-xs px-3 py-1.5 rounded-xl border border-white/20 transition">
             🖨️ Print
           </button>
-          <button onclick="clearCheckedGroceries()" class="bg-stone-100 hover:bg-stone-200 text-stone-600 font-medium text-xs px-2.5 py-1.5 rounded-xl transition">
+          <button onclick="clearCheckedGroceries()" class="bg-white/10 hover:bg-white/20 text-slate-200 font-semibold text-xs px-2.5 py-1.5 rounded-xl border border-white/15 transition">
             Reset
           </button>
-          <button type="button" onclick="state.showGroceryTools = !state.showGroceryTools; renderApp();" class="text-xs font-bold bg-slate-50 border border-slate-200 hover:bg-slate-100 text-[#33415C] px-3 py-1.5 rounded-xl transition">
-            ${state.showGroceryTools ? "▲ Hide Add Item & Swaps" : "➕ Add Item / Swaps ▼"}
+          <button type="button" onclick="state.showGroceryTools = !state.showGroceryTools; renderApp();" class="text-xs font-bold bg-white/15 hover:bg-white/25 border border-white/20 text-white px-3 py-1.5 rounded-xl transition">
+            ${state.showGroceryTools ? "▲ Hide Tools" : "➕ Add Item / Swaps ▼"}
           </button>
         </div>
       </div>
+    </div>
 
-      ${state.showGroceryTools ? `
-        <div class="mt-3.5 pt-3.5 border-t border-stone-100 space-y-3">
+    ${state.showGroceryTools ? `
+      <div class="bg-white rounded-2xl border border-slate-300 border-l-4 border-l-[#33415C] px-4 py-3.5 mb-4 shadow-sm space-y-3">
           <!-- Quick Allergy & Swap Toggle Bar on Grocery List -->
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs font-bold text-stone-600">🔄 Dietary Swaps (click to switch between Swaps & Original Ingredients):</span>
@@ -4021,7 +4022,6 @@ function renderGroceryView() {
           </form>
         </div>
       ` : ""}
-    </div>
 
     <!-- Collapsible Label-Checking Cheat Sheet (Collapsed by default so Shopping List is immediate!) -->
     ${safetyTips.length > 0 ? `
@@ -4098,12 +4098,16 @@ function renderHelpersView() {
   }).join("");
 
   return `
-    <div class="bg-white rounded-3xl border border-stone-200 p-6 mb-6 shadow-sm">
-      <span class="text-xs font-bold uppercase tracking-wider text-emerald-800 bg-emerald-100 px-3 py-1 rounded-full">🤝 Taking the Load Off Dawn's Shoulders</span>
-      <h2 class="text-2xl font-extrabold text-stone-900 mt-2">Family Helper & 10-Minute Early Prep Board</h2>
-      <p class="text-sm text-stone-600 mt-1 max-w-3xl">
-        When <strong>Dawn</strong> is juggling full-time work and school, the hardest part of dinner is walking into the kitchen at 5:30 PM to raw ingredients. If <strong>Mom, Husband, or Grace</strong> knocks out these 10-minute prep steps earlier in the day, dinner practically cooks itself!
-      </p>
+    <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+          <h2 class="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">🤝 Family Prep Tasks</h2>
+          <span class="bg-white/10 px-2.5 py-0.5 rounded-full text-[11px] font-semibold">⚡ 10-Min Early Prep</span>
+        </div>
+        <p class="text-xs text-slate-200">
+          Quick daytime prep steps so dinner practically cooks itself at 5:30 PM.
+        </p>
+      </div>
     </div>
 
     <div class="space-y-4">
@@ -4467,34 +4471,43 @@ function renderConverterAndLibraryView() {
   }
 
   return `
+    <!-- Uniform Dark Slate Header Bar -->
+    <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+          <h2 class="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">
+            📚 ${isDawn ? "Dawn's Saved Recipe Box" : `${profile.name} Recipe Box`}
+          </h2>
+          <span class="bg-white/10 px-2.5 py-0.5 rounded-full text-[11px] font-semibold">🍽️ <strong>${filtered.length}</strong> Shown</span>
+          <span class="text-[11px] text-slate-200 hidden sm:inline">Tap <strong>+ Tonight (${todayDayKey.slice(0, 3)})</strong> to add to tonight's plan</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button onclick="openDropdownManager()" class="bg-white/15 hover:bg-white/25 text-white font-semibold text-xs px-3 py-1.5 rounded-xl border border-white/20 transition">
+            📋 Manage List (${state.recipes.length})
+          </button>
+          ${getRemovedRecipesList().length > 0 ? `
+            <button onclick="openDropdownManager(true)" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition">
+              ↺ Restore (${getRemovedRecipesList().length})
+            </button>
+          ` : ""}
+          <button type="button" onclick="openProfileManager('${escapeHtml(profile.id)}')" class="bg-white/10 hover:bg-white/20 text-white font-semibold text-xs px-3 py-1.5 rounded-xl border border-white/15 transition">
+            ✏️ Customize Filters
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Dedicated Saved Recipe Library -->
-    <div class="bg-white rounded-3xl border border-slate-300 border-l-4 border-l-[#33415C] p-6 shadow-sm">
-      <div class="flex flex-col gap-4 mb-5">
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
-            <h3 class="text-xl font-extrabold text-stone-900">${isDawn ? "Dawn's Saved Family Recipe Box" : `${profile.name} Recipe Box`} (${filtered.length})</h3>
-            <div class="flex flex-wrap items-center gap-2 mt-2">
-              <button onclick="openDropdownManager()" class="text-xs bg-stone-800 hover:bg-stone-900 text-white font-bold px-3 py-1.5 rounded-xl">
-                📋 Manage List
-              </button>
-              ${getRemovedRecipesList().length > 0 ? `
-                <button onclick="openDropdownManager(true)" class="text-xs bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-900 font-bold px-3 py-1.5 rounded-xl">
-                  ↺ Restore Removed (${getRemovedRecipesList().length})
-                </button>
-              ` : ""}
-            </div>
-            <p class="text-xs text-stone-500 mt-1.5">Click <strong>+ Tonight (${todayDayKey.slice(0, 3)})</strong> to add any recipe straight to tonight's plan & Grocery List, or <strong>✏️ Edit</strong> to customize.</p>
-          </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <button onclick="state.recipeFilter='all'; state.sourceFilter='all'; state.categoryFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'all' && currentSourceFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'}">All (${state.recipes.length})</button>
-            <button onclick="state.recipeFilter='regulars'; state.sourceFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900 hover:bg-red-200'}">❤️ ${isDawn ? "Dawn's Regular" : "Regular"} (${state.recipes.filter(r => r.isFamilyRegular).length})</button>
-            ${configuredPills.map((pill, idx) => {
-              const pKey = `pill:${idx}`;
-              const isActive = state.recipeFilter === pKey;
-              return `<button onclick="state.recipeFilter='${pKey}'; state.sourceFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${isActive ? 'bg-[#33415C] text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${escapeHtml(pill)}</button>`;
-            }).join("")}
-            <button type="button" onclick="openProfileManager('${escapeHtml(profile.id)}')" title="Customize these filter buttons & Grace Swap items in Profile Settings" class="text-[11px] font-bold text-stone-500 hover:text-stone-800 hover:underline px-1.5 py-0.5">✏️ Edit</button>
-          </div>
+    <div class="bg-white rounded-3xl border border-slate-300 border-l-4 border-l-[#33415C] p-5 sm:p-6 shadow-sm">
+      <div class="flex flex-col gap-3 mb-5">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button onclick="state.recipeFilter='all'; state.sourceFilter='all'; state.categoryFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'all' && currentSourceFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'}">All (${state.recipes.length})</button>
+          <button onclick="state.recipeFilter='regulars'; state.sourceFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900 hover:bg-red-200'}">❤️ ${isDawn ? "Dawn's Regular" : "Regular"} (${state.recipes.filter(r => r.isFamilyRegular).length})</button>
+          ${configuredPills.map((pill, idx) => {
+            const pKey = `pill:${idx}`;
+            const isActive = state.recipeFilter === pKey;
+            return `<button onclick="state.recipeFilter='${pKey}'; state.sourceFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${isActive ? 'bg-[#33415C] text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${escapeHtml(pill)}</button>`;
+          }).join("")}
         </div>
 
         <div class="w-full pt-3 border-t border-stone-100 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
