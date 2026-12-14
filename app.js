@@ -1233,11 +1233,15 @@ function scaleAmountString(amountStr, factor) {
 
 function openCookMode(recipeId) {
   clearAllCookTimers();
+  stopCookVoiceControl();
+  stopCookSpeech();
   cookModeStore.recipeId = recipeId;
   cookModeStore.showVideo = false;
   cookModeStore.checkedIngs = {};
   cookModeStore.doneSteps = {};
   cookModeStore.timers = {};
+  cookModeStore.activeStepIdx = 0;
+  cookModeStore.lastVoiceHeard = "";
   state.activeRecipeModal = null;
   document.body.classList.add("overflow-hidden");
   pushOverlayHistoryState();
@@ -1246,10 +1250,135 @@ function openCookMode(recipeId) {
 
 function closeCookMode() {
   clearAllCookTimers();
+  stopCookVoiceControl();
+  stopCookSpeech();
   cookModeStore.recipeId = null;
   cookModeStore.showVideo = false;
   document.body.classList.remove("overflow-hidden");
   renderModal();
+}
+
+function isVoiceRecognitionSupported() {
+  return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+
+function stopCookSpeech() {
+  try {
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+  } catch (_) {}
+}
+
+function speakCookStep(idx) {
+  const r = getRecipeById(cookModeStore.recipeId);
+  if (!r || !r.steps || !r.steps[idx]) return;
+  cookModeStore.activeStepIdx = idx;
+  renderModal();
+  if (!("speechSynthesis" in window)) {
+    showToast("Read aloud is not supported on this browser.");
+    return;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(`Step ${idx + 1}. ${r.steps[idx]}`);
+    utter.rate = 0.98;
+    window.speechSynthesis.speak(utter);
+  } catch (_) {}
+}
+
+function stopCookVoiceControl() {
+  cookModeStore.voiceActive = false;
+  if (cookModeStore.recognition) {
+    try {
+      cookModeStore.recognition.onend = null;
+      cookModeStore.recognition.stop();
+    } catch (_) {}
+    cookModeStore.recognition = null;
+  }
+}
+
+function handleCookVoiceCommand(transcript) {
+  const r = getRecipeById(cookModeStore.recipeId);
+  if (!r || !r.steps || !r.steps.length) return;
+  const cmd = String(transcript || "").toLowerCase().trim();
+  if (!cmd) return;
+  cookModeStore.lastVoiceHeard = cmd;
+
+  const curIdx = Math.max(0, Math.min(cookModeStore.activeStepIdx || 0, r.steps.length - 1));
+  if (/\b(next|done|forward)\b/.test(cmd)) {
+    cookModeStore.doneSteps[curIdx] = true;
+    const nextIdx = Math.min(curIdx + 1, r.steps.length - 1);
+    cookModeStore.activeStepIdx = nextIdx;
+    speakCookStep(nextIdx);
+  } else if (/\b(back|previous)\b/.test(cmd)) {
+    const prevIdx = Math.max(curIdx - 1, 0);
+    cookModeStore.activeStepIdx = prevIdx;
+    speakCookStep(prevIdx);
+  } else if (/\b(read|repeat|again|step)\b/.test(cmd)) {
+    speakCookStep(curIdx);
+  } else if (/\b(timer|start timer)\b/.test(cmd)) {
+    const timerInfo = extractStepTimer(r.steps[curIdx]);
+    if (timerInfo) {
+      startOrToggleStepTimer(`step-${curIdx}`, timerInfo.seconds, timerInfo.label);
+      showToast(`⏱️ Timer toggled for Step ${curIdx + 1}`);
+    } else {
+      showToast(`No timer found on Step ${curIdx + 1}`);
+      renderModal();
+    }
+  } else if (/\b(stop|quiet|mute|pause)\b/.test(cmd)) {
+    stopCookSpeech();
+    renderModal();
+  } else {
+    renderModal();
+  }
+}
+
+function toggleCookVoiceControl() {
+  if (cookModeStore.voiceActive) {
+    stopCookVoiceControl();
+    renderModal();
+    return;
+  }
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    showToast("Voice commands are supported on Chrome/Edge (tap 🔊 Read on any step for audio!).");
+    return;
+  }
+  try {
+    const rec = new SpeechRec();
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.lang = "en-US";
+    rec.onresult = event => {
+      const last = event.results[event.results.length - 1];
+      if (last && last[0]) {
+        handleCookVoiceCommand(last[0].transcript);
+      }
+    };
+    rec.onerror = err => {
+      if (err && (err.error === "not-allowed" || err.error === "service-not-allowed")) {
+        showToast("Microphone permission denied. You can still tap 🔊 Read on any step!");
+        stopCookVoiceControl();
+        renderModal();
+      }
+    };
+    rec.onend = () => {
+      if (cookModeStore.voiceActive && cookModeStore.recipeId) {
+        try { rec.start(); } catch (_) { stopCookVoiceControl(); renderModal(); }
+      }
+    };
+    rec.start();
+    cookModeStore.recognition = rec;
+    cookModeStore.voiceActive = true;
+    cookModeStore.lastVoiceHeard = "";
+    renderModal();
+    showToast('🎙️ Voice ON — say "Next", "Back", "Read", or "Timer"');
+  } catch (_) {
+    showToast("Could not start microphone on this browser.");
+    stopCookVoiceControl();
+    renderModal();
+  }
 }
 
 function clearAllCookTimers() {
@@ -6033,8 +6162,10 @@ function renderCookModeModal() {
     `;
   }).join("");
 
+  const activeIdx = cookModeStore.activeStepIdx || 0;
   const stepRowsHtml = (r.steps || []).map((step, idx) => {
     const done = !!cookModeStore.doneSteps[idx];
+    const isActiveStep = idx === activeIdx;
     const timerInfo = extractStepTimer(step);
     const timerKey = `step-${idx}`;
     const activeTimer = cookModeStore.timers[timerKey];
@@ -6049,21 +6180,26 @@ function renderCookModeModal() {
             : `▶️ Resume ${formatTimerSeconds(activeTimer.remainingSec)}`)
         : `⏱️ Start ${timerInfo.label} Timer`;
       timerBtnHtml = `
-        <button type="button" onclick="event.stopPropagation(); startOrToggleStepTimer('${timerKey}', ${timerInfo.seconds}, '${timerInfo.label}')" class="mt-2 inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1.5 rounded-xl transition ${activeTimer?.running ? "bg-[#B85028] text-white animate-pulse" : "bg-amber-100 hover:bg-amber-200 text-amber-950"}">
+        <button type="button" onclick="event.stopPropagation(); startOrToggleStepTimer('${timerKey}', ${timerInfo.seconds}, '${timerInfo.label}')" class="inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1.5 rounded-xl transition ${activeTimer?.running ? "bg-[#B85028] text-white animate-pulse" : "bg-amber-100 hover:bg-amber-200 text-amber-950"}">
           ${display}
         </button>
       `;
     }
 
     return `
-      <div onclick="toggleCookStep(${idx})" class="p-4 rounded-2xl border-2 cursor-pointer transition ${done ? "bg-emerald-50/60 border-emerald-200 opacity-60" : "bg-white border-stone-200 hover:border-[#33415C]"}">
+      <div onclick="cookModeStore.activeStepIdx=${idx}; toggleCookStep(${idx})" class="p-4 rounded-2xl border-2 cursor-pointer transition ${done ? "bg-emerald-50/60 border-emerald-200 opacity-60" : isActiveStep ? "bg-white border-[#B85028] shadow-sm" : "bg-white border-stone-200 hover:border-[#33415C]"}">
         <div class="flex items-start gap-3">
-          <span class="w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-xs font-extrabold ${done ? "bg-emerald-700 text-white" : "bg-[#33415C] text-white"}">
+          <span class="w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-xs font-extrabold ${done ? "bg-emerald-700 text-white" : isActiveStep ? "bg-[#B85028] text-white" : "bg-[#33415C] text-white"}">
             ${done ? "✓" : idx + 1}
           </span>
           <div class="flex-1">
             <p class="text-base leading-relaxed font-medium text-stone-900 ${done ? "line-through" : ""}">${step}</p>
-            ${timerBtnHtml}
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              ${timerBtnHtml}
+              <button type="button" onclick="event.stopPropagation(); speakCookStep(${idx})" class="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#33415C] transition">
+                🔊 Read
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -6094,12 +6230,27 @@ function renderCookModeModal() {
                 <button type="button" onclick="setActiveServingsForRecipe('${r.id}', ${sv})" class="text-xs font-extrabold px-2 py-0.5 rounded-lg transition ${activeServings === sv ? 'bg-[#33415C] text-white' : 'text-stone-700 hover:bg-stone-100'}">${sv}</button>
               `).join("")}
             </div>
+            ${isVoiceRecognitionSupported() ? `
+              <button type="button" onclick="toggleCookVoiceControl()" title="Hands-free voice commands: Next, Back, Read, Timer" class="text-xs font-bold px-3 py-2 rounded-xl border transition ${cookModeStore.voiceActive ? 'bg-[#B85028] border-[#B85028] text-white animate-pulse' : 'bg-white border-stone-300 text-stone-700 hover:bg-stone-50'}">
+                ${cookModeStore.voiceActive ? "🎙️ Voice: ON" : "🎙️ Voice"}
+              </button>
+            ` : ""}
+            <button type="button" onclick="speakCookStep(cookModeStore.activeStepIdx || 0)" title="Read current step aloud" class="text-xs font-bold px-3 py-2 rounded-xl border bg-white border-stone-300 text-[#33415C] hover:bg-slate-50 transition">
+              🔊 Read Step
+            </button>
             <button type="button" onclick="toggleWakeLock()" class="text-xs font-bold px-3 py-2 rounded-xl border transition ${wakeLockState.active ? 'bg-amber-100 border-amber-300 text-amber-950' : 'bg-white border-stone-300 text-stone-700'}">
               ${wakeLockState.active ? "☀️ Awake: ON" : "☀️ Keep Awake"}
             </button>
             <button type="button" onclick="closeCookMode()" class="bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold px-4 py-2 rounded-xl shadow-xs">✕ Exit</button>
           </div>
         </div>
+
+        ${cookModeStore.voiceActive ? `
+          <div class="shrink-0 mt-2.5 bg-[#fdf4f0] border border-[#B85028]/35 rounded-xl px-3.5 py-2 text-xs text-[#33415C] flex flex-wrap items-center justify-between gap-2">
+            <span>🎙️ <strong>Listening hands-free:</strong> Say <strong>"Next"</strong>, <strong>"Back"</strong>, <strong>"Read"</strong>, <strong>"Timer"</strong>, or <strong>"Stop"</strong></span>
+            ${cookModeStore.lastVoiceHeard ? `<span class="text-[11px] text-[#B85028] font-bold">Heard: "${escapeHtml(cookModeStore.lastVoiceHeard)}"</span>` : ""}
+          </div>
+        ` : ""}
 
         ${mediaInfo && mediaInfo.embedUrl && cookModeStore.showVideo ? `
           <div class="shrink-0 my-3 bg-stone-900 rounded-2xl p-3 text-white flex flex-col sm:flex-row items-center gap-4">
