@@ -1263,6 +1263,7 @@ function isVoiceRecognitionSupported() {
 }
 
 function stopCookSpeech() {
+  cookModeStore.isSpeaking = false;
   try {
     if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
@@ -1274,8 +1275,8 @@ function speakCookStep(idx) {
   const r = getRecipeById(cookModeStore.recipeId);
   if (!r || !r.steps || !r.steps[idx]) return;
   cookModeStore.activeStepIdx = idx;
-  renderModal();
   if (!("speechSynthesis" in window)) {
+    renderModal();
     showToast("Read aloud is not supported on this browser.");
     return;
   }
@@ -1283,8 +1284,30 @@ function speakCookStep(idx) {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(`Step ${idx + 1}. ${r.steps[idx]}`);
     utter.rate = 0.98;
+    cookModeStore.isSpeaking = true;
+    utter.onend = () => {
+      cookModeStore.isSpeaking = false;
+      if (cookModeStore.recipeId) renderModal();
+    };
+    utter.onerror = () => {
+      cookModeStore.isSpeaking = false;
+      if (cookModeStore.recipeId) renderModal();
+    };
+    renderModal();
     window.speechSynthesis.speak(utter);
-  } catch (_) {}
+  } catch (_) {
+    cookModeStore.isSpeaking = false;
+    renderModal();
+  }
+}
+
+function toggleCookReadCurrentStep() {
+  if (cookModeStore.isSpeaking) {
+    stopCookSpeech();
+    renderModal();
+  } else {
+    speakCookStep(cookModeStore.activeStepIdx || 0);
+  }
 }
 
 function stopCookVoiceControl() {
@@ -6196,8 +6219,8 @@ function renderCookModeModal() {
             <p class="text-base leading-relaxed font-medium text-stone-900 ${done ? "line-through" : ""}">${step}</p>
             <div class="mt-2 flex flex-wrap items-center gap-2">
               ${timerBtnHtml}
-              <button type="button" onclick="event.stopPropagation(); speakCookStep(${idx})" class="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#33415C] transition">
-                🔊 Read
+              <button type="button" onclick="event.stopPropagation(); ${cookModeStore.isSpeaking && isActiveStep ? 'stopCookSpeech(); renderModal();' : `speakCookStep(${idx})`}" class="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1.5 rounded-xl transition ${cookModeStore.isSpeaking && isActiveStep ? 'bg-[#B85028] text-white' : 'bg-slate-100 hover:bg-slate-200 text-[#33415C]'}">
+                ${cookModeStore.isSpeaking && isActiveStep ? "⏹️ Stop" : "🔊 Read"}
               </button>
             </div>
           </div>
@@ -6235,8 +6258,8 @@ function renderCookModeModal() {
                 ${cookModeStore.voiceActive ? "🎙️ Voice: ON" : "🎙️ Voice"}
               </button>
             ` : ""}
-            <button type="button" onclick="speakCookStep(cookModeStore.activeStepIdx || 0)" title="Read current step aloud" class="text-xs font-bold px-3 py-2 rounded-xl border bg-white border-stone-300 text-[#33415C] hover:bg-slate-50 transition">
-              🔊 Read Step
+            <button type="button" onclick="toggleCookReadCurrentStep()" title="${cookModeStore.isSpeaking ? 'Stop reading aloud' : 'Read current step aloud'}" class="text-xs font-bold px-3 py-2 rounded-xl border transition ${cookModeStore.isSpeaking ? 'bg-[#B85028] border-[#B85028] text-white' : 'bg-white border-stone-300 text-[#33415C] hover:bg-slate-50'}">
+              ${cookModeStore.isSpeaking ? "⏹️ Stop Reading" : "🔊 Read Step"}
             </button>
             <button type="button" onclick="toggleWakeLock()" class="text-xs font-bold px-3 py-2 rounded-xl border transition ${wakeLockState.active ? 'bg-amber-100 border-amber-300 text-amber-950' : 'bg-white border-stone-300 text-stone-700'}">
               ${wakeLockState.active ? "☀️ Awake: ON" : "☀️ Keep Awake"}
