@@ -4419,30 +4419,30 @@ function renderConverterAndLibraryView() {
   const recipeCardsHtml = filtered.map(r => {
     const plannedOnDays = DAYS_OF_WEEK.filter(d => getDayRecipeIds(d.key).includes(r.id)).map(d => d.key);
     return `
-    <div class="bg-white rounded-2xl border ${r.isPioneerWoman ? "border-[#B85028]" : r.isHowSweetEats ? "border-rose-300" : "border-stone-200"} p-5 shadow-sm flex flex-col justify-between">
+    <div class="bg-white rounded-2xl border border-slate-300 border-t-4 ${r.isPioneerWoman ? "border-t-[#B85028]" : r.isHowSweetEats ? "border-t-rose-500" : "border-t-[#33415C]"} p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
       <div>
-        <div class="flex items-center justify-between gap-2 mb-2">
-          <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${
-            r.isPioneerWoman ? "bg-[#fdf4f0] text-[#33415C]" :
-            r.isHowSweetEats ? "bg-rose-100 text-rose-900" : "bg-stone-100 text-stone-700"
+        <div class="flex items-center justify-between gap-2 bg-slate-50/90 -mx-5 -mt-5 px-5 py-3 mb-3 rounded-t-xl border-b border-slate-200">
+          <span class="text-xs font-semibold px-2.5 py-1 rounded-full border ${
+            r.isPioneerWoman ? "bg-[#fdf4f0] border-[#B85028]/30 text-[#33415C]" :
+            r.isHowSweetEats ? "bg-rose-100 border-rose-200 text-rose-900" : "bg-white border-slate-200 text-[#33415C]"
           }">${r.energyLabel}</span>
           <div class="flex items-center gap-1.5">
-            <button type="button" onclick="toggleFamilyRegular('${r.id}')" title="${r.isFamilyRegular ? "In Regulars & Custom (Click to remove from Regulars)" : "Click to add to Regulars & Custom"}" class="text-[11px] font-bold px-2 py-0.5 rounded-full border transition ${r.isFamilyRegular ? "bg-red-50 border-red-200 text-red-800 hover:bg-red-100" : "bg-stone-50 border-stone-200 text-stone-500 hover:bg-stone-100"}">
+            <button type="button" onclick="toggleFamilyRegular('${r.id}')" title="${r.isFamilyRegular ? "In Regulars & Custom (Click to remove from Regulars)" : "Click to add to Regulars & Custom"}" class="text-[11px] font-bold px-2 py-0.5 rounded-full border transition ${r.isFamilyRegular ? "bg-red-50 border-red-200 text-red-800 hover:bg-red-100" : "bg-white border-slate-200 text-stone-600 hover:bg-stone-100"}">
               ${r.isFamilyRegular ? "❤️ Regular" : "🤍 + Regular"}
             </button>
-            <span class="text-xs text-stone-500">⏱️ ${r.prepTime}</span>
+            <span class="text-xs font-medium text-stone-500">⏱️ ${r.prepTime}</span>
           </div>
         </div>
-        <h3 class="text-base font-bold text-stone-900">${r.title}</h3>
+        <h3 class="text-base font-bold text-[#33415C]">${r.title}</h3>
         <div class="flex flex-wrap gap-1.5 mt-2">
           ${getRecipeStoreTag(r) ? `<button type="button" onclick="state.sourceFilter='store:${getRecipeStoreTag(r).replace(/'/g, "\\'")}'; renderApp();" title="Filter by ${getRecipeStoreTag(r)} recipes" class="text-[11px] bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-full font-extrabold transition">🏪 ${getRecipeStoreTag(r)}</button>` : ""}
           ${plannedOnDays.length > 0 ? `<span class="text-[11px] bg-emerald-100 text-emerald-950 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold">📅 On ${plannedOnDays.join(", ")} (In Grocery List)</span>` : ""}
           ${r.hasFishSwap ? `<span class="text-[11px] bg-sky-100 text-sky-900 px-2 py-0.5 rounded-full font-bold">🍗 Grace Swap</span>` : ""}
           ${r.hasPotatoSplit ? `<span class="text-[11px] bg-orange-100 text-orange-900 px-2 py-0.5 rounded-full font-medium">🍠 Sweet Potato Split</span>` : ""}
-          <span class="text-[11px] bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded-full font-medium">🚫 No Sour Cream</span>
+          <span class="text-[11px] bg-emerald-50 border border-emerald-200/70 text-emerald-800 px-2 py-0.5 rounded-full font-medium">🚫 No Sour Cream</span>
         </div>
       </div>
-      <div class="mt-4 pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
+      <div class="mt-4 pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <button onclick="openRecipeModal('${r.id}')" class="text-xs font-bold text-[#B85028] hover:underline">📖 View</button>
           <button onclick="openEditRecipeModal('${r.id}')" class="text-xs font-bold text-stone-600 hover:text-stone-900 hover:underline">✏️ Edit</button>
@@ -4468,7 +4468,7 @@ function renderConverterAndLibraryView() {
 
   return `
     <!-- Dedicated Saved Recipe Library -->
-    <div class="bg-white rounded-3xl border border-stone-300/90 p-6 shadow-md">
+    <div class="bg-white rounded-3xl border border-slate-300 border-l-4 border-l-[#33415C] p-6 shadow-sm">
       <div class="flex flex-col gap-4 mb-5">
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
