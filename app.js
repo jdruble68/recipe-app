@@ -6315,6 +6315,196 @@ function renderCookModeModal() {
   `;
 }
 
+let tourStore = {
+  open: false,
+  slide: 0
+};
+
+function getTourStorageKey() {
+  return `recipe_app_tour_seen_${getActiveProfile().id || "dawn"}`;
+}
+
+function openOnboardingTour(startSlide = 0) {
+  tourStore.open = true;
+  tourStore.slide = startSlide;
+  pushOverlayHistoryState();
+  renderModal();
+}
+
+function closeOnboardingTour(markSeen = true) {
+  tourStore.open = false;
+  if (markSeen) {
+    try { localStorage.setItem(getTourStorageKey(), "1"); } catch (_) {}
+  }
+  renderModal();
+}
+
+function setTourSlide(idx) {
+  tourStore.slide = Math.max(0, Math.min(5, idx));
+  renderModal();
+}
+
+function jumpFromTour(action) {
+  closeOnboardingTour(true);
+  if (action === "household") {
+    const pid = getActiveProfile().id;
+    openProfileManager(authStore.user || !profileStore.hasPin || profileStore.isAdminUnlocked ? pid : null);
+    return;
+  }
+  switchTab(action);
+}
+
+function maybeAutoOpenOnboardingTour() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("share") || params.has("shareId") || params.has("sharedImage")) return;
+    if (localStorage.getItem(getTourStorageKey())) return;
+    if (authStore.showModal || profileStore.showModal || cookModeStore.recipeId) return;
+    tourStore.open = true;
+    tourStore.slide = 0;
+    renderModal();
+  } catch (_) {}
+}
+
+function renderOnboardingTourModal() {
+  const profile = getActiveProfile();
+  const stores = getActiveStores();
+  const slides = [
+    {
+      badge: "👋 Welcome",
+      title: `Welcome to ${profile.name}!`,
+      subtitle: "Your all-in-one weekly meal planner, recipe box, and smart grocery list.",
+      highlights: [
+        ["📅 Plan Your Week", "Assign dinners to Monday–Sunday, swap meals with 1 tap, or auto-fill an entire week."],
+        ["🔄 Auto Dietary Swaps", "Every recipe you import or create automatically adapts to your household's dietary rules."],
+        ["📱 Synced Everywhere", "Changes save automatically so everyone in your household stays on the same page."]
+      ],
+      jumpLabel: null,
+      jumpAction: null
+    },
+    {
+      badge: "📅 Tab 1 • Plan",
+      title: "Plan Your Week in Seconds",
+      subtitle: "Click any day to pick a dinner, add sides/desserts, or take a night off.",
+      highlights: [
+        ["❤️ Regulars & ⚡ Busy Week", "Use the top buttons to fill all 7 nights in 1 click based on your schedule."],
+        ["🎲 Swap & ✕ Remove", "Roll a random new idea for any day, or clear a day without deleting the recipe."],
+        ["➕ Multiple Items per Day", "Add a main dish plus a side or dessert on the same night—everything flows to your Grocery List."]
+      ],
+      jumpLabel: "Go to Weekly Plan →",
+      jumpAction: "planner"
+    },
+    {
+      badge: "📚 Tab 2 & 3 • Recipes & Search",
+      title: "Save Recipes from Anywhere",
+      subtitle: "Browse your Recipe Box, paste links, or ask Gemini for fresh ideas.",
+      highlights: [
+        ["🔍 Filter Your Recipe Box", "Search by ingredient or filter by Chicken, Beef, Pork, Seafood, Pasta, Soup, or Dessert."],
+        ["🌐 Paste Links & Reels", "Pull recipes from websites, Pinterest, Instagram, or TikTok—even via caption or screenshot."],
+        ["✨ Ask Gemini & 📸 Fridge to Meals", "Generate custom recipes from a craving or snap a photo of your fridge!"]
+      ],
+      jumpLabel: "Explore Online Search →",
+      jumpAction: "search"
+    },
+    {
+      badge: "🛒 Tab 6 • Smart Grocery List",
+      title: "Shop Smarter by Aisle or by Store",
+      subtitle: `Automatically combines your week's ingredients across ${stores.join(", ")}.`,
+      highlights: [
+        ["📍 By Aisle / 🏪 By Store", "Toggle between store aisles or your preferred stores, and copy a single store's list in 1 tap."],
+        ["🏠 Already in Pantry", "Tap 🏠 on staples/spices you already own so they stay hidden from your active shopping list."],
+        ["➕ Custom Items & Swaps", "Add extra household items or toggle dietary swaps on/off anytime."]
+      ],
+      jumpLabel: "Open Grocery List →",
+      jumpAction: "grocery"
+    },
+    {
+      badge: "👩‍🍳 Cook Mode & 🤝 Prep Tasks",
+      title: "Hands-Free Kitchen & Early Prep",
+      subtitle: "Built for real cooking—even when your hands are busy.",
+      highlights: [
+        ["👩‍🍳 Cook Mode & ⏱️ Timers", "Tap ingredients as you add them, start built-in step timers, and scale servings (2, 4, 6, 8)."],
+        ["🔊 Read Step & 🎙️ Voice", "Tap 🔊 Read Step on any device, or turn on 🎙️ Voice (Chrome/Edge) for Next, Back, Read & Timer."],
+        ["🤝 Family Prep Tasks", "10-minute daytime prep steps so family helpers can chop or prep before dinner time."]
+      ],
+      jumpLabel: "View Prep Tasks →",
+      jumpAction: "helpers"
+    },
+    {
+      badge: "🏠 My Household Settings",
+      title: "Customize Your Household Profile",
+      subtitle: "Tap ⚙️ My Household (top-right) anytime to tailor the app to your family.",
+      highlights: [
+        ["🥗 Dietary Rules & Dislikes", "Toggle Gluten-Free, Dairy-Free, Vegetarian, No Seafood, Nut-Free, Low-Carb, or ingredients to avoid."],
+        ["🏪 Preferred Grocery Stores", "Set your own stores (e.g. Aldi, Publix, Walmart, Costco, Sam's) for smart grocery routing."],
+        ["🔗 Quick Filters & Share Link", "Customize your quick-search tags and copy your household's personal link."]
+      ],
+      jumpLabel: "Open My Household Settings →",
+      jumpAction: "household"
+    }
+  ];
+
+  const idx = Math.max(0, Math.min(tourStore.slide || 0, slides.length - 1));
+  const s = slides[idx];
+  const isLast = idx === slides.length - 1;
+
+  return `
+    <div class="fixed inset-0 z-50 bg-stone-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto" onclick="if(event.target === this) closeOnboardingTour(true)">
+      <div class="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-slate-300 overflow-hidden flex flex-col">
+        <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white px-6 py-5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#B85028] text-white">${s.badge}</span>
+            <div class="flex items-center gap-3">
+              <span class="text-xs font-semibold text-slate-300">Step ${idx + 1} of ${slides.length}</span>
+              <button type="button" onclick="closeOnboardingTour(true)" class="text-slate-300 hover:text-white text-lg font-bold leading-none">✕</button>
+            </div>
+          </div>
+          <h2 class="text-xl sm:text-2xl font-extrabold mt-2.5">${s.title}</h2>
+          <p class="text-xs sm:text-sm text-slate-200 mt-1">${s.subtitle}</p>
+        </div>
+
+        <div class="p-5 sm:p-6 space-y-3 bg-[#f8fafc]">
+          ${s.highlights.map(([head, body]) => `
+            <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-2xs">
+              <div class="font-extrabold text-sm text-[#33415C]">${head}</div>
+              <p class="text-xs text-stone-600 mt-0.5 leading-relaxed">${body}</p>
+            </div>
+          `).join("")}
+
+          ${s.jumpLabel ? `
+            <div class="pt-1">
+              <button type="button" onclick="jumpFromTour('${s.jumpAction}')" class="w-full text-xs font-extrabold text-[#B85028] bg-[#fdf4f0] hover:bg-[#B85028] hover:text-white border border-[#B85028]/35 py-2.5 rounded-xl transition">
+                ${s.jumpLabel}
+              </button>
+            </div>
+          ` : ""}
+        </div>
+
+        <div class="px-5 sm:px-6 py-4 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-1.5">
+            ${slides.map((_, dotIdx) => `
+              <button type="button" onclick="setTourSlide(${dotIdx})" aria-label="Slide ${dotIdx + 1}" class="h-2.5 rounded-full transition-all ${dotIdx === idx ? "w-6 bg-[#B85028]" : "w-2.5 bg-slate-300 hover:bg-slate-400"}"></button>
+            `).join("")}
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="closeOnboardingTour(true)" class="text-xs font-bold text-stone-500 hover:text-stone-800 px-2.5 py-2">
+              Skip
+            </button>
+            ${idx > 0 ? `
+              <button type="button" onclick="setTourSlide(${idx - 1})" class="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-[#33415C] px-3.5 py-2 rounded-xl transition">
+                ← Back
+              </button>
+            ` : ""}
+            <button type="button" onclick="${isLast ? "closeOnboardingTour(true)" : `setTourSlide(${idx + 1})`}" class="text-xs font-extrabold bg-[#33415C] hover:bg-[#B85028] text-white px-4 py-2 rounded-xl shadow-xs transition">
+              ${isLast ? "Get Started! ✓" : "Next →"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderModal() {
   const modalRoot = document.getElementById("recipe-modal-root");
   if (!modalRoot) return;
@@ -6325,6 +6515,11 @@ function renderModal() {
     modalRoot.innerHTML = renderCookModeModal();
     const nextScrollEl = document.getElementById("cook-mode-scroll");
     if (nextScrollEl && prevScrollTop) nextScrollEl.scrollTop = prevScrollTop;
+    return;
+  }
+
+  if (tourStore.open) {
+    modalRoot.innerHTML = renderOnboardingTourModal();
     return;
   }
 
@@ -6778,6 +6973,9 @@ function renderHeaderForProfile() {
       controlsEl.innerHTML = `
         ${switcherHtml}
         ${authBtn}
+        <button onclick="openOnboardingTour(0)" title="Quick App Tour & Feature Guide" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 transition">
+          ❓ Guide
+        </button>
         <button onclick="openProfileManager(${authStore.user ? `'${profile.id}'` : ""})" title="${authStore.user ? "Household Settings & Dietary Rules" : "Admin Login"}" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-[#33415C] border border-slate-300 transition">
           ${authStore.user ? "⚙️ My Household" : "🔒 Admin"}
         </button>
@@ -6791,6 +6989,9 @@ function renderHeaderForProfile() {
           ${optionsHtml}
         </select>
         ${authBtn}
+        <button onclick="openOnboardingTour(0)" title="Quick App Tour & Feature Guide" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 transition">
+          ❓ Guide
+        </button>
         <button onclick="openProfileManager()" title="Manage Profiles & Dietary Rules" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#33415C] hover:bg-[#B85028] text-white transition">
           ⚙️ Profiles
         </button>
@@ -6877,6 +7078,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   await loadState();
   renderApp();
   renderModal();
+  maybeAutoOpenOnboardingTour();
   handleIncomingAndroidShareTarget();
   setInterval(syncFromServerSilently, 20000);
   document.addEventListener("visibilitychange", () => {
@@ -6912,6 +7114,8 @@ window.addEventListener("DOMContentLoaded", async () => {
       stopFridgeWebcam();
     } else if (cookModeStore.recipeId) {
       closeCookMode();
+    } else if (tourStore.open) {
+      closeOnboardingTour(true);
     } else if (authStore.showModal) {
       closeAuthModal();
     } else if (profileStore.showModal) {
@@ -6931,6 +7135,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (e.key === "Escape") {
       if (fridgeState.cameraOpen) stopFridgeWebcam();
       else if (cookModeStore.recipeId) closeCookMode();
+      else if (tourStore.open) closeOnboardingTour(true);
       else if (authStore.showModal) closeAuthModal();
       else if (profileStore.showModal) closeProfileManager();
       else if (state.showDropdownManager) closeDropdownManager();
