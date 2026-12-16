@@ -3810,18 +3810,18 @@ function renderPlannerView() {
               recipe.isHowSweetEats ? "bg-rose-100 text-rose-900" : "bg-sky-100 text-sky-800"
             }">${recipe.energyLabel}</span>
           </div>
-          <div class="flex items-center gap-1">
-            <button onclick="openCookMode('${recipe.id}')" title="Start distraction-free Cook Mode" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold px-2 py-1 rounded-lg transition">
+          <div class="flex flex-wrap items-center gap-2 mt-1">
+            <button onclick="openCookMode('${recipe.id}')" title="Start distraction-free Cook Mode" class="text-xs sm:text-sm bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-950 font-bold px-3.5 py-2 min-h-[38px] rounded-xl shadow-2xs transition flex items-center gap-1">
               👩‍🍳 Cook
             </button>
-            <button onclick="swapSingleDay('${d.key}', ${idx})" title="Pick a different random meal" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold px-2 py-1 rounded-lg transition">
+            <button onclick="swapSingleDay('${d.key}', ${idx})" title="Pick a different random meal" class="text-xs sm:text-sm bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 font-semibold px-3.5 py-2 min-h-[38px] rounded-xl shadow-2xs transition flex items-center gap-1">
               🎲 Random Swap
             </button>
-            <button onclick="openRecipeModal('${recipe.id}')" class="text-xs bg-[#B85028] hover:bg-[#33415C] text-white font-semibold px-2.5 py-1 rounded-lg transition">
+            <button onclick="openRecipeModal('${recipe.id}')" class="text-xs sm:text-sm bg-[#B85028] hover:bg-[#33415C] text-white font-bold px-4 py-2 min-h-[38px] rounded-xl shadow-2xs transition flex items-center gap-1">
               📖 Recipe
             </button>
             ${dayRecipes.length > 1 ? `
-              <button onclick="removeDayRecipe('${d.key}', '${recipe.id}'); showToast('Removed Dish ${idx + 1} from ${d.key} (stays in Recipe Box).')" title="Remove only this dish from ${d.key}" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-2 py-1 rounded-lg transition">
+              <button onclick="removeDayRecipe('${d.key}', '${recipe.id}'); showToast('Removed Dish ${idx + 1} from ${d.key} (stays in Recipe Box).')" title="Remove only this dish from ${d.key}" class="text-xs sm:text-sm bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 font-bold px-3 py-2 min-h-[38px] rounded-xl transition">
                 ✕ Remove
               </button>
             ` : ""}
