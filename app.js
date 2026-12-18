@@ -170,12 +170,67 @@ function getCalendarRangeSlots() {
   });
 }
 
+function getSyncedBoardTargetsForIsoDate(isoStr) {
+  const todayIso = toIsoDateStr(new Date());
+  const thisWeek = getWeekRangeForIsoDate(todayIso);
+  const nextWeekStart = parseIsoDateLocal(thisWeek.from);
+  nextWeekStart.setDate(nextWeekStart.getDate() + 7);
+  const nextWeek = getWeekRangeForIsoDate(toIsoDateStr(nextWeekStart));
+  const dt = parseIsoDateLocal(isoStr);
+  const weekdayName = DAYS_OF_WEEK[dt.getDay()]?.key || "Sunday";
+  const mmdd = isoStr.slice(5); // "MM-DD"
+
+  const targets = [];
+  if (isoStr >= thisWeek.from && isoStr <= thisWeek.to) {
+    targets.push({ boardId: "weekly", slotKey: weekdayName, label: "This Week" });
+  } else if (isoStr >= nextWeek.from && isoStr <= nextWeek.to) {
+    targets.push({ boardId: "next-week", slotKey: weekdayName, label: "Next Week" });
+  }
+
+  if (mmdd === "12-23") targets.push({ boardId: "christmas", slotKey: "🎄 Dec 23 / Make-Ahead", label: "Christmas Plan" });
+  if (mmdd === "12-24") targets.push({ boardId: "christmas", slotKey: "🕯️ Christmas Eve", label: "Christmas Plan" });
+  if (mmdd === "12-25") {
+    targets.push({ boardId: "christmas", slotKey: "🎁 Christmas Morning", label: "Christmas Plan" });
+    targets.push({ boardId: "christmas", slotKey: "🍖 Christmas Day Dinner", label: "Christmas Plan" });
+  }
+  if (mmdd === "12-26") targets.push({ boardId: "christmas", slotKey: "🥂 Dec 26 / Family Hosting", label: "Christmas Plan" });
+
+  return targets;
+}
+
 function getCalendarDateRecipeIds(isoStr) {
   ensurePlanBoardsInitialized();
+  const ids = [];
+  const seen = new Set();
+
+  // 1. Pull directly from synced Menu Boards (This Week, Next Week, Christmas Plan)
+  const targets = getSyncedBoardTargetsForIsoDate(isoStr);
+  targets.forEach(t => {
+    const planMap = getBoardPlanMap(t.boardId);
+    const val = planMap ? planMap[t.slotKey] : null;
+    if (val && val !== "leftovers") {
+      const list = Array.isArray(val) ? val : [val];
+      list.forEach(id => {
+        if (id && id !== "leftovers" && !seen.has(id) && getRecipeById(id)) {
+          seen.add(id);
+          ids.push(id);
+        }
+      });
+    }
+  });
+
+  // 2. Also include any date-specific dishes saved directly on calendarPlan
   const val = state.calendarPlan[isoStr];
-  if (!val || val === "leftovers") return [];
-  const rawList = Array.isArray(val) ? val : [val];
-  return rawList.filter(id => id && id !== "leftovers" && getRecipeById(id));
+  if (val && val !== "leftovers") {
+    const rawList = Array.isArray(val) ? val : [val];
+    rawList.forEach(id => {
+      if (id && id !== "leftovers" && !seen.has(id) && getRecipeById(id)) {
+        seen.add(id);
+        ids.push(id);
+      }
+    });
+  }
+  return ids;
 }
 
 function getCalendarDateRecipes(isoStr) {
@@ -185,7 +240,20 @@ function getCalendarDateRecipes(isoStr) {
 function addCalendarDateRecipe(isoStr, recipeId, notify = true) {
   if (!isoStr || !recipeId || recipeId === "leftovers") return;
   ensurePlanBoardsInitialized();
-  const existing = getCalendarDateRecipeIds(isoStr);
+
+  // If this date belongs to This Week or Next Week, sync directly to that board too!
+  const targets = getSyncedBoardTargetsForIsoDate(isoStr);
+  const weekTarget = targets.find(t => t.boardId === "weekly" || t.boardId === "next-week");
+  if (weekTarget) {
+    addDayRecipe(`${weekTarget.boardId}::${weekTarget.slotKey}`, recipeId, false);
+    if (notify) {
+      const r = getRecipeById(recipeId);
+      showToast(`📆 Added "${r ? r.title : "Recipe"}" to ${formatShortDateLabel(isoStr)} (synced with ${weekTarget.label})!`);
+    }
+    return;
+  }
+
+  const existing = Array.isArray(state.calendarPlan[isoStr]) ? [...state.calendarPlan[isoStr]] : (state.calendarPlan[isoStr] ? [state.calendarPlan[isoStr]] : []);
   if (!existing.includes(recipeId)) existing.push(recipeId);
   state.calendarPlan[isoStr] = existing;
   saveState();
@@ -198,10 +266,26 @@ function addCalendarDateRecipe(isoStr, recipeId, notify = true) {
 
 function removeCalendarDateRecipe(isoStr, recipeId = null) {
   ensurePlanBoardsInitialized();
+  // Remove from any synced board slots for this date
+  const targets = getSyncedBoardTargetsForIsoDate(isoStr);
+  targets.forEach(t => {
+    const planMap = getBoardPlanMap(t.boardId);
+    const val = planMap ? planMap[t.slotKey] : null;
+    if (val && val !== "leftovers") {
+      const list = Array.isArray(val) ? val : [val];
+      if (!recipeId || list.includes(recipeId)) {
+        const rem = recipeId ? list.filter(id => id !== recipeId) : [];
+        planMap[t.slotKey] = rem.length === 0 ? "leftovers" : (rem.length === 1 ? rem[0] : rem);
+      }
+    }
+  });
+
+  // Also remove from calendarPlan
   if (!recipeId) {
     delete state.calendarPlan[isoStr];
-  } else {
-    const remaining = getCalendarDateRecipeIds(isoStr).filter(id => id !== recipeId);
+  } else if (state.calendarPlan[isoStr]) {
+    const cur = Array.isArray(state.calendarPlan[isoStr]) ? state.calendarPlan[isoStr] : [state.calendarPlan[isoStr]];
+    const remaining = cur.filter(id => id !== recipeId);
     if (remaining.length === 0) delete state.calendarPlan[isoStr];
     else state.calendarPlan[isoStr] = remaining;
   }
