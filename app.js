@@ -89,9 +89,176 @@ function ensurePlanBoardsInitialized(targetState = state) {
       }
     });
   }
-  if (targetState.activePlanBoardId !== "weekly" && !targetState.planBoards[targetState.activePlanBoardId]) {
+  if (targetState.activePlanBoardId !== "weekly" && targetState.activePlanBoardId !== "calendar-range" && !targetState.planBoards[targetState.activePlanBoardId]) {
     targetState.activePlanBoardId = "weekly";
   }
+  if (!targetState.calendarPlan || typeof targetState.calendarPlan !== "object") {
+    targetState.calendarPlan = {};
+  }
+  if (!targetState.calendarCheckedGroceries || typeof targetState.calendarCheckedGroceries !== "object") {
+    targetState.calendarCheckedGroceries = {};
+  }
+  if (!targetState.calendarCheckedHelpers || typeof targetState.calendarCheckedHelpers !== "object") {
+    targetState.calendarCheckedHelpers = {};
+  }
+  if (!targetState.calendarTimelines || typeof targetState.calendarTimelines !== "object") {
+    targetState.calendarTimelines = {};
+  }
+}
+
+function toIsoDateStr(d) {
+  const dt = d instanceof Date ? d : new Date();
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const day = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function parseIsoDateLocal(isoStr) {
+  const parts = String(isoStr || "").split("-").map(Number);
+  if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+  }
+  return new Date();
+}
+
+function formatShortDateLabel(isoStr) {
+  const dt = parseIsoDateLocal(isoStr);
+  return dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function formatCalendarDateHeading(isoStr) {
+  const dt = parseIsoDateLocal(isoStr);
+  return dt.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+}
+
+function getWeekRangeForIsoDate(isoStr) {
+  const dt = parseIsoDateLocal(isoStr);
+  const start = new Date(dt);
+  start.setDate(dt.getDate() - dt.getDay()); // Sunday
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6); // Saturday
+  return { from: toIsoDateStr(start), to: toIsoDateStr(end) };
+}
+
+function enumerateIsoDatesInRange(fromIso, toIso) {
+  const start = parseIsoDateLocal(fromIso);
+  const end = parseIsoDateLocal(toIso);
+  if (start > end) return [];
+  const out = [];
+  const cur = new Date(start);
+  for (let i = 0; i < 45 && cur <= end; i++) {
+    out.push(toIsoDateStr(cur));
+    cur.setDate(cur.getDate() + 1);
+  }
+  return out;
+}
+
+function getCalendarRangeSlots() {
+  const todayIso = toIsoDateStr(new Date());
+  const range = state.calendarShopRange && state.calendarShopRange.from && state.calendarShopRange.to
+    ? state.calendarShopRange
+    : getWeekRangeForIsoDate(state.calendarSelectedDate || todayIso);
+  return enumerateIsoDatesInRange(range.from, range.to).map(iso => {
+    const dt = parseIsoDateLocal(iso);
+    return {
+      key: iso,
+      displayLabel: dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }),
+      defaultVibe: "pioneer",
+      note: formatCalendarDateHeading(iso)
+    };
+  });
+}
+
+function getCalendarDateRecipeIds(isoStr) {
+  ensurePlanBoardsInitialized();
+  const val = state.calendarPlan[isoStr];
+  if (!val || val === "leftovers") return [];
+  const rawList = Array.isArray(val) ? val : [val];
+  return rawList.filter(id => id && id !== "leftovers" && getRecipeById(id));
+}
+
+function getCalendarDateRecipes(isoStr) {
+  return getCalendarDateRecipeIds(isoStr).map(id => getRecipeById(id)).filter(Boolean);
+}
+
+function addCalendarDateRecipe(isoStr, recipeId, notify = true) {
+  if (!isoStr || !recipeId || recipeId === "leftovers") return;
+  ensurePlanBoardsInitialized();
+  const existing = getCalendarDateRecipeIds(isoStr);
+  if (!existing.includes(recipeId)) existing.push(recipeId);
+  state.calendarPlan[isoStr] = existing;
+  saveState();
+  renderApp();
+  if (notify) {
+    const r = getRecipeById(recipeId);
+    showToast(`📆 Added "${r ? r.title : "Recipe"}" to ${formatShortDateLabel(isoStr)}!`);
+  }
+}
+
+function removeCalendarDateRecipe(isoStr, recipeId = null) {
+  ensurePlanBoardsInitialized();
+  if (!recipeId) {
+    delete state.calendarPlan[isoStr];
+  } else {
+    const remaining = getCalendarDateRecipeIds(isoStr).filter(id => id !== recipeId);
+    if (remaining.length === 0) delete state.calendarPlan[isoStr];
+    else state.calendarPlan[isoStr] = remaining;
+  }
+  saveState();
+  renderApp();
+}
+
+function selectCalendarDate(isoStr) {
+  state.calendarSelectedDate = isoStr;
+  const dt = parseIsoDateLocal(isoStr);
+  state.calendarViewYear = dt.getFullYear();
+  state.calendarViewMonth = dt.getMonth();
+  renderApp();
+}
+
+function shiftCalendarMonth(delta) {
+  const curY = Number.isFinite(state.calendarViewYear) ? state.calendarViewYear : new Date().getFullYear();
+  const curM = Number.isFinite(state.calendarViewMonth) ? state.calendarViewMonth : new Date().getMonth();
+  const next = new Date(curY, curM + delta, 1);
+  state.calendarViewYear = next.getFullYear();
+  state.calendarViewMonth = next.getMonth();
+  renderApp();
+}
+
+function jumpCalendarToToday() {
+  const now = new Date();
+  state.calendarViewYear = now.getFullYear();
+  state.calendarViewMonth = now.getMonth();
+  state.calendarSelectedDate = toIsoDateStr(now);
+  renderApp();
+}
+
+function setPlannerViewMode(mode) {
+  state.plannerViewMode = mode === "calendar" ? "calendar" : "board";
+  if (state.plannerViewMode === "calendar" && !state.calendarSelectedDate) {
+    state.calendarSelectedDate = toIsoDateStr(new Date());
+  }
+  saveState();
+  renderApp();
+}
+
+function shopCalendarDateRange(fromIso, toIso, openGrocery = true) {
+  ensurePlanBoardsInitialized();
+  if (!fromIso || !toIso) return;
+  const f = fromIso <= toIso ? fromIso : toIso;
+  const t = fromIso <= toIso ? toIso : fromIso;
+  state.calendarShopRange = { from: f, to: t };
+  state.activePlanBoardId = "calendar-range";
+  saveState();
+  if (openGrocery) {
+    state.activeTab = "grocery";
+    renderApp();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  } else {
+    renderApp();
+  }
+  showToast(`🛒 Grocery List updated for ${formatShortDateLabel(f)} – ${formatShortDateLabel(t)}!`);
 }
 
 function getAllPlanBoardsList() {
@@ -104,11 +271,36 @@ function getAllPlanBoardsList() {
     slots: DAYS_OF_WEEK
   };
   const others = Object.values(state.planBoards || {});
-  return [weeklyBoard, ...others];
+  const list = [weeklyBoard, ...others];
+  if (state.calendarShopRange && state.calendarShopRange.from && state.calendarShopRange.to) {
+    list.push({
+      id: "calendar-range",
+      name: `Calendar (${formatShortDateLabel(state.calendarShopRange.from)}–${formatShortDateLabel(state.calendarShopRange.to)})`,
+      emoji: "📆",
+      isHolidayBoard: false,
+      slots: getCalendarRangeSlots()
+    });
+  }
+  return list;
 }
 
 function getActivePlanBoard() {
   ensurePlanBoardsInitialized();
+  if (state.activePlanBoardId === "calendar-range") {
+    const r = state.calendarShopRange || getWeekRangeForIsoDate(state.calendarSelectedDate || toIsoDateStr(new Date()));
+    return {
+      id: "calendar-range",
+      name: `Calendar (${formatShortDateLabel(r.from)}–${formatShortDateLabel(r.to)})`,
+      emoji: "📆",
+      isHolidayBoard: false,
+      slots: getCalendarRangeSlots(),
+      plan: state.calendarPlan,
+      checkedGroceries: state.calendarCheckedGroceries,
+      checkedHelpers: state.calendarCheckedHelpers,
+      dishAssignees: state.dishAssignees,
+      timeline: (state.calendarTimelines && state.calendarTimelines[`${r.from}..${r.to}`]) || null
+    };
+  }
   if (!state.activePlanBoardId || state.activePlanBoardId === "weekly") {
     return {
       id: "weekly",
@@ -144,6 +336,10 @@ function getActivePlanSlots() {
 
 function getBoardPlanMap(boardId = state.activePlanBoardId) {
   ensurePlanBoardsInitialized();
+  if (boardId === "calendar-range") {
+    if (!state.calendarPlan) state.calendarPlan = {};
+    return state.calendarPlan;
+  }
   if (!boardId || boardId === "weekly") {
     if (!state.weeklyPlan) state.weeklyPlan = {};
     return state.weeklyPlan;
@@ -156,6 +352,10 @@ function getBoardPlanMap(boardId = state.activePlanBoardId) {
 
 function getActiveCheckedGroceriesMap() {
   ensurePlanBoardsInitialized();
+  if (state.activePlanBoardId === "calendar-range") {
+    if (!state.calendarCheckedGroceries) state.calendarCheckedGroceries = {};
+    return state.calendarCheckedGroceries;
+  }
   if (!state.activePlanBoardId || state.activePlanBoardId === "weekly") {
     if (!state.checkedGroceries) state.checkedGroceries = {};
     return state.checkedGroceries;
@@ -167,6 +367,10 @@ function getActiveCheckedGroceriesMap() {
 
 function getActiveCheckedHelpersMap() {
   ensurePlanBoardsInitialized();
+  if (state.activePlanBoardId === "calendar-range") {
+    if (!state.calendarCheckedHelpers) state.calendarCheckedHelpers = {};
+    return state.calendarCheckedHelpers;
+  }
   if (!state.activePlanBoardId || state.activePlanBoardId === "weekly") {
     if (!state.checkedHelpers) state.checkedHelpers = {};
     return state.checkedHelpers;
@@ -203,7 +407,7 @@ function setDishAssignee(dayKey, recipeId, who) {
 
 function switchPlanBoard(boardId) {
   ensurePlanBoardsInitialized();
-  if (boardId !== "weekly" && !state.planBoards[boardId]) return;
+  if (boardId !== "weekly" && boardId !== "calendar-range" && !state.planBoards[boardId]) return;
   state.activePlanBoardId = boardId;
   saveState();
   renderApp();
@@ -599,6 +803,14 @@ function getFreshStateForProfile(profile) {
     checkedHelpers: {},
     activePlanBoardId: "weekly",
     planBoards: createDefaultPlanBoards(),
+    plannerViewMode: "board",
+    calendarPlan: {},
+    calendarCheckedGroceries: {},
+    calendarCheckedHelpers: {},
+    calendarShopRange: null,
+    calendarSelectedDate: toIsoDateStr(new Date()),
+    calendarViewYear: new Date().getFullYear(),
+    calendarViewMonth: new Date().getMonth(),
     dishAssignees: {},
     showHolidayShortlist: true,
     isBuildingHolidayTimeline: false,
@@ -787,6 +999,14 @@ let state = {
   checkedHelpers: {},
   activePlanBoardId: "weekly",
   planBoards: createDefaultPlanBoards(),
+  plannerViewMode: "board",
+  calendarPlan: {},
+  calendarCheckedGroceries: {},
+  calendarCheckedHelpers: {},
+  calendarShopRange: null,
+  calendarSelectedDate: toIsoDateStr(new Date()),
+  calendarViewYear: new Date().getFullYear(),
+  calendarViewMonth: new Date().getMonth(),
   dishAssignees: {},
   showHolidayShortlist: true,
   isBuildingHolidayTimeline: false,
@@ -822,6 +1042,11 @@ function applyLoadedData(parsed) {
     editedRecipes: parsed.editedRecipes || {},
     activePlanBoardId: parsed.activePlanBoardId || state.activePlanBoardId || "weekly",
     planBoards: parsed.planBoards || state.planBoards || createDefaultPlanBoards(),
+    plannerViewMode: parsed.plannerViewMode || state.plannerViewMode || "board",
+    calendarPlan: parsed.calendarPlan || state.calendarPlan || {},
+    calendarCheckedGroceries: parsed.calendarCheckedGroceries || state.calendarCheckedGroceries || {},
+    calendarCheckedHelpers: parsed.calendarCheckedHelpers || state.calendarCheckedHelpers || {},
+    calendarShopRange: parsed.calendarShopRange || state.calendarShopRange || null,
     dishAssignees: parsed.dishAssignees || state.dishAssignees || {},
     onlineSearchResults: state.onlineSearchResults,
     isSearchingOnline: false,
@@ -1310,6 +1535,11 @@ function saveState() {
         checkedHelpers: state.checkedHelpers,
         activePlanBoardId: state.activePlanBoardId || "weekly",
         planBoards: state.planBoards || {},
+        plannerViewMode: state.plannerViewMode || "board",
+        calendarPlan: state.calendarPlan || {},
+        calendarCheckedGroceries: state.calendarCheckedGroceries || {},
+        calendarCheckedHelpers: state.calendarCheckedHelpers || {},
+        calendarShopRange: state.calendarShopRange || null,
         dishAssignees: state.dishAssignees || {},
         deletedRecipeIds: state.deletedRecipeIds,
         removedRecipesTrash: state.removedRecipesTrash || [],
@@ -3987,7 +4217,7 @@ function buildGroceryGroups() {
 
   activeSlots.forEach(d => {
     const dayRecipes = getDayRecipes(d.key);
-    const shortDayLabel = d.key.replace(/^[^\w]+/, "").trim().slice(0, 12) || d.key.slice(0, 3);
+    const shortDayLabel = d.displayLabel || d.key.replace(/^[^\w]+/, "").trim().slice(0, 12) || d.key.slice(0, 3);
     dayRecipes.forEach(recipe => {
       recipe.ingredients.forEach(ing => {
         if (ing.isGraceSwap) {
@@ -4224,6 +4454,207 @@ function clearHolidayGamePlan() {
   }
   saveState();
   renderApp();
+}
+
+function renderCalendarViewInsidePlanner() {
+  ensurePlanBoardsInitialized();
+  const todayIso = toIsoDateStr(new Date());
+  const selectedIso = state.calendarSelectedDate || todayIso;
+  const viewYear = Number.isFinite(state.calendarViewYear) ? state.calendarViewYear : parseIsoDateLocal(selectedIso).getFullYear();
+  const viewMonth = Number.isFinite(state.calendarViewMonth) ? state.calendarViewMonth : parseIsoDateLocal(selectedIso).getMonth();
+
+  const firstOfMonth = new Date(viewYear, viewMonth, 1);
+  const monthLabel = firstOfMonth.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const startOffset = firstOfMonth.getDay(); // 0=Sun..6=Sat
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+
+  const weekRange = getWeekRangeForIsoDate(selectedIso);
+  const shopFrom = (state.calendarShopRange && state.calendarShopRange.from) || weekRange.from;
+  const shopTo = (state.calendarShopRange && state.calendarShopRange.to) || weekRange.to;
+
+  const holidaySortedRecipes = [...state.recipes].sort((a, b) => (b.isHoliday ? 1 : 0) - (a.isHoliday ? 1 : 0));
+
+  // Build 35 or 42 day cells
+  const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+  const gridCells = [];
+  for (let i = 0; i < totalCells; i++) {
+    const dayNum = i - startOffset + 1;
+    const cellDate = new Date(viewYear, viewMonth, dayNum);
+    const inMonth = dayNum >= 1 && dayNum <= daysInMonth;
+    const iso = toIsoDateStr(cellDate);
+    const isToday = iso === todayIso;
+    const isSelected = iso === selectedIso;
+    const inShopRange = iso >= shopFrom && iso <= shopTo;
+    const dishes = getCalendarDateRecipes(iso);
+
+    gridCells.push({
+      iso,
+      dayNum: cellDate.getDate(),
+      inMonth,
+      isToday,
+      isSelected,
+      inShopRange,
+      dishes
+    });
+  }
+
+  // Desktop / Tablet 7-column calendar cells
+  const desktopCellsHtml = gridCells.map(c => {
+    const dishPills = c.dishes.slice(0, 3).map(r => `
+      <div class="text-[10px] leading-tight font-bold px-1.5 py-0.5 rounded truncate ${r.isHoliday ? "bg-emerald-100 text-emerald-950 border border-emerald-200" : "bg-[#fdf4f0] text-[#33415C] border border-[#B85028]/25"}" title="${escapeHtml(r.title)}">
+        ${r.isHoliday ? "🎄 " : ""}${escapeHtml(r.title)}
+      </div>
+    `).join("");
+    const extraCount = c.dishes.length > 3 ? `<div class="text-[10px] font-extrabold text-stone-500 px-1">+${c.dishes.length - 3} more</div>` : "";
+
+    return `
+      <div onclick="selectCalendarDate('${c.iso}')" class="min-h-[96px] p-1.5 rounded-xl border cursor-pointer transition flex flex-col justify-between ${
+        c.isSelected
+          ? "bg-slate-50 border-2 border-[#33415C] ring-2 ring-[#33415C]/20 shadow-xs"
+          : c.inShopRange
+          ? "bg-emerald-50/40 border-emerald-300/80 hover:border-[#B85028]"
+          : c.inMonth
+          ? "bg-white border-stone-200 hover:border-[#B85028]"
+          : "bg-stone-50/60 border-stone-100 opacity-55"
+      }">
+        <div class="flex items-center justify-between gap-1 mb-1">
+          <span class="text-xs font-extrabold w-6 h-6 inline-flex items-center justify-center rounded-full ${
+            c.isToday ? "bg-[#B85028] text-white" : c.isSelected ? "bg-[#33415C] text-white" : "text-stone-700"
+          }">${c.dayNum}</span>
+          ${c.dishes.length > 0 ? `<span class="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-1.5 rounded-full">${c.dishes.length}</span>` : ""}
+        </div>
+        <div class="space-y-1 flex-1">
+          ${dishPills}
+          ${extraCount}
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  // Mobile compact calendar cells (dots for planned dishes, easy tap targets)
+  const mobileCellsHtml = gridCells.map(c => `
+    <button type="button" onclick="selectCalendarDate('${c.iso}')" class="h-11 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition ${
+      c.isSelected
+        ? "bg-[#33415C] border-[#33415C] text-white font-extrabold shadow-xs"
+        : c.isToday
+        ? "bg-[#fdf4f0] border-[#B85028] text-[#B85028] font-extrabold"
+        : c.inShopRange
+        ? "bg-emerald-50 border-emerald-200 text-stone-900 font-bold"
+        : c.inMonth
+        ? "bg-white border-stone-200 text-stone-800 font-semibold"
+        : "bg-stone-50 border-stone-100 text-stone-400"
+    }">
+      <span class="text-xs leading-none">${c.dayNum}</span>
+      <span class="flex items-center gap-0.5 h-1.5">
+        ${c.dishes.slice(0, 3).map(r => `<span class="w-1.5 h-1.5 rounded-full ${c.isSelected ? "bg-amber-300" : r.isHoliday ? "bg-emerald-600" : "bg-[#B85028]"}"></span>`).join("")}
+      </span>
+    </button>
+  `).join("");
+
+  // Selected Date Detail Panel
+  const selectedDishes = getCalendarDateRecipes(selectedIso);
+  const selectedIds = selectedDishes.map(r => r.id);
+  const selectedHeading = formatCalendarDateHeading(selectedIso);
+
+  const selectedDishesHtml = selectedDishes.length === 0 ? `
+    <div class="bg-stone-50 border-2 border-dashed border-stone-200 rounded-2xl p-5 text-center text-xs sm:text-sm text-stone-500">
+      No dishes planned for <strong>${selectedHeading}</strong> yet. Pick a recipe below to add it!
+    </div>
+  ` : `
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+      ${selectedDishes.map(r => {
+        const currentChef = getDishAssignee(selectedIso, r.id, "calendar-range");
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex flex-col justify-between gap-2.5">
+            <div>
+              <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+                <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-[#33415C]">${r.energyLabel}</span>
+                <select onchange="setDishAssignee('${selectedIso}', '${r.id}', this.value)" class="text-[11px] font-extrabold rounded-full border border-slate-300 bg-slate-50 text-[#33415C] px-2 py-0.5 cursor-pointer">
+                  ${HOUSEHOLD_CHEF_CHOICES.map(ch => `<option value="${escapeHtml(ch)}" ${currentChef === ch ? "selected" : ""}>${escapeHtml(ch)}</option>`).join("")}
+                </select>
+              </div>
+              <h4 onclick="openRecipeModal('${r.id}')" class="font-extrabold text-sm sm:text-base text-stone-900 hover:text-[#B85028] cursor-pointer">
+                ${r.isHoliday ? "🎄 " : ""}${r.title}
+              </h4>
+              <div class="text-xs text-stone-500 mt-1">🔪 ${r.prepTime} • 🔥 ${r.cookTime}</div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-stone-100">
+              <button type="button" onclick="openCookMode('${r.id}')" class="text-xs font-bold bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-950 px-3 py-1.5 rounded-xl">👩‍🍳 Cook</button>
+              <button type="button" onclick="openRecipeModal('${r.id}')" class="text-xs font-bold bg-[#B85028] hover:bg-[#33415C] text-white px-3 py-1.5 rounded-xl">📖 Recipe</button>
+              <button type="button" onclick="removeCalendarDateRecipe('${selectedIso}', '${r.id}')" class="text-xs font-bold bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 px-2.5 py-1.5 rounded-xl ml-auto">✕ Remove</button>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+
+  return `
+    <!-- Calendar Month & Date-Range Shopping Toolbar -->
+    <div class="bg-white rounded-3xl border border-slate-300 p-4 sm:p-5 mb-4 shadow-sm space-y-4">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-stone-200">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="shiftCalendarMonth(-1)" class="text-xs font-extrabold bg-stone-100 hover:bg-stone-200 text-stone-800 px-3 py-2 rounded-xl">◀ Prev</button>
+          <h3 class="text-lg sm:text-xl font-extrabold text-[#33415C] min-w-[170px] text-center">${monthLabel}</h3>
+          <button type="button" onclick="shiftCalendarMonth(1)" class="text-xs font-extrabold bg-stone-100 hover:bg-stone-200 text-stone-800 px-3 py-2 rounded-xl">Next ▶</button>
+          <button type="button" onclick="jumpCalendarToToday()" class="text-xs font-bold bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 px-3 py-2 rounded-xl transition">Today</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 bg-emerald-50/70 border border-emerald-200 rounded-2xl px-3 py-2">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-950">🛒 Shop Dates:</span>
+          <input id="cal-shop-from" type="date" value="${shopFrom}" class="text-xs font-bold rounded-lg border border-emerald-300 bg-white px-2 py-1 text-stone-800" />
+          <span class="text-xs font-bold text-stone-500">to</span>
+          <input id="cal-shop-to" type="date" value="${shopTo}" class="text-xs font-bold rounded-lg border border-emerald-300 bg-white px-2 py-1 text-stone-800" />
+          <button type="button" onclick="shopCalendarDateRange(document.getElementById('cal-shop-from').value, document.getElementById('cal-shop-to').value, true)" class="text-xs font-extrabold bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 rounded-xl shadow-2xs transition">
+            🛒 Send to Grocery List
+          </button>
+        </div>
+      </div>
+
+      <!-- Weekday Headers -->
+      <div class="grid grid-cols-7 gap-1 sm:gap-2 text-center text-[11px] font-extrabold uppercase tracking-wider text-stone-500">
+        <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
+      </div>
+
+      <!-- Desktop/Tablet Full Month Grid -->
+      <div class="hidden md:grid grid-cols-7 gap-2">
+        ${desktopCellsHtml}
+      </div>
+
+      <!-- Mobile Compact Month Grid -->
+      <div class="grid md:hidden grid-cols-7 gap-1">
+        ${mobileCellsHtml}
+      </div>
+    </div>
+
+    <!-- Selected Date Detail Panel -->
+    <div class="bg-white rounded-3xl border border-slate-300 border-l-4 border-l-[#33415C] p-4 sm:p-6 shadow-sm space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-stone-200">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#B85028]">📆 Selected Date</span>
+          <h3 class="text-lg sm:text-xl font-extrabold text-[#33415C] mt-1">${selectedHeading}</h3>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="shopCalendarDateRange('${weekRange.from}', '${weekRange.to}', true)" class="text-xs font-bold bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-950 px-3 py-2 rounded-xl transition">
+            🛒 Shop This Week (${formatShortDateLabel(weekRange.from)}–${formatShortDateLabel(weekRange.to)})
+          </button>
+          <button type="button" onclick="shopCalendarDateRange('${selectedIso}', '${selectedIso}', true)" class="text-xs font-bold bg-stone-100 hover:bg-stone-200 text-stone-800 px-3 py-2 rounded-xl transition">
+            🛒 Shop Just ${formatShortDateLabel(selectedIso)}
+          </button>
+        </div>
+      </div>
+
+      ${selectedDishesHtml}
+
+      <div class="pt-2 border-t border-stone-100">
+        <label class="block text-xs font-extrabold text-[#33415C] mb-1.5">➕ Add a Dish to ${formatShortDateLabel(selectedIso)} (Holiday-tagged recipes appear first):</label>
+        <select onchange="if(this.value){ addCalendarDateRecipe('${selectedIso}', this.value); this.value=''; }" class="w-full sm:max-w-md text-xs sm:text-sm font-semibold rounded-xl border border-stone-300 bg-stone-50 px-3 py-2.5 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
+          <option value="">Choose a recipe to put on ${formatShortDateLabel(selectedIso)}...</option>
+          ${holidaySortedRecipes.filter(r => !selectedIds.includes(r.id)).map(r => `<option value="${r.id}">${r.isHoliday ? "🎄 " : ""}${r.title} (${r.energyLabel})</option>`).join("")}
+        </select>
+      </div>
+    </div>
+  `;
 }
 
 function renderPlannerView() {
@@ -4568,71 +4999,89 @@ function renderPlannerView() {
     </div>
   ` : "";
 
+  const viewMode = state.plannerViewMode === "calendar" ? "calendar" : "board";
+
   return `
-    <!-- Minimal Compact Action & Summary Bar with Menu Board Switcher -->
+    <!-- Minimal Compact Action & Summary Bar with Menu Board & Calendar Switcher -->
     <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm space-y-2.5">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
           <h2 class="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">
-            ${activeBoard.emoji || "📅"} ${activeBoard.id === "weekly" ? (isDawn ? "Weekly Dinner Plan" : `${profile.name} Plan`) : escapeHtml(activeBoard.name)}
+            ${viewMode === "calendar" ? "📆 Meal Calendar" : `${activeBoard.emoji || "📅"} ${activeBoard.id === "weekly" ? (isDawn ? "Weekly Dinner Plan" : `${profile.name} Plan`) : escapeHtml(activeBoard.name)}`}
           </h2>
-          <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-            <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🍽️ <strong>${plannedCount}</strong> Dishes</span>
-            ${isDawn || d.seafoodSwapBar ? `
-              <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🐟 <strong>${fishSwapCount}</strong> Seafood</span>
-              <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🍠 <strong>${potatoSplitCount}</strong> Potato Splits</span>
-            ` : `
-              <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🥗 ${dietLabels.length ? dietLabels.join(", ") : "Standard"}</span>
-            `}
-            <span class="bg-white/10 px-2.5 py-0.5 rounded-full">⚡ <strong>${lowEnergyCount}</strong> Slow-Cooker</span>
+          <div class="inline-flex rounded-xl bg-white/10 p-0.5 border border-white/15">
+            <button type="button" onclick="setPlannerViewMode('board')" class="text-xs font-extrabold px-2.5 py-1 rounded-lg transition ${viewMode === 'board' ? 'bg-white text-[#33415C] shadow-xs' : 'text-slate-200 hover:text-white'}">📋 Board View</button>
+            <button type="button" onclick="setPlannerViewMode('calendar')" class="text-xs font-extrabold px-2.5 py-1 rounded-lg transition ${viewMode === 'calendar' ? 'bg-white text-[#33415C] shadow-xs' : 'text-slate-200 hover:text-white'}">📆 Calendar</button>
           </div>
+          ${viewMode === "board" ? `
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+              <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🍽️ <strong>${plannedCount}</strong> Dishes</span>
+              ${isDawn || d.seafoodSwapBar ? `
+                <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🐟 <strong>${fishSwapCount}</strong> Seafood</span>
+                <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🍠 <strong>${potatoSplitCount}</strong> Potato Splits</span>
+              ` : `
+                <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🥗 ${dietLabels.length ? dietLabels.join(", ") : "Standard"}</span>
+              `}
+              <span class="bg-white/10 px-2.5 py-0.5 rounded-full">⚡ <strong>${lowEnergyCount}</strong> Slow-Cooker</span>
+            </div>
+          ` : ""}
         </div>
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-          <button type="button" onclick="buildHolidayGamePlan()" ${state.isBuildingHolidayTimeline ? "disabled" : ""} title="Have Gemini coordinate oven temperatures, make-ahead steps, and countdown timing for all dishes on this board!" class="bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-stone-950 font-extrabold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
-            ${state.isBuildingHolidayTimeline ? "⏳ Building Game Plan..." : "⏰ Build Cooking Game Plan"}
-          </button>
-          ${activeBoard.id === "weekly" || !isHolidayBoard ? `
-            <button onclick="autoPlanWeek('family-regulars')" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
-              ❤️ ${isDawn ? "Regulars Week" : "Favorites Week"}
+          ${viewMode === "board" ? `
+            <button type="button" onclick="buildHolidayGamePlan()" ${state.isBuildingHolidayTimeline ? "disabled" : ""} title="Have Gemini coordinate oven temperatures, make-ahead steps, and countdown timing for all dishes on this board!" class="bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-stone-950 font-extrabold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
+              ${state.isBuildingHolidayTimeline ? "⏳ Building Game Plan..." : "⏰ Build Cooking Game Plan"}
             </button>
-            <button onclick="autoPlanWeek('exam-week')" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
-              ⚡ ${isDawn ? "Busy Week" : "Quick Week"}
-            </button>
-          ` : `
-            <button onclick="addCustomSlotToActiveBoard()" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
-              ➕ Add Slot / Day
-            </button>
-          `}
+            ${activeBoard.id === "weekly" || !isHolidayBoard ? `
+              <button onclick="autoPlanWeek('family-regulars')" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
+                ❤️ ${isDawn ? "Regulars Week" : "Favorites Week"}
+              </button>
+              <button onclick="autoPlanWeek('exam-week')" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
+                ⚡ ${isDawn ? "Busy Week" : "Quick Week"}
+              </button>
+            ` : `
+              <button onclick="addCustomSlotToActiveBoard()" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
+                ➕ Add Slot / Day
+              </button>
+            `}
+          ` : ""}
           <button onclick="openDropdownManager()" class="bg-white/15 hover:bg-white/25 text-white font-semibold text-xs px-3 py-1.5 rounded-xl border border-white/20 transition flex items-center gap-1">
             📋 Edit List (${state.recipes.length})
           </button>
-          <button onclick="startFreshWeek()" title="Clear grocery & prep checkmarks for this board" class="bg-white/10 hover:bg-white/20 text-white font-semibold text-xs px-2.5 py-1.5 rounded-xl border border-white/15 transition flex items-center gap-1">
-            🔄 Fresh List
-          </button>
+          ${viewMode === "board" ? `
+            <button onclick="startFreshWeek()" title="Clear grocery & prep checkmarks for this board" class="bg-white/10 hover:bg-white/20 text-white font-semibold text-xs px-2.5 py-1.5 rounded-xl border border-white/15 transition flex items-center gap-1">
+              🔄 Fresh List
+            </button>
+          ` : ""}
         </div>
       </div>
 
-      <!-- Menu Boards Switcher Row (Separate Plans for This Week, Christmas, Next Week, or Custom Events!) -->
-      <div class="pt-2 border-t border-white/15 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 mr-1">📋 Menu Boards:</span>
-          ${boardSwitcherPillsHtml}
-          <button type="button" onclick="createNewPlanBoard()" class="text-xs font-bold px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-amber-300/30 transition">
-            + New Event Board
-          </button>
+      ${viewMode === "board" ? `
+        <!-- Menu Boards Switcher Row (Separate Plans for This Week, Christmas, Next Week, or Custom Events!) -->
+        <div class="pt-2 border-t border-white/15 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 mr-1">📋 Menu Boards:</span>
+            ${boardSwitcherPillsHtml}
+            <button type="button" onclick="createNewPlanBoard()" class="text-xs font-bold px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-amber-300/30 transition">
+              + New Event Board
+            </button>
+          </div>
+          <span class="text-[11px] text-slate-300 hidden xl:inline">Switching boards switches your 🛒 Grocery List & 🤝 Prep Tasks automatically!</span>
         </div>
-        <span class="text-[11px] text-slate-300 hidden xl:inline">Switching boards switches your 🛒 Grocery List & 🤝 Prep Tasks automatically!</span>
+      ` : ""}
+    </div>
+
+    ${viewMode === "calendar" ? `
+      ${renderCalendarViewInsidePlanner()}
+    ` : `
+      ${shortlistTrayHtml}
+      ${timelineCardHtml}
+      ${renderFamilyConfigBar()}
+
+      <!-- Plan Slots Grid -->
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+        ${dayCardsHtml}
       </div>
-    </div>
-
-    ${shortlistTrayHtml}
-    ${timelineCardHtml}
-    ${renderFamilyConfigBar()}
-
-    <!-- Plan Slots Grid -->
-    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-      ${dayCardsHtml}
-    </div>
+    `}
   `;
 }
 
