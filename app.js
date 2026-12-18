@@ -15,6 +15,324 @@ const DAYS_OF_WEEK = [
   { key: "Saturday", defaultVibe: "hse", note: "How Sweet Eats / Leftovers" }
 ];
 
+const DEFAULT_CHRISTMAS_SLOTS = [
+  { key: "🎄 Dec 23 / Make-Ahead", defaultVibe: "low", note: "Bake-Ahead Desserts, Dressings & Early Prep" },
+  { key: "🕯️ Christmas Eve", defaultVibe: "seafood", note: "Christmas Eve Dinner & Appetizers" },
+  { key: "🎁 Christmas Morning", defaultVibe: "pioneer", note: "Christmas Morning Breakfast & Brunch" },
+  { key: "🍖 Christmas Day Dinner", defaultVibe: "pioneer", note: "Christmas Mains, Sides & Salads" },
+  { key: "🍰 Holiday Desserts & Treats", defaultVibe: "hse", note: "Cakes, Cookies & Holiday Baking" },
+  { key: "🥂 Dec 26 / Family Hosting", defaultVibe: "low", note: "Day-After Christmas Crowd Meals" }
+];
+
+const HOUSEHOLD_CHEF_CHOICES = [
+  "👩‍🍳 Dawn",
+  "👵 Mom",
+  "👧 Grace",
+  "👨 Husband",
+  "👨‍👩‍👧‍👦 Family / Potluck"
+];
+
+function createDefaultPlanBoards() {
+  return {
+    christmas: {
+      id: "christmas",
+      name: "Christmas Plan",
+      emoji: "🎄",
+      isHolidayBoard: true,
+      slots: DEFAULT_CHRISTMAS_SLOTS.map(s => ({ ...s })),
+      plan: {},
+      checkedGroceries: {},
+      checkedHelpers: {},
+      dishAssignees: {},
+      timeline: null
+    },
+    "next-week": {
+      id: "next-week",
+      name: "Next Week",
+      emoji: "🗓️",
+      isHolidayBoard: false,
+      slots: DAYS_OF_WEEK.map(s => ({ ...s })),
+      plan: {},
+      checkedGroceries: {},
+      checkedHelpers: {},
+      dishAssignees: {},
+      timeline: null
+    }
+  };
+}
+
+function ensurePlanBoardsInitialized(targetState = state) {
+  if (!targetState) return;
+  if (!targetState.activePlanBoardId) targetState.activePlanBoardId = "weekly";
+  if (!targetState.dishAssignees || typeof targetState.dishAssignees !== "object") {
+    targetState.dishAssignees = {};
+  }
+  const defaults = createDefaultPlanBoards();
+  if (!targetState.planBoards || typeof targetState.planBoards !== "object") {
+    targetState.planBoards = defaults;
+  } else {
+    Object.keys(defaults).forEach(k => {
+      if (!targetState.planBoards[k]) {
+        targetState.planBoards[k] = defaults[k];
+      } else {
+        targetState.planBoards[k] = {
+          ...defaults[k],
+          ...targetState.planBoards[k],
+          slots: Array.isArray(targetState.planBoards[k].slots) && targetState.planBoards[k].slots.length
+            ? targetState.planBoards[k].slots
+            : defaults[k].slots,
+          plan: targetState.planBoards[k].plan || {},
+          checkedGroceries: targetState.planBoards[k].checkedGroceries || {},
+          checkedHelpers: targetState.planBoards[k].checkedHelpers || {},
+          dishAssignees: targetState.planBoards[k].dishAssignees || {}
+        };
+      }
+    });
+  }
+  if (targetState.activePlanBoardId !== "weekly" && !targetState.planBoards[targetState.activePlanBoardId]) {
+    targetState.activePlanBoardId = "weekly";
+  }
+}
+
+function getAllPlanBoardsList() {
+  ensurePlanBoardsInitialized();
+  const weeklyBoard = {
+    id: "weekly",
+    name: "This Week",
+    emoji: "📅",
+    isHolidayBoard: false,
+    slots: DAYS_OF_WEEK
+  };
+  const others = Object.values(state.planBoards || {});
+  return [weeklyBoard, ...others];
+}
+
+function getActivePlanBoard() {
+  ensurePlanBoardsInitialized();
+  if (!state.activePlanBoardId || state.activePlanBoardId === "weekly") {
+    return {
+      id: "weekly",
+      name: "This Week",
+      emoji: "📅",
+      isHolidayBoard: false,
+      slots: DAYS_OF_WEEK,
+      plan: state.weeklyPlan,
+      checkedGroceries: state.checkedGroceries,
+      checkedHelpers: state.checkedHelpers,
+      dishAssignees: state.dishAssignees,
+      timeline: state.weeklyTimeline || null
+    };
+  }
+  return state.planBoards[state.activePlanBoardId] || {
+    id: "weekly",
+    name: "This Week",
+    emoji: "📅",
+    isHolidayBoard: false,
+    slots: DAYS_OF_WEEK,
+    plan: state.weeklyPlan,
+    checkedGroceries: state.checkedGroceries,
+    checkedHelpers: state.checkedHelpers,
+    dishAssignees: state.dishAssignees,
+    timeline: null
+  };
+}
+
+function getActivePlanSlots() {
+  const b = getActivePlanBoard();
+  return (b && Array.isArray(b.slots) && b.slots.length) ? b.slots : DAYS_OF_WEEK;
+}
+
+function getBoardPlanMap(boardId = state.activePlanBoardId) {
+  ensurePlanBoardsInitialized();
+  if (!boardId || boardId === "weekly") {
+    if (!state.weeklyPlan) state.weeklyPlan = {};
+    return state.weeklyPlan;
+  }
+  const b = state.planBoards[boardId];
+  if (!b) return state.weeklyPlan;
+  if (!b.plan) b.plan = {};
+  return b.plan;
+}
+
+function getActiveCheckedGroceriesMap() {
+  ensurePlanBoardsInitialized();
+  if (!state.activePlanBoardId || state.activePlanBoardId === "weekly") {
+    if (!state.checkedGroceries) state.checkedGroceries = {};
+    return state.checkedGroceries;
+  }
+  const b = state.planBoards[state.activePlanBoardId];
+  if (!b.checkedGroceries) b.checkedGroceries = {};
+  return b.checkedGroceries;
+}
+
+function getActiveCheckedHelpersMap() {
+  ensurePlanBoardsInitialized();
+  if (!state.activePlanBoardId || state.activePlanBoardId === "weekly") {
+    if (!state.checkedHelpers) state.checkedHelpers = {};
+    return state.checkedHelpers;
+  }
+  const b = state.planBoards[state.activePlanBoardId];
+  if (!b.checkedHelpers) b.checkedHelpers = {};
+  return b.checkedHelpers;
+}
+
+function getActiveDishAssigneesMap(boardId = state.activePlanBoardId) {
+  ensurePlanBoardsInitialized();
+  if (!boardId || boardId === "weekly") {
+    if (!state.dishAssignees) state.dishAssignees = {};
+    return state.dishAssignees;
+  }
+  const b = state.planBoards[boardId];
+  if (!b) return state.dishAssignees;
+  if (!b.dishAssignees) b.dishAssignees = {};
+  return b.dishAssignees;
+}
+
+function getDishAssignee(dayKey, recipeId, boardId = state.activePlanBoardId) {
+  const map = getActiveDishAssigneesMap(boardId);
+  return map[`${dayKey}::${recipeId}`] || "👩‍🍳 Dawn";
+}
+
+function setDishAssignee(dayKey, recipeId, who) {
+  const map = getActiveDishAssigneesMap();
+  map[`${dayKey}::${recipeId}`] = who;
+  saveState();
+  renderApp();
+  showToast(`👤 Assigned dish on ${dayKey} to ${who}!`);
+}
+
+function switchPlanBoard(boardId) {
+  ensurePlanBoardsInitialized();
+  if (boardId !== "weekly" && !state.planBoards[boardId]) return;
+  state.activePlanBoardId = boardId;
+  saveState();
+  renderApp();
+  const b = getActivePlanBoard();
+  showToast(`${b.emoji || "📋"} Switched to "${b.name}" — Grocery List & Prep Tasks now show this plan!`);
+}
+
+function createNewPlanBoard() {
+  ensurePlanBoardsInitialized();
+  const rawName = prompt(
+    "Name your new Menu Board (e.g., New Year's Hosting, Easter Dinner, Beach Vacation, Thanksgiving):",
+    "New Year's Hosting"
+  );
+  if (!rawName || !rawName.trim()) return;
+  const name = rawName.trim();
+  const id = "board-" + Date.now().toString(36);
+  const useHolidaySlots = confirm(
+    `How should "${name}" be organized?\n\nClick OK for Holiday / Multi-Day Event Slots (Make-Ahead, Eve, Main Dinner, Sides, Desserts)\nClick Cancel for Standard 7-Day Week (Sunday–Saturday)`
+  );
+  const slots = useHolidaySlots
+    ? [
+        { key: "📋 Make-Ahead & Early Prep", defaultVibe: "low", note: "Prep 1–2 days ahead" },
+        { key: "🥂 Night Before / Welcome", defaultVibe: "seafood", note: "Appetizers & casual dinner" },
+        { key: "🍖 Main Event Dinner", defaultVibe: "pioneer", note: "Main courses & centerpieces" },
+        { key: "🥗 Sides, Salads & Breads", defaultVibe: "hse", note: "Side dishes & salads" },
+        { key: "🍰 Desserts & Sweet Treats", defaultVibe: "hse", note: "Cakes, pies & treats" },
+        { key: "🍳 Next Morning Brunch", defaultVibe: "low", note: "Breakfast & crowd leftovers" }
+      ]
+    : DAYS_OF_WEEK.map(s => ({ ...s }));
+
+  state.planBoards[id] = {
+    id,
+    name,
+    emoji: useHolidaySlots ? "🎉" : "🗓️",
+    isHolidayBoard: useHolidaySlots,
+    slots,
+    plan: {},
+    checkedGroceries: {},
+    checkedHelpers: {},
+    dishAssignees: {},
+    timeline: null
+  };
+  state.activePlanBoardId = id;
+  saveState();
+  renderApp();
+  showToast(`🎉 Created "${name}" board!`);
+}
+
+function addCustomSlotToActiveBoard() {
+  ensurePlanBoardsInitialized();
+  if (state.activePlanBoardId === "weekly") {
+    switchPlanBoard("christmas");
+  }
+  const b = state.planBoards[state.activePlanBoardId];
+  if (!b) return;
+  const rawSlot = prompt(
+    `Add a new Day or Category slot to "${b.name}" (e.g., "🎄 Dec 24 Lunch", "🥗 Holiday Appetizers", "🥂 New Year's Eve"):`
+  );
+  if (!rawSlot || !rawSlot.trim()) return;
+  const key = rawSlot.trim();
+  if (b.slots.some(s => s.key.toLowerCase() === key.toLowerCase())) {
+    showToast("That slot already exists on this board!");
+    return;
+  }
+  b.slots.push({ key, defaultVibe: "pioneer", note: "Custom Event Slot" });
+  saveState();
+  renderApp();
+  showToast(`➕ Added "${key}" to ${b.name}!`);
+}
+
+function deleteActiveCustomBoard() {
+  ensurePlanBoardsInitialized();
+  const b = getActivePlanBoard();
+  if (!b || b.id === "weekly" || b.id === "christmas" || b.id === "next-week") return;
+  if (!confirm(`Delete custom board "${b.name}"? (Your saved recipes in the Recipe Box will not be deleted.)`)) return;
+  delete state.planBoards[b.id];
+  state.activePlanBoardId = "weekly";
+  saveState();
+  renderApp();
+  showToast(`🗑️ Deleted board "${b.name}".`);
+}
+
+function buildPlanTargetSelectOptionsHtml(includeTodayLabel = false) {
+  ensurePlanBoardsInitialized();
+  const activeBoard = getActivePlanBoard();
+  const activeSlots = getActivePlanSlots();
+  const todayDayKey = DAYS_OF_WEEK[new Date().getDay()]?.key || "Sunday";
+
+  const activeGroupHtml = `
+    <optgroup label="${escapeHtml(activeBoard.emoji || '📅')} ${escapeHtml(activeBoard.name)} (Active Board)">
+      ${activeSlots.map(s => `<option value="${escapeHtml(s.key)}">${escapeHtml(s.key)}${includeTodayLabel && activeBoard.id === "weekly" && s.key === todayDayKey ? " (Tonight)" : ""}</option>`).join("")}
+    </optgroup>
+  `;
+
+  const otherBoardsHtml = getAllPlanBoardsList()
+    .filter(b => b.id !== activeBoard.id)
+    .map(b => {
+      const slots = b.id === "weekly" ? DAYS_OF_WEEK : (b.slots || []);
+      return `
+        <optgroup label="${escapeHtml(b.emoji || '📋')} ${escapeHtml(b.name)}">
+          ${slots.map(s => `<option value="${escapeHtml(b.id)}::${escapeHtml(s.key)}">${escapeHtml(b.emoji || '📋')} ${escapeHtml(s.key)}</option>`).join("")}
+        </optgroup>
+      `;
+    }).join("");
+
+  return activeGroupHtml + otherBoardsHtml;
+}
+
+function getPlannedLocationsForRecipe(recipeId) {
+  ensurePlanBoardsInitialized();
+  const locations = [];
+  const activeBoard = getActivePlanBoard();
+  getActivePlanSlots().forEach(s => {
+    if (getDayRecipeIds(s.key, activeBoard.id).includes(recipeId)) {
+      locations.push(activeBoard.id === "weekly" ? s.key : `${s.key}`);
+    }
+  });
+  getAllPlanBoardsList().forEach(b => {
+    if (b.id === activeBoard.id) return;
+    const slots = b.id === "weekly" ? DAYS_OF_WEEK : (b.slots || []);
+    slots.forEach(s => {
+      if (getDayRecipeIds(s.key, b.id).includes(recipeId)) {
+        locations.push(`${b.emoji || "📋"} ${s.key}`);
+      }
+    });
+  });
+  return locations;
+}
+
 const DEFAULT_DAWN_PROFILE = {
   id: "dawn",
   name: "Dawn's Family Table",
@@ -272,6 +590,11 @@ function getFreshStateForProfile(profile) {
     groceryViewMode: "aisle",
     storeOverrides: {},
     checkedHelpers: {},
+    activePlanBoardId: "weekly",
+    planBoards: createDefaultPlanBoards(),
+    dishAssignees: {},
+    showHolidayShortlist: true,
+    isBuildingHolidayTimeline: false,
     recipeFilter: "all",
     categoryFilter: "all",
     sourceFilter: "all",
@@ -455,7 +778,12 @@ let state = {
     { id: "c1", item: "Country Crock Plant Butter (Sticks with Olive/Avocado Oil)", amount: "2 packs", aisle: "Dairy & Plant Alternatives", note: "100% DF/GF staple for Dawn's recipes" }
   ],
   checkedHelpers: {},
-  recipeFilter: "all", // all | regulars | pioneer | hse | fish | low | potato
+  activePlanBoardId: "weekly",
+  planBoards: createDefaultPlanBoards(),
+  dishAssignees: {},
+  showHolidayShortlist: true,
+  isBuildingHolidayTimeline: false,
+  recipeFilter: "all", // all | regulars | holiday | pioneer | hse | fish | low | potato
   categoryFilter: "all", // all | chicken | beef | pork | seafood | pasta | soup | salad | vegetarian
   sourceFilter: "all",
   searchQuery: "",
@@ -485,12 +813,17 @@ function applyLoadedData(parsed) {
     deletedRecipeIds: parsed.deletedRecipeIds || [],
     removedRecipesTrash: Array.isArray(parsed.removedRecipesTrash) ? parsed.removedRecipesTrash : [],
     editedRecipes: parsed.editedRecipes || {},
+    activePlanBoardId: parsed.activePlanBoardId || state.activePlanBoardId || "weekly",
+    planBoards: parsed.planBoards || state.planBoards || createDefaultPlanBoards(),
+    dishAssignees: parsed.dishAssignees || state.dishAssignees || {},
     onlineSearchResults: state.onlineSearchResults,
     isSearchingOnline: false,
     isAskingGemini: false,
+    isBuildingHolidayTimeline: false,
     editingRecipeId: null,
     showDropdownManager: false
   };
+  ensurePlanBoardsInitialized(state);
   const deletedSet = new Set(state.deletedRecipeIds);
   const baseById = new Map(baseList.map(r => [r.id, r]));
   const dawnInitialIds = new Set((window.INITIAL_RECIPES || []).map(r => r.id));
@@ -968,6 +1301,9 @@ function saveState() {
         customGroceries: state.customGroceries,
         storeOverrides: state.storeOverrides,
         checkedHelpers: state.checkedHelpers,
+        activePlanBoardId: state.activePlanBoardId || "weekly",
+        planBoards: state.planBoards || {},
+        dishAssignees: state.dishAssignees || {},
         deletedRecipeIds: state.deletedRecipeIds,
         removedRecipesTrash: state.removedRecipesTrash || [],
         editedRecipes: state.editedRecipes
@@ -1039,11 +1375,17 @@ async function syncFromServerSilently() {
 }
 
 function startFreshWeek() {
-  state.checkedGroceries = {};
-  state.checkedHelpers = {};
+  const b = getActivePlanBoard();
+  if (!state.activePlanBoardId || state.activePlanBoardId === "weekly") {
+    state.checkedGroceries = {};
+    state.checkedHelpers = {};
+  } else if (state.planBoards && state.planBoards[state.activePlanBoardId]) {
+    state.planBoards[state.activePlanBoardId].checkedGroceries = {};
+    state.planBoards[state.activePlanBoardId].checkedHelpers = {};
+  }
   saveState();
   renderApp();
-  showToast("🔄 Cleared all grocery & prep checkmarks for a fresh week!");
+  showToast(`🔄 Cleared grocery & prep checkmarks for "${b.name}"!`);
 }
 
 function togglePantryStaple(itemName) {
@@ -2885,72 +3227,86 @@ function autoPlanWeek(mode = "balanced") {
   renderApp();
 }
 
-function getDayRecipeIds(day) {
-  const val = state.weeklyPlan ? state.weeklyPlan[day] : null;
+function getDayRecipeIds(day, boardId = state.activePlanBoardId) {
+  const planMap = getBoardPlanMap(boardId);
+  const val = planMap ? planMap[day] : null;
   if (!val || val === "leftovers") return [];
   const rawList = Array.isArray(val) ? val : [val];
   return rawList.filter(id => id && id !== "leftovers" && getRecipeById(id));
 }
 
-function getDayRecipes(day) {
-  return getDayRecipeIds(day).map(id => getRecipeById(id)).filter(Boolean);
+function getDayRecipes(day, boardId = state.activePlanBoardId) {
+  return getDayRecipeIds(day, boardId).map(id => getRecipeById(id)).filter(Boolean);
 }
 
-function isDayLeftovers(day) {
-  return getDayRecipeIds(day).length === 0;
+function isDayLeftovers(day, boardId = state.activePlanBoardId) {
+  return getDayRecipeIds(day, boardId).length === 0;
 }
 
 function addDayRecipe(day, recipeId, notify = true) {
   if (!day || day === "none") return;
+  ensurePlanBoardsInitialized();
+  let targetBoardId = state.activePlanBoardId || "weekly";
+  let targetSlot = day;
+  if (String(day).includes("::")) {
+    const parts = String(day).split("::");
+    targetBoardId = parts[0];
+    targetSlot = parts.slice(1).join("::");
+  }
+  const planMap = getBoardPlanMap(targetBoardId);
   if (!recipeId || recipeId === "leftovers") {
-    state.weeklyPlan[day] = "leftovers";
+    planMap[targetSlot] = "leftovers";
     saveState();
     renderApp();
     return;
   }
-  const existing = getDayRecipeIds(day);
+  const existing = getDayRecipeIds(targetSlot, targetBoardId);
   if (!existing.includes(recipeId)) {
     existing.push(recipeId);
   }
-  state.weeklyPlan[day] = existing.length === 1 ? existing[0] : existing;
+  planMap[targetSlot] = existing.length === 1 ? existing[0] : existing;
   saveState();
   renderApp();
   if (state.activeRecipeModal) renderModal();
   if (notify) {
     const r = getRecipeById(recipeId);
     const total = existing.length;
+    const boardObj = targetBoardId === "weekly" ? { name: "This Week" } : (state.planBoards[targetBoardId] || { name: "Plan" });
+    const boardSuffix = targetBoardId !== state.activePlanBoardId ? ` (${boardObj.name})` : "";
     showToast(total > 1
-      ? `➕ Added "${r ? r.title : 'Recipe'}" to ${day} (${total} recipes on ${day}—both on Grocery List!)`
-      : `📅 Put "${r ? r.title : 'Recipe'}" on ${day} & updated Grocery List!`);
+      ? `➕ Added "${r ? r.title : 'Recipe'}" to ${targetSlot}${boardSuffix} (${total} dishes planned!)`
+      : `📅 Put "${r ? r.title : 'Recipe'}" on ${targetSlot}${boardSuffix} & updated Grocery List!`);
   }
 }
 
-function removeDayRecipe(day, recipeId = null) {
+function removeDayRecipe(day, recipeId = null, boardId = state.activePlanBoardId) {
+  const planMap = getBoardPlanMap(boardId);
   if (!recipeId) {
-    state.weeklyPlan[day] = "leftovers";
+    planMap[day] = "leftovers";
   } else {
-    const remaining = getDayRecipeIds(day).filter(id => id !== recipeId);
-    state.weeklyPlan[day] = remaining.length === 0 ? "leftovers" : (remaining.length === 1 ? remaining[0] : remaining);
+    const remaining = getDayRecipeIds(day, boardId).filter(id => id !== recipeId);
+    planMap[day] = remaining.length === 0 ? "leftovers" : (remaining.length === 1 ? remaining[0] : remaining);
   }
   saveState();
   renderApp();
   if (state.activeRecipeModal) renderModal();
 }
 
-function replaceDayRecipeAtIndex(day, idx, newRecipeId) {
+function replaceDayRecipeAtIndex(day, idx, newRecipeId, boardId = state.activePlanBoardId) {
+  const planMap = getBoardPlanMap(boardId);
   if (!newRecipeId || newRecipeId === "leftovers") {
-    const current = getDayRecipeIds(day);
+    const current = getDayRecipeIds(day, boardId);
     current.splice(idx, 1);
-    state.weeklyPlan[day] = current.length === 0 ? "leftovers" : (current.length === 1 ? current[0] : current);
+    planMap[day] = current.length === 0 ? "leftovers" : (current.length === 1 ? current[0] : current);
   } else {
-    const current = getDayRecipeIds(day);
+    const current = getDayRecipeIds(day, boardId);
     if (idx >= 0 && idx < current.length) {
       current[idx] = newRecipeId;
     } else if (!current.includes(newRecipeId)) {
       current.push(newRecipeId);
     }
     const deduped = [...new Set(current)];
-    state.weeklyPlan[day] = deduped.length === 1 ? deduped[0] : deduped;
+    planMap[day] = deduped.length === 1 ? deduped[0] : deduped;
   }
   saveState();
   renderApp();
@@ -2967,10 +3323,11 @@ function swapSingleDay(day, idx = 0) {
 }
 
 function setDayRecipe(day, recipeId) {
+  const planMap = getBoardPlanMap();
   if (!recipeId || recipeId === "leftovers") {
-    state.weeklyPlan[day] = "leftovers";
+    planMap[day] = "leftovers";
   } else {
-    state.weeklyPlan[day] = recipeId;
+    planMap[day] = recipeId;
   }
   saveState();
   renderApp();
@@ -3021,6 +3378,25 @@ function bulkSetManagerRegular(makeRegular) {
   showToast(makeRegular
     ? `❤️ Added ${selectedIds.size} recipe(s) to Regulars & Custom!`
     : `🤍 Removed ${selectedIds.size} recipe(s) from Regulars & Custom.`);
+}
+
+function bulkSetManagerHoliday(makeHoliday) {
+  const selectedIds = new Set(Object.keys(managerSelectionStore).filter(id => managerSelectionStore[id]));
+  if (selectedIds.size === 0) return;
+  if (!state.editedRecipes) state.editedRecipes = {};
+  state.recipes = state.recipes.map(r => {
+    if (!selectedIds.has(r.id)) return r;
+    const updated = { ...r, isHoliday: Boolean(makeHoliday) };
+    state.editedRecipes[r.id] = updated;
+    return updated;
+  });
+  managerSelectionStore = {};
+  saveState();
+  renderApp();
+  renderModal();
+  showToast(makeHoliday
+    ? `🎄 Tagged ${selectedIds.size} recipe(s) for Holiday & Christmas Shortlist!`
+    : `Removed Holiday tag from ${selectedIds.size} recipe(s).`);
 }
 
 function bulkRemoveManagerSelected() {
@@ -3095,8 +3471,24 @@ function toggleFamilyRegular(recipeId) {
   if (state.showDropdownManager || state.activeRecipeModal || state.editingRecipeId) renderModal();
   const isDawn = getActiveProfile().id === "dawn";
   showToast(nextVal
-    ? `❤️ Added "${r.title}" to ${isDawn ? "Dawn's Regulars & Custom" : "Family Regulars & Custom"}!`
-    : `🤍 Removed "${r.title}" from ${isDawn ? "Dawn's Regulars & Custom" : "Family Regulars & Custom"} (stays in All Recipes).`);
+    ? `❤️ Added "${r.title}" to ${isDawn ? "Dawn's Regular" : "Family Regular"}!`
+    : `🤍 Removed "${r.title}" from ${isDawn ? "Dawn's Regular" : "Family Regular"} (stays in All Recipes).`);
+}
+
+function toggleHolidayTag(recipeId) {
+  const r = getRecipeById(recipeId);
+  if (!r) return;
+  const nextVal = !r.isHoliday;
+  const updatedRecipe = { ...r, isHoliday: nextVal };
+  state.recipes = state.recipes.map(item => item.id === r.id ? updatedRecipe : item);
+  if (!state.editedRecipes) state.editedRecipes = {};
+  state.editedRecipes[r.id] = updatedRecipe;
+  saveState();
+  renderApp();
+  if (state.showDropdownManager || state.activeRecipeModal || state.editingRecipeId) renderModal();
+  showToast(nextVal
+    ? `🎄 Tagged "${r.title}" as Holiday! Ready in your Christmas Shortlist & Holiday Filter.`
+    : `Removed 🎄 Holiday tag from "${r.title}".`);
 }
 
 function saveEditedRecipe(e) {
@@ -3115,6 +3507,8 @@ function saveEditedRecipe(e) {
   const storeTagVal = storeTagEl ? storeTagEl.value.trim() : (r.storeTag || "");
   const isRegularEl = document.getElementById("edit-recipe-regular");
   const isRegular = isRegularEl ? isRegularEl.checked : Boolean(r.isFamilyRegular);
+  const isHolidayEl = document.getElementById("edit-recipe-holiday");
+  const isHoliday = isHolidayEl ? isHolidayEl.checked : Boolean(r.isHoliday);
   const hasPotato = document.getElementById("edit-recipe-potato").checked;
   const hasFish = document.getElementById("edit-recipe-fish").checked;
   const rawIngs = document.getElementById("edit-recipe-ings").value.trim();
@@ -3156,6 +3550,7 @@ function saveEditedRecipe(e) {
     storeTag: storeTagVal,
     momShoppingTip: tipVal || r.momShoppingTip,
     isFamilyRegular: isRegular,
+    isHoliday: isHoliday,
     hasPotatoSplit: hasPotato,
     hasFishSwap: hasFish,
     potatoSwapNote: hasPotato ? (r.potatoSwapNote || "Prepare Sweet Potatoes for Dawn & Mom, and regular potatoes for Husband & Grace.") : null,
@@ -3286,16 +3681,22 @@ function restoreDefaultRecipes() {
 }
 
 function toggleGroceryCheck(key) {
-  state.checkedGroceries[key] = !state.checkedGroceries[key];
+  const checkedMap = getActiveCheckedGroceriesMap();
+  checkedMap[key] = !checkedMap[key];
   saveState();
   renderApp();
 }
 
 function clearCheckedGroceries() {
-  state.checkedGroceries = {};
+  const b = getActivePlanBoard();
+  if (!state.activePlanBoardId || state.activePlanBoardId === "weekly") {
+    state.checkedGroceries = {};
+  } else if (state.planBoards && state.planBoards[state.activePlanBoardId]) {
+    state.planBoards[state.activePlanBoardId].checkedGroceries = {};
+  }
   saveState();
   renderApp();
-  showToast("Cleared all grocery checkmarks");
+  showToast(`Cleared grocery checkmarks for ${b.name}`);
 }
 
 function addCustomGroceryItem(e) {
@@ -3326,7 +3727,8 @@ function removeCustomGrocery(id) {
 }
 
 function toggleHelperCheck(key) {
-  state.checkedHelpers[key] = !state.checkedHelpers[key];
+  const helpersMap = getActiveCheckedHelpersMap();
+  helpersMap[key] = !helpersMap[key];
   saveState();
   renderApp();
 }
@@ -3541,9 +3943,11 @@ function copyStoreListToClipboard(storeName) {
   const storeGroups = buildGroceryByStore();
   const items = storeGroups[storeName] || [];
   const profile = getActiveProfile();
-  let lines = [`🏪 ${storeName.toUpperCase()} LIST — ${profile.name}`, "=========================================="];
+  const activeBoard = getActivePlanBoard();
+  const checkedMap = getActiveCheckedGroceriesMap();
+  let lines = [`🏪 ${storeName.toUpperCase()} LIST — ${profile.name} (${activeBoard.name})`, "=========================================="];
   items.forEach(g => {
-    const check = state.checkedGroceries[g.key] ? "[x]" : "[ ]";
+    const check = checkedMap[g.key] ? "[x]" : "[ ]";
     lines.push(`${check} ${g.item} — ${g.amounts.join(" + ")} [${g.aisle}]`);
   });
   navigator.clipboard.writeText(lines.join("\n")).then(() => {
@@ -3553,11 +3957,13 @@ function copyStoreListToClipboard(storeName) {
 
 function copyGroceryListToClipboard() {
   const groups = buildGroceryGroups();
-  let lines = ["🛒 MOM'S GF/DF FAMILY GROCERY LIST (Dawn, Husband, Grace & Mom)", "=================================================================="];
+  const activeBoard = getActivePlanBoard();
+  const checkedMap = getActiveCheckedGroceriesMap();
+  let lines = [`🛒 ${activeBoard.name.toUpperCase()} GROCERY LIST (Dawn, Husband, Grace & Mom)`, "=================================================================="];
   Object.keys(groups).sort().forEach(aisle => {
     lines.push(`\n📍 ${aisle.toUpperCase()}`);
     groups[aisle].forEach(g => {
-      const check = state.checkedGroceries[g.key] ? "[x]" : "[ ]";
+      const check = checkedMap[g.key] ? "[x]" : "[ ]";
       const noteStr = g.notes.length ? ` (${g.notes.join("; ")})` : "";
       lines.push(`${check} ${g.item} — ${g.amounts.join(" + ")}${noteStr}`);
     });
@@ -3569,11 +3975,12 @@ function copyGroceryListToClipboard() {
 
 function buildGroceryGroups() {
   const groups = {};
-  const plannedDays = Object.entries(state.weeklyPlan);
   const graceSwap = getGraceSwapConfig();
+  const activeSlots = getActivePlanSlots();
 
-  DAYS_OF_WEEK.forEach(d => {
+  activeSlots.forEach(d => {
     const dayRecipes = getDayRecipes(d.key);
+    const shortDayLabel = d.key.replace(/^[^\w]+/, "").trim().slice(0, 12) || d.key.slice(0, 3);
     dayRecipes.forEach(recipe => {
       recipe.ingredients.forEach(ing => {
         if (ing.isGraceSwap) {
@@ -3582,13 +3989,13 @@ function buildGroceryGroups() {
           if (!groups[aisle]) groups[aisle] = [];
           const existing = groups[aisle].find(x => x.item.toLowerCase() === graceSwap.groceryItem.toLowerCase());
           if (existing) {
-            existing.amounts.push(`${graceSwap.groceryAmount} (${d.key.slice(0, 3)})`);
+            existing.amounts.push(`${graceSwap.groceryAmount} (${shortDayLabel})`);
             if (!existing.days.includes(d.key)) existing.days.push(d.key);
           } else {
             groups[aisle].push({
               key: `${aisle}::${graceSwap.groceryItem.toLowerCase()}`,
               item: graceSwap.groceryItem,
-              amounts: [`${graceSwap.groceryAmount} (${d.key.slice(0, 3)})`],
+              amounts: [`${graceSwap.groceryAmount} (${shortDayLabel})`],
               notes: ["Configured for Grace on Salmon/Shrimp nights"],
               days: [d.key],
               isCustom: false
@@ -3601,14 +4008,14 @@ function buildGroceryGroups() {
         if (!groups[aisle]) groups[aisle] = [];
         const existing = groups[aisle].find(x => x.item.toLowerCase() === ing.item.toLowerCase());
         if (existing) {
-          existing.amounts.push(`${ing.amount} (${d.key.slice(0, 3)})`);
+          existing.amounts.push(`${ing.amount} (${shortDayLabel})`);
           if (ing.note && !existing.notes.includes(ing.note)) existing.notes.push(ing.note);
           if (!existing.days.includes(d.key)) existing.days.push(d.key);
         } else {
           groups[aisle].push({
             key: `${aisle}::${ing.item.toLowerCase()}`,
             item: ing.item,
-            amounts: [`${ing.amount} (${d.key.slice(0, 3)})`],
+            amounts: [`${ing.amount} (${shortDayLabel})`],
             notes: ing.note ? [ing.note] : [],
             days: [d.key],
             isCustom: false
@@ -3744,7 +4151,81 @@ function renderFamilyConfigBar() {
   `;
 }
 
+async function buildHolidayGamePlan() {
+  ensurePlanBoardsInitialized();
+  const activeBoard = getActivePlanBoard();
+  const activeSlots = getActivePlanSlots();
+  const plannedDishes = [];
+
+  activeSlots.forEach(s => {
+    getDayRecipes(s.key).forEach(r => {
+      plannedDishes.push({
+        slot: s.key,
+        title: r.title,
+        prepTime: r.prepTime || "15 min",
+        cookTime: r.cookTime || "25 min",
+        chefAssignee: getDishAssignee(s.key, r.id),
+        ingredients: (r.ingredients || []).slice(0, 12).map(i => `${i.amount ? i.amount + " " : ""}${i.item}`),
+        steps: (r.steps || []).slice(0, 5)
+      });
+    });
+  });
+
+  if (plannedDishes.length === 0) {
+    showToast("Assign at least 1 dish to a slot on this plan first!");
+    return;
+  }
+
+  state.isBuildingHolidayTimeline = true;
+  renderApp();
+  showToast(`⏰ Gemini is building your Master Cooking & Oven Game Plan for ${plannedDishes.length} dish(es)...`);
+
+  try {
+    const res = await fetch(`${API_BASE}/api/holiday-timeline`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        boardName: activeBoard.name,
+        profileName: getActiveProfile().name,
+        dishes: plannedDishes
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data || !data.ok || !data.timeline) {
+      throw new Error((data && data.error) || "Could not generate timeline.");
+    }
+    if (!state.activePlanBoardId || state.activePlanBoardId === "weekly") {
+      state.weeklyTimeline = data.timeline;
+    } else if (state.planBoards[state.activePlanBoardId]) {
+      state.planBoards[state.activePlanBoardId].timeline = data.timeline;
+    }
+    saveState();
+    showToast("✨ Master Holiday Cooking Timeline & Oven Schedule ready!");
+  } catch (err) {
+    showToast("⚠️ " + (err.message || "Could not build timeline right now."));
+  } finally {
+    state.isBuildingHolidayTimeline = false;
+    renderApp();
+  }
+}
+
+function clearHolidayGamePlan() {
+  if (!state.activePlanBoardId || state.activePlanBoardId === "weekly") {
+    state.weeklyTimeline = null;
+  } else if (state.planBoards && state.planBoards[state.activePlanBoardId]) {
+    state.planBoards[state.activePlanBoardId].timeline = null;
+  }
+  saveState();
+  renderApp();
+}
+
 function renderPlannerView() {
+  ensurePlanBoardsInitialized();
+  const activeBoard = getActivePlanBoard();
+  const activeSlots = getActivePlanSlots();
+  const allBoards = getAllPlanBoardsList();
+  const isHolidayBoard = Boolean(activeBoard.isHolidayBoard || activeBoard.id === "christmas");
+
   let plannedCount = 0;
   let potatoSplitCount = 0;
   let fishSwapCount = 0;
@@ -3753,7 +4234,7 @@ function renderPlannerView() {
   const graceSwap = getGraceSwapConfig();
   const seasoningConfig = getSeafoodSeasoningConfig();
 
-  DAYS_OF_WEEK.forEach(d => {
+  activeSlots.forEach(d => {
     const dayRecipes = getDayRecipes(d.key);
     dayRecipes.forEach(r => {
       plannedCount++;
@@ -3763,29 +4244,35 @@ function renderPlannerView() {
     });
   });
 
-  const dayCardsHtml = DAYS_OF_WEEK.map(d => {
+  const holidayRecipes = state.recipes.filter(r => r.isHoliday);
+
+  const dayCardsHtml = activeSlots.map(d => {
     const dayRecipes = getDayRecipes(d.key);
     const isLeftovers = dayRecipes.length === 0;
     const primaryRecipe = dayRecipes[0] || null;
+    const escapedKey = d.key.replace(/'/g, "\\'");
 
     if (isLeftovers) {
+      const sortedPool = isHolidayBoard
+        ? [...state.recipes].sort((a, b) => (b.isHoliday ? 1 : 0) - (a.isHoliday ? 1 : 0))
+        : state.recipes;
       const emptyOptionsHtml = [
-        `<option value="leftovers" selected>🥡 Leftovers / Take-a-Break Night (Zero Cooking!)</option>`,
-        ...state.recipes.map(r => `<option value="${r.id}">${r.title} (${r.energyLabel})</option>`)
+        `<option value="leftovers" selected>${isHolidayBoard ? "🎄 No Dish Assigned Yet — Pick a Recipe Below..." : "🥡 Leftovers / Take-a-Break Night (Zero Cooking!)"}</option>`,
+        ...sortedPool.map(r => `<option value="${r.id}">${r.isHoliday ? "🎄 " : ""}${r.title} (${r.energyLabel})</option>`)
       ].join("");
       return `
-        <div class="bg-white rounded-2xl border-2 border-dashed border-stone-300 p-5 shadow-sm flex flex-col justify-between">
+        <div class="bg-white rounded-2xl border-2 border-dashed ${isHolidayBoard ? "border-emerald-300/80" : "border-stone-300"} p-5 shadow-sm flex flex-col justify-between">
           <div>
             <div class="flex items-center justify-between gap-2 mb-2">
-              <span class="px-3 py-1 rounded-full bg-stone-100 text-stone-800 font-bold text-sm">${d.key}</span>
-              <span class="text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">🧘‍♀️ Dawn's Night Off Cooking</span>
+              <span class="px-3 py-1 rounded-full ${isHolidayBoard ? "bg-emerald-900 text-white" : "bg-stone-100 text-stone-800"} font-bold text-sm">${d.key}</span>
+              <span class="text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">${isHolidayBoard ? (d.note || "Holiday Menu Slot") : "🧘‍♀️ Dawn's Night Off Cooking"}</span>
             </div>
-            <h3 class="text-lg font-bold text-stone-800 mt-2">🥡 Family Leftover Buffet or Takeout Night</h3>
-            <p class="text-sm text-stone-600 mt-1">Zero prep, zero dishes! Warm up earlier portions so Dawn can focus on schoolwork or relax.</p>
+            <h3 class="text-lg font-bold text-stone-800 mt-2">${isHolidayBoard ? "🍽️ Ready for Holiday Dishes" : "🥡 Family Leftover Buffet or Takeout Night"}</h3>
+            <p class="text-sm text-stone-600 mt-1">${isHolidayBoard ? "Pick a dish from your Holiday Shortlist above or choose any recipe from the dropdown below. You can stack multiple mains, sides & desserts on this slot!" : "Zero prep, zero dishes! Warm up earlier portions so Dawn can focus on schoolwork or relax."}</p>
           </div>
           <div class="mt-4 pt-3 border-t border-stone-100">
-            <label class="block text-xs font-semibold text-stone-500 uppercase tracking-wider mb-1">Choose ${d.key}'s Dinner:</label>
-            <select onchange="addDayRecipe('${d.key}', this.value)" class="w-full text-sm rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
+            <label class="block text-xs font-semibold text-stone-500 uppercase tracking-wider mb-1">Add Dish to ${d.key}:</label>
+            <select onchange="addDayRecipe('${escapedKey}', this.value)" class="w-full text-sm rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
               ${emptyOptionsHtml}
             </select>
           </div>
@@ -3799,29 +4286,34 @@ function renderPlannerView() {
       ? "border-rose-300 ring-1 ring-rose-100"
       : "border-stone-200";
 
-    const scheduledBlocksHtml = dayRecipes.map((recipe, idx) => `
+    const scheduledBlocksHtml = dayRecipes.map((recipe, idx) => {
+      const currentChef = getDishAssignee(d.key, recipe.id);
+      return `
       <div class="${idx > 0 ? "mt-4 pt-4 border-t-2 border-dashed border-stone-200" : ""}">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div class="flex items-center gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
             ${dayRecipes.length > 1 ? `<span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Dish ${idx + 1} of ${dayRecipes.length}</span>` : ""}
             <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full ${
               recipe.energy === "low" ? "bg-emerald-100 text-emerald-800" :
               recipe.isPioneerWoman ? "bg-[#fdf4f0] text-[#33415C]" :
               recipe.isHowSweetEats ? "bg-rose-100 text-rose-900" : "bg-sky-100 text-sky-800"
             }">${recipe.energyLabel}</span>
+            <select onchange="setDishAssignee('${escapedKey}', '${recipe.id}', this.value)" title="Who is making or bringing this dish?" class="text-[11px] font-extrabold rounded-full border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#33415C] px-2.5 py-0.5 cursor-pointer">
+              ${HOUSEHOLD_CHEF_CHOICES.map(ch => `<option value="${escapeHtml(ch)}" ${currentChef === ch ? "selected" : ""}>${escapeHtml(ch)}</option>`).join("")}
+            </select>
           </div>
           <div class="flex flex-wrap items-center gap-2 mt-1">
             <button onclick="openCookMode('${recipe.id}')" title="Start distraction-free Cook Mode" class="text-xs sm:text-sm bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-950 font-bold px-3.5 py-2 min-h-[38px] rounded-xl shadow-2xs transition flex items-center gap-1">
               👩‍🍳 Cook
             </button>
-            <button onclick="swapSingleDay('${d.key}', ${idx})" title="Pick a different random meal" class="text-xs sm:text-sm bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 font-semibold px-3.5 py-2 min-h-[38px] rounded-xl shadow-2xs transition flex items-center gap-1">
+            <button onclick="swapSingleDay('${escapedKey}', ${idx})" title="Pick a different random meal" class="text-xs sm:text-sm bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 font-semibold px-3.5 py-2 min-h-[38px] rounded-xl shadow-2xs transition flex items-center gap-1">
               🎲 Random Swap
             </button>
             <button onclick="openRecipeModal('${recipe.id}')" class="text-xs sm:text-sm bg-[#B85028] hover:bg-[#33415C] text-white font-bold px-4 py-2 min-h-[38px] rounded-xl shadow-2xs transition flex items-center gap-1">
               📖 Recipe
             </button>
             ${dayRecipes.length > 1 ? `
-              <button onclick="removeDayRecipe('${d.key}', '${recipe.id}'); showToast('Removed Dish ${idx + 1} from ${d.key} (stays in Recipe Box).')" title="Remove only this dish from ${d.key}" class="text-xs sm:text-sm bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 font-bold px-3 py-2 min-h-[38px] rounded-xl transition">
+              <button onclick="removeDayRecipe('${escapedKey}', '${recipe.id}'); showToast('Removed Dish ${idx + 1} from ${escapedKey} (stays in Recipe Box).')" title="Remove only this dish from ${d.key}" class="text-xs sm:text-sm bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 font-bold px-3 py-2 min-h-[38px] rounded-xl transition">
                 ✕ Remove
               </button>
             ` : ""}
@@ -3829,7 +4321,7 @@ function renderPlannerView() {
         </div>
 
         <h3 onclick="openRecipeModal('${recipe.id}')" class="text-lg font-bold text-stone-900 cursor-pointer hover:text-[#B85028] transition leading-snug">
-          ${recipe.title}
+          ${recipe.isHoliday ? "🎄 " : ""}${recipe.title}
         </h3>
         <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500 mt-1 mb-2.5">
           <span>🔪 Prep: <strong class="text-stone-700">${recipe.prepTime}</strong></span>
@@ -3880,16 +4372,20 @@ function renderPlannerView() {
           </div>
         ` : ""}
       </div>
-    `).join("");
+    `;
+    }).join("");
 
     const currentIds = dayRecipes.map(r => r.id);
+    const sortedPool = isHolidayBoard
+      ? [...state.recipes].sort((a, b) => (b.isHoliday ? 1 : 0) - (a.isHoliday ? 1 : 0))
+      : state.recipes;
     const replaceOptionsHtml = [
-      `<option value="leftovers">🥡 Switch ${d.key} to Leftovers / Night Off</option>`,
-      ...state.recipes.map(r => `<option value="${r.id}" ${r.id === primaryRecipe.id ? "selected" : ""}>${r.title} (${r.energyLabel})</option>`)
+      `<option value="leftovers">🥡 Clear ${d.key}</option>`,
+      ...sortedPool.map(r => `<option value="${r.id}" ${r.id === primaryRecipe.id ? "selected" : ""}>${r.isHoliday ? "🎄 " : ""}${r.title} (${r.energyLabel})</option>`)
     ].join("");
     const addExtraOptionsHtml = [
-      `<option value="" selected>➕ Add 2nd Recipe / Side Dish to ${d.key}...</option>`,
-      ...state.recipes.filter(r => !currentIds.includes(r.id)).map(r => `<option value="${r.id}">+ ${r.title}</option>`)
+      `<option value="" selected>➕ Add Another Dish / Side / Dessert to ${d.key}...</option>`,
+      ...sortedPool.filter(r => !currentIds.includes(r.id)).map(r => `<option value="${r.id}">+ ${r.isHoliday ? "🎄 " : ""}${r.title}</option>`)
     ].join("");
 
     return `
@@ -3897,24 +4393,24 @@ function renderPlannerView() {
         <div>
           <div class="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-stone-100">
             <div class="flex items-center gap-2">
-              <span class="px-3 py-1 rounded-full bg-[#33415C] text-slate-50 font-bold text-sm">${d.key}</span>
-              ${dayRecipes.length > 1 ? `<span class="text-xs font-extrabold bg-emerald-100 text-emerald-900 px-2.5 py-0.5 rounded-full">🍽️ ${dayRecipes.length} Recipes Planned</span>` : ""}
+              <span class="px-3 py-1 rounded-full ${isHolidayBoard ? "bg-emerald-900" : "bg-[#33415C]"} text-slate-50 font-bold text-sm">${d.key}</span>
+              ${dayRecipes.length > 1 ? `<span class="text-xs font-extrabold bg-emerald-100 text-emerald-900 px-2.5 py-0.5 rounded-full">🍽️ ${dayRecipes.length} Dishes Planned</span>` : ""}
             </div>
-            <button onclick="removeDayRecipe('${d.key}'); showToast('Cleared ${d.key} to Leftovers / Night Off.')" class="text-[11px] font-bold text-stone-400 hover:text-red-700">Clear ${d.key}</button>
+            <button onclick="removeDayRecipe('${escapedKey}'); showToast('Cleared ${escapedKey}.')" class="text-[11px] font-bold text-stone-400 hover:text-red-700">Clear</button>
           </div>
           ${scheduledBlocksHtml}
         </div>
 
         <div class="mt-4 pt-3 border-t border-stone-100 space-y-2">
           <div>
-            <label class="block text-[10px] font-bold text-emerald-800 uppercase tracking-wider mb-1">➕ Make 2+ Recipes on ${d.key} (Combines on Grocery List):</label>
-            <select onchange="if(this.value){ addDayRecipe('${d.key}', this.value); this.value=''; }" class="w-full text-xs font-semibold rounded-xl border border-emerald-300 bg-emerald-50/60 px-2.5 py-2 text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-600">
+            <label class="block text-[10px] font-bold text-emerald-800 uppercase tracking-wider mb-1">➕ Make 2+ Dishes on ${d.key} (Combines on Grocery List):</label>
+            <select onchange="if(this.value){ addDayRecipe('${escapedKey}', this.value); this.value=''; }" class="w-full text-xs font-semibold rounded-xl border border-emerald-300 bg-emerald-50/60 px-2.5 py-2 text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-600">
               ${addExtraOptionsHtml}
             </select>
           </div>
           <div>
-            <label class="block text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-1">Or Replace Main Dish on ${d.key}:</label>
-            <select onchange="replaceDayRecipeAtIndex('${d.key}', 0, this.value)" class="w-full text-xs rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-stone-700 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
+            <label class="block text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-1">Or Replace First Dish on ${d.key}:</label>
+            <select onchange="replaceDayRecipeAtIndex('${escapedKey}', 0, this.value)" class="w-full text-xs rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-stone-700 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
               ${replaceOptionsHtml}
             </select>
           </div>
@@ -3938,14 +4434,137 @@ function renderPlannerView() {
   if (d.nutFree) dietLabels.push("Nut-Free");
   if (d.lowCarb) dietLabels.push("Low-Carb");
 
+  const boardSwitcherPillsHtml = allBoards.map(b => {
+    const isActive = b.id === activeBoard.id;
+    const isXmas = b.id === "christmas" || b.isHolidayBoard;
+    return `
+      <button type="button" onclick="switchPlanBoard('${escapeHtml(b.id)}')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition flex items-center gap-1 ${
+        isActive
+          ? (isXmas ? "bg-emerald-600 border-emerald-400 text-white shadow-xs" : "bg-white text-[#33415C] border-white shadow-xs")
+          : (isXmas ? "bg-emerald-950/60 hover:bg-emerald-800/80 text-emerald-200 border-emerald-500/40" : "bg-white/10 hover:bg-white/20 text-slate-200 border-white/15")
+      }">
+        <span>${b.emoji || "📋"}</span>
+        <span>${escapeHtml(b.name)}</span>
+        ${b.id === "christmas" && holidayRecipes.length > 0 ? `<span class="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20">${holidayRecipes.length}</span>` : ""}
+      </button>
+    `;
+  }).join("");
+
+  // Collapsible Holiday Shortlist / Contenders Tray (shown on Holiday Boards or when recipes are tagged 🎄 Holiday)
+  const showShortlistTray = isHolidayBoard || holidayRecipes.length > 0;
+  const shortlistTrayHtml = showShortlistTray ? `
+    <div class="bg-gradient-to-r from-emerald-950 via-emerald-900 to-[#33415C] text-white rounded-2xl p-4 mb-4 shadow-sm border border-emerald-700/60">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-500 text-stone-950">🎄 Holiday Shortlist & Contenders (${holidayRecipes.length})</span>
+          <span class="text-xs text-emerald-100">
+            ${holidayRecipes.length > 0
+              ? "Recipes tagged 🎄 Holiday wait here until you assign your winners to a day/slot below (only assigned dishes go to the Grocery List!)."
+              : "Tap 🎄 + Holiday on any recipe in your Recipe Box to collect your Christmas contenders here!"}
+          </span>
+        </div>
+        <div class="flex items-center gap-2">
+          ${activeBoard.id !== "christmas" ? `
+            <button type="button" onclick="switchPlanBoard('christmas')" class="text-xs font-extrabold bg-emerald-500 hover:bg-emerald-400 text-stone-950 px-3 py-1.5 rounded-xl transition">
+              🎄 Open Christmas Plan →
+            </button>
+          ` : `
+            <button type="button" onclick="addCustomSlotToActiveBoard()" class="text-xs font-bold bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 rounded-xl border border-white/20 transition">
+              ➕ Add Holiday Slot
+            </button>
+          `}
+          <button type="button" onclick="state.showHolidayShortlist = !state.showHolidayShortlist; renderApp();" class="text-xs font-bold bg-white/10 hover:bg-white/20 text-emerald-100 px-3 py-1.5 rounded-xl border border-white/15">
+            ${state.showHolidayShortlist ? "Hide Tray ▲" : "Show Contenders ▼"}
+          </button>
+        </div>
+      </div>
+
+      ${state.showHolidayShortlist ? (
+        holidayRecipes.length === 0 ? `
+          <div class="mt-3 pt-3 border-t border-white/15 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-100">
+            <span>No recipes tagged 🎄 Holiday yet. Go to <strong>📚 Recipes</strong> and tap <strong>🎄 + Holiday</strong> on any dishes Dawn is considering!</span>
+            <button type="button" onclick="switchTab('converter')" class="bg-white text-emerald-950 font-extrabold px-3.5 py-1.5 rounded-xl">📚 Browse Recipe Box →</button>
+          </div>
+        ` : `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 mt-3 pt-3 border-t border-white/15">
+            ${holidayRecipes.map(hr => {
+              const targetSlots = isHolidayBoard ? activeSlots : (state.planBoards?.christmas?.slots || DEFAULT_CHRISTMAS_SLOTS);
+              const targetBoardId = isHolidayBoard ? activeBoard.id : "christmas";
+              const assignedOn = targetSlots.filter(s => getDayRecipeIds(s.key, targetBoardId).includes(hr.id)).map(s => s.key);
+              return `
+                <div class="bg-white/95 text-stone-900 rounded-xl p-3 border border-emerald-200 flex flex-col justify-between gap-2">
+                  <div>
+                    <div class="flex items-start justify-between gap-2">
+                      <button type="button" onclick="openRecipeModal('${hr.id}')" class="text-left font-extrabold text-xs sm:text-sm text-[#33415C] hover:text-[#B85028] leading-snug">${hr.title}</button>
+                      <button type="button" onclick="toggleHolidayTag('${hr.id}')" title="Remove from Holiday Shortlist" class="text-[11px] text-stone-400 hover:text-red-600 font-bold px-1">✕</button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-stone-500">
+                      <span>⏱️ ${hr.prepTime}</span>
+                      ${assignedOn.length > 0
+                        ? `<span class="bg-emerald-100 text-emerald-900 font-extrabold px-2 py-0.5 rounded-full">✓ On ${assignedOn.join(", ")}</span>`
+                        : `<span class="bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded-full">📌 Contender (Not in Grocery List yet)</span>`
+                      }
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5 pt-1 border-t border-stone-100">
+                    <select onchange="if(this.value){ addDayRecipe(this.value, '${hr.id}'); this.value=''; }" class="flex-1 text-xs font-bold rounded-lg border border-emerald-300 bg-emerald-50/70 px-2 py-1.5 text-emerald-950">
+                      <option value="">+ Assign to ${isHolidayBoard ? activeBoard.name : "Christmas"} Slot...</option>
+                      ${targetSlots.map(s => `<option value="${escapeHtml(targetBoardId + "::" + s.key)}">${escapeHtml(s.key)}${getDayRecipeIds(s.key, targetBoardId).includes(hr.id) ? " (✓ Added)" : ""}</option>`).join("")}
+                    </select>
+                    <button type="button" onclick="openRecipeModal('${hr.id}')" class="text-xs font-bold bg-stone-100 hover:bg-stone-200 text-stone-700 px-2.5 py-1.5 rounded-lg">View</button>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `
+      ) : ""}
+    </div>
+  ` : "";
+
+  const activeTimeline = activeBoard.timeline;
+  const timelineCardHtml = activeTimeline ? `
+    <div class="bg-white rounded-3xl border-2 border-[#B85028] p-5 mb-5 shadow-md">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-200">
+        <div>
+          <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#B85028]">⏰ Master Holiday Cooking & Oven Coordinator</span>
+          <h3 class="text-lg sm:text-xl font-extrabold text-[#33415C] mt-1">${escapeHtml(activeTimeline.title || `${activeBoard.name} Reverse Countdown Game Plan`)}</h3>
+          ${activeTimeline.ovenStrategy ? `<p class="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5 mt-1.5">🔥 <strong>Oven & Temp Strategy:</strong> ${escapeHtml(activeTimeline.ovenStrategy)}</p>` : ""}
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="window.print()" class="text-xs font-bold bg-stone-100 hover:bg-stone-200 text-stone-800 px-3 py-1.5 rounded-xl">🖨️ Print Schedule</button>
+          <button type="button" onclick="buildHolidayGamePlan()" class="text-xs font-bold bg-[#fdf4f0] hover:bg-amber-100 text-[#B85028] px-3 py-1.5 rounded-xl">↻ Rebuild</button>
+          <button type="button" onclick="clearHolidayGamePlan()" class="text-xs font-bold text-stone-400 hover:text-red-600 px-2 py-1.5">✕ Close</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5 mt-4">
+        ${(activeTimeline.phases || []).map(phase => `
+          <div class="bg-slate-50 rounded-2xl border border-slate-200 p-3.5">
+            <div class="font-extrabold text-xs sm:text-sm text-[#33415C] pb-2 mb-2 border-b border-slate-200">${escapeHtml(phase.phaseTitle || "Prep Window")}</div>
+            <ul class="space-y-2 text-xs text-stone-700">
+              ${(phase.tasks || []).map(t => `
+                <li class="bg-white rounded-xl p-2.5 border border-stone-200/80 shadow-2xs">
+                  <div class="font-bold text-[#B85028]">${escapeHtml(t.dish || "Kitchen Task")}${t.who ? ` <span class="text-[#33415C]">(${escapeHtml(t.who)})</span>` : ""}</div>
+                  <div class="mt-0.5 leading-relaxed">${escapeHtml(t.instruction || "")}</div>
+                </li>
+              `).join("")}
+            </ul>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+  ` : "";
+
   return `
-    <!-- Minimal Compact Action & Summary Bar -->
-    <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm">
+    <!-- Minimal Compact Action & Summary Bar with Menu Board Switcher -->
+    <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm space-y-2.5">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
-          <h2 class="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">${isDawn ? "Weekly Dinner Plan" : `${profile.name} Plan`}</h2>
+          <h2 class="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">
+            ${activeBoard.emoji || "📅"} ${activeBoard.id === "weekly" ? (isDawn ? "Weekly Dinner Plan" : `${profile.name} Plan`) : escapeHtml(activeBoard.name)}
+          </h2>
           <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-            <span class="bg-white/10 px-2.5 py-0.5 rounded-full">📅 <strong>${plannedCount}</strong> Dinners</span>
+            <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🍽️ <strong>${plannedCount}</strong> Dishes</span>
             ${isDawn || d.seafoodSwapBar ? `
               <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🐟 <strong>${fishSwapCount}</strong> Seafood</span>
               <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🍠 <strong>${potatoSplitCount}</strong> Potato Splits</span>
@@ -3956,25 +4575,51 @@ function renderPlannerView() {
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-          <button onclick="autoPlanWeek('family-regulars')" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
-            ❤️ ${isDawn ? "Regulars Week" : "Favorites Week"}
+          <button type="button" onclick="buildHolidayGamePlan()" ${state.isBuildingHolidayTimeline ? "disabled" : ""} title="Have Gemini coordinate oven temperatures, make-ahead steps, and countdown timing for all dishes on this board!" class="bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-stone-950 font-extrabold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
+            ${state.isBuildingHolidayTimeline ? "⏳ Building Game Plan..." : "⏰ Build Cooking Game Plan"}
           </button>
-          <button onclick="autoPlanWeek('exam-week')" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
-            ⚡ ${isDawn ? "Busy Week" : "Quick Week"}
-          </button>
+          ${activeBoard.id === "weekly" || !isHolidayBoard ? `
+            <button onclick="autoPlanWeek('family-regulars')" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
+              ❤️ ${isDawn ? "Regulars Week" : "Favorites Week"}
+            </button>
+            <button onclick="autoPlanWeek('exam-week')" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
+              ⚡ ${isDawn ? "Busy Week" : "Quick Week"}
+            </button>
+          ` : `
+            <button onclick="addCustomSlotToActiveBoard()" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
+              ➕ Add Slot / Day
+            </button>
+          `}
           <button onclick="openDropdownManager()" class="bg-white/15 hover:bg-white/25 text-white font-semibold text-xs px-3 py-1.5 rounded-xl border border-white/20 transition flex items-center gap-1">
             📋 Edit List (${state.recipes.length})
           </button>
-          <button onclick="startFreshWeek()" title="Clear grocery & prep checkmarks for a fresh week" class="bg-white/10 hover:bg-white/20 text-white font-semibold text-xs px-2.5 py-1.5 rounded-xl border border-white/15 transition flex items-center gap-1">
-            🔄 Fresh Week
+          <button onclick="startFreshWeek()" title="Clear grocery & prep checkmarks for this board" class="bg-white/10 hover:bg-white/20 text-white font-semibold text-xs px-2.5 py-1.5 rounded-xl border border-white/15 transition flex items-center gap-1">
+            🔄 Fresh List
           </button>
         </div>
       </div>
+
+      <!-- Menu Boards Switcher Row (Separate Plans for This Week, Christmas, Next Week, or Custom Events!) -->
+      <div class="pt-2 border-t border-white/15 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[11px] font-extrabold uppercase tracking-wider text-slate-300 mr-1">📋 Menu Boards:</span>
+          ${boardSwitcherPillsHtml}
+          <button type="button" onclick="createNewPlanBoard()" class="text-xs font-bold px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-amber-300/30 transition">
+            + New Event Board
+          </button>
+          ${activeBoard.id !== "weekly" && activeBoard.id !== "christmas" && activeBoard.id !== "next-week" ? `
+            <button type="button" onclick="deleteActiveCustomBoard()" class="text-[11px] font-bold text-red-300 hover:text-red-100 px-2 py-1">🗑️ Delete Board</button>
+          ` : ""}
+        </div>
+        <span class="text-[11px] text-slate-300 hidden xl:inline">Switching boards switches your 🛒 Grocery List & 🤝 Prep Tasks automatically!</span>
+      </div>
     </div>
 
+    ${shortlistTrayHtml}
+    ${timelineCardHtml}
     ${renderFamilyConfigBar()}
 
-    <!-- 7-Day Grid -->
+    <!-- Plan Slots Grid -->
     <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
       ${dayCardsHtml}
     </div>
@@ -4009,8 +4654,11 @@ function renderGroceryView() {
     ? stores.filter(s => activeGroups[s] && activeGroups[s].length).concat(Object.keys(activeGroups).filter(k => !stores.includes(k)))
     : Object.keys(activeGroups).sort();
 
+  const activeBoard = getActivePlanBoard();
+  const activeSlots = getActivePlanSlots();
+  const checkedMap = getActiveCheckedGroceriesMap();
   const safetyTips = [];
-  DAYS_OF_WEEK.forEach(d => {
+  activeSlots.forEach(d => {
     getDayRecipes(d.key).forEach(r => {
       if (r && r.momShoppingTip) {
         safetyTips.push({ day: d.key, title: r.title, tip: r.momShoppingTip });
@@ -4034,7 +4682,7 @@ function renderGroceryView() {
         </div>
         <ul class="space-y-2">
           ${items.map(g => {
-            const checked = !!state.checkedGroceries[g.key];
+            const checked = !!checkedMap[g.key];
             const itemAisle = g.aisle || groupName;
             const assignedStore = getStoreForGroceryItem(g.item, itemAisle);
             const escapedItem = g.item.replace(/'/g, "\\'");
@@ -4108,8 +4756,11 @@ function renderGroceryView() {
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
           <h2 class="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">
-            🛒 ${isDawn ? "Grocery List" : `${profile.name} Grocery List`}
+            🛒 ${activeBoard.id === "weekly" ? (isDawn ? "Grocery List" : `${profile.name} Grocery List`) : `${activeBoard.emoji || "🎄"} ${activeBoard.name} Grocery List`}
           </h2>
+          <select onchange="switchPlanBoard(this.value)" title="Switch which Menu Board's Grocery List you are viewing" class="text-xs font-extrabold rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 px-2.5 py-1 cursor-pointer">
+            ${getAllPlanBoardsList().map(b => `<option value="${escapeHtml(b.id)}" class="text-stone-900" ${b.id === activeBoard.id ? "selected" : ""}>${escapeHtml(b.emoji || "📋")} ${escapeHtml(b.name)}</option>`).join("")}
+          </select>
           <span class="bg-white/10 px-2.5 py-0.5 rounded-full text-[11px] font-semibold text-slate-200">🏪 ${stores.join(", ")}</span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -4208,35 +4859,42 @@ function renderGroceryView() {
 }
 
 function renderHelpersView() {
-  const rowsHtml = DAYS_OF_WEEK.map(d => {
+  const activeBoard = getActivePlanBoard();
+  const activeSlots = getActivePlanSlots();
+  const helpersMap = getActiveCheckedHelpersMap();
+  const rowsHtml = activeSlots.map(d => {
     const dayRecipes = getDayRecipes(d.key);
     if (dayRecipes.length === 0) {
       return `
         <div class="bg-white rounded-2xl border border-stone-200 p-4 flex items-center justify-between">
           <div>
             <span class="font-bold text-stone-800">${d.key}:</span>
-            <span class="text-sm text-stone-500 ml-2">🥡 Leftovers / Night Off — No prep needed!</span>
+            <span class="text-sm text-stone-500 ml-2">🥡 No dishes scheduled — No prep needed!</span>
           </div>
         </div>
       `;
     }
 
-    return dayRecipes.map((r, rIdx) => `
+    return dayRecipes.map((r, rIdx) => {
+      const dishChef = getDishAssignee(d.key, r.id);
+      return `
       <div class="bg-white rounded-2xl border border-slate-300 border-l-4 border-l-[#33415C] p-5 shadow-sm">
         <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-stone-100">
-          <div>
-            <span class="px-2.5 py-1 rounded-full bg-[#33415C] text-white text-xs font-bold mr-2">${d.key}${dayRecipes.length > 1 ? ` (#${rIdx + 1})` : ""}</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2.5 py-1 rounded-full bg-[#33415C] text-white text-xs font-bold">${d.key}${dayRecipes.length > 1 ? ` (#${rIdx + 1})` : ""}</span>
             <strong class="text-stone-900 text-base">${r.title}</strong>
+            <span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-950">Chef: ${escapeHtml(dishChef)}</span>
           </div>
           <span class="text-xs font-semibold text-stone-500">${r.energyLabel}</span>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
           ${r.helperTasks.map((ht, idx) => {
             const checkKey = `${d.key}::${r.id}::${idx}`;
-            const isDone = !!(state.checkedHelpers[checkKey] || state.checkedHelpers[`${d.key}::${idx}`]);
+            const isDone = !!(helpersMap[checkKey] || helpersMap[`${d.key}::${idx}`]);
+            const escapedCheckKey = checkKey.replace(/'/g, "\\'");
             return `
               <label class="flex items-start gap-3 p-3 rounded-xl border ${isDone ? "bg-emerald-50/50 border-emerald-200 opacity-60" : "bg-stone-50 border-stone-200"} cursor-pointer hover:border-[#B85028] transition">
-                <input type="checkbox" ${isDone ? "checked" : ""} onchange="toggleHelperCheck('${checkKey}')" class="mt-1 w-4 h-4 rounded text-emerald-700" />
+                <input type="checkbox" ${isDone ? "checked" : ""} onchange="toggleHelperCheck('${escapedCheckKey}')" class="mt-1 w-4 h-4 rounded text-emerald-700" />
                 <div class="text-xs">
                   <span class="inline-block font-bold px-2 py-0.5 rounded bg-[#fdf4f0] text-[#33415C] mb-1">👤 ${ht.assignee}</span>
                   <p class="text-stone-800 text-sm font-medium ${isDone ? "line-through" : ""}">${ht.task}</p>
@@ -4246,18 +4904,22 @@ function renderHelpersView() {
           }).join("")}
         </div>
       </div>
-    `).join("");
+    `;
+    }).join("");
   }).join("");
 
   return `
     <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
-          <h2 class="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">🤝 Family Prep Tasks</h2>
+          <h2 class="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">🤝 Family Prep Tasks (${escapeHtml(activeBoard.name)})</h2>
+          <select onchange="switchPlanBoard(this.value)" class="text-xs font-extrabold rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 px-2.5 py-1 cursor-pointer">
+            ${getAllPlanBoardsList().map(b => `<option value="${escapeHtml(b.id)}" class="text-stone-900" ${b.id === activeBoard.id ? "selected" : ""}>${escapeHtml(b.emoji || "📋")} ${escapeHtml(b.name)}</option>`).join("")}
+          </select>
           <span class="bg-white/10 px-2.5 py-0.5 rounded-full text-[11px] font-semibold">⚡ 10-Min Early Prep</span>
         </div>
         <p class="text-xs text-slate-200">
-          Quick daytime prep steps so dinner practically cooks itself at 5:30 PM.
+          Quick daytime prep steps so meals practically cook themselves.
         </p>
       </div>
     </div>
@@ -4297,7 +4959,7 @@ function updateRecipeSearchQuery(val) {
 function renderOnlineSearchView() {
   const profile = getActiveProfile();
   const todayDayKey = DAYS_OF_WEEK[new Date().getDay()]?.key || "Sunday";
-  const dayOptionsHtml = DAYS_OF_WEEK.map(d => `<option value="${d.key}">${d.key}${d.key === todayDayKey ? " (Tonight)" : ""}</option>`).join("");
+  const dayOptionsHtml = buildPlanTargetSelectOptionsHtml(true);
 
   const searchResultsHtml = state.onlineSearchResults.map((res, idx) => `
     <div class="bg-white rounded-2xl p-4 border border-stone-300/90 shadow-xs hover:shadow-md hover:border-[#B85028] transition flex flex-col justify-between">
@@ -4533,12 +5195,13 @@ function renderConverterAndLibraryView() {
   const sortedCreators = Object.entries(creatorCounts).sort((a, b) => b[1] - a[1]);
 
   const configuredPills = getActiveRecipeFilterPills();
-  if (state.recipeFilter !== "all" && state.recipeFilter !== "regulars" && !String(state.recipeFilter || "").startsWith("pill:")) {
+  if (state.recipeFilter !== "all" && state.recipeFilter !== "regulars" && state.recipeFilter !== "holiday" && !String(state.recipeFilter || "").startsWith("pill:")) {
     state.recipeFilter = "all";
   }
 
   const filtered = state.recipes.filter(r => {
     if (state.recipeFilter === "regulars" && !r.isFamilyRegular) return false;
+    if (state.recipeFilter === "holiday" && !r.isHoliday) return false;
     if (state.recipeFilter && state.recipeFilter.startsWith("pill:")) {
       const idx = parseInt(state.recipeFilter.slice(5), 10);
       const pillLabel = configuredPills[idx];
@@ -4571,29 +5234,34 @@ function renderConverterAndLibraryView() {
   });
 
   const todayDayKey = DAYS_OF_WEEK[new Date().getDay()]?.key || "Sunday";
-  const dayOptionsHtml = DAYS_OF_WEEK.map(d => `<option value="${d.key}">${d.key}${d.key === todayDayKey ? " (Tonight)" : ""}</option>`).join("");
+  const dayOptionsHtml = buildPlanTargetSelectOptionsHtml(true);
+  const holidayCount = state.recipes.filter(r => r.isHoliday).length;
 
   const recipeCardsHtml = filtered.map(r => {
-    const plannedOnDays = DAYS_OF_WEEK.filter(d => getDayRecipeIds(d.key).includes(r.id)).map(d => d.key);
+    const plannedOnDays = getPlannedLocationsForRecipe(r.id);
     return `
-    <div class="bg-white rounded-2xl border border-slate-300 border-t-4 ${r.isPioneerWoman ? "border-t-[#B85028]" : r.isHowSweetEats ? "border-t-rose-500" : "border-t-[#33415C]"} p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+    <div class="bg-white rounded-2xl border border-slate-300 border-t-4 ${r.isHoliday ? "border-t-emerald-700" : r.isPioneerWoman ? "border-t-[#B85028]" : r.isHowSweetEats ? "border-t-rose-500" : "border-t-[#33415C]"} p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
       <div>
         <div class="flex items-center justify-between gap-2 bg-slate-50/90 -mx-5 -mt-5 px-5 py-3 mb-3 rounded-t-xl border-b border-slate-200">
           <span class="text-xs font-semibold px-2.5 py-1 rounded-full border ${
             r.isPioneerWoman ? "bg-[#fdf4f0] border-[#B85028]/30 text-[#33415C]" :
             r.isHowSweetEats ? "bg-rose-100 border-rose-200 text-rose-900" : "bg-white border-slate-200 text-[#33415C]"
           }">${r.energyLabel}</span>
-          <div class="flex items-center gap-1.5">
-            <button type="button" onclick="toggleFamilyRegular('${r.id}')" title="${r.isFamilyRegular ? "In Regulars & Custom (Click to remove from Regulars)" : "Click to add to Regulars & Custom"}" class="text-[11px] font-bold px-2 py-0.5 rounded-full border transition ${r.isFamilyRegular ? "bg-red-50 border-red-200 text-red-800 hover:bg-red-100" : "bg-white border-slate-200 text-stone-600 hover:bg-stone-100"}">
+          <div class="flex flex-wrap items-center gap-1">
+            <button type="button" onclick="toggleFamilyRegular('${r.id}')" title="${r.isFamilyRegular ? "In Dawn's Regular (Click to remove)" : "Click to add to Dawn's Regular"}" class="text-[11px] font-bold px-2 py-0.5 rounded-full border transition ${r.isFamilyRegular ? "bg-red-50 border-red-200 text-red-800 hover:bg-red-100" : "bg-white border-slate-200 text-stone-600 hover:bg-stone-100"}">
               ${r.isFamilyRegular ? "❤️ Regular" : "🤍 + Regular"}
+            </button>
+            <button type="button" onclick="toggleHolidayTag('${r.id}')" title="${r.isHoliday ? "Tagged for Holiday / Christmas Shortlist (Click to remove)" : "Tag for Christmas / Holiday Shortlist"}" class="text-[11px] font-bold px-2 py-0.5 rounded-full border transition ${r.isHoliday ? "bg-emerald-700 border-emerald-800 text-white hover:bg-emerald-800" : "bg-white border-slate-200 text-emerald-800 hover:bg-emerald-50"}">
+              ${r.isHoliday ? "🎄 Holiday" : "🎄 + Holiday"}
             </button>
             <span class="text-xs font-medium text-stone-500">⏱️ ${r.prepTime}</span>
           </div>
         </div>
-        <h3 class="text-base font-bold text-[#33415C]">${r.title}</h3>
+        <h3 class="text-base font-bold text-[#33415C]">${r.isHoliday ? "🎄 " : ""}${r.title}</h3>
         <div class="flex flex-wrap gap-1.5 mt-2">
+          ${r.isHoliday ? `<button type="button" onclick="switchPlanBoard('christmas'); switchTab('planner');" class="text-[11px] bg-emerald-100 hover:bg-emerald-200 text-emerald-950 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold transition">🎄 In Christmas Shortlist →</button>` : ""}
           ${getRecipeStoreTag(r) ? `<button type="button" onclick="state.sourceFilter='store:${getRecipeStoreTag(r).replace(/'/g, "\\'")}'; renderApp();" title="Filter by ${getRecipeStoreTag(r)} recipes" class="text-[11px] bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 px-2 py-0.5 rounded-full font-extrabold transition">🏪 ${getRecipeStoreTag(r)}</button>` : ""}
-          ${plannedOnDays.length > 0 ? `<span class="text-[11px] bg-emerald-100 text-emerald-950 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold">📅 On ${plannedOnDays.join(", ")} (In Grocery List)</span>` : ""}
+          ${plannedOnDays.length > 0 ? `<span class="text-[11px] bg-emerald-100 text-emerald-950 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold">📅 On ${plannedOnDays.join(", ")}</span>` : ""}
           ${r.hasFishSwap ? `<span class="text-[11px] bg-sky-100 text-sky-900 px-2 py-0.5 rounded-full font-bold">🍗 Grace Swap</span>` : ""}
           ${r.hasPotatoSplit ? `<span class="text-[11px] bg-orange-100 text-orange-900 px-2 py-0.5 rounded-full font-medium">🍠 Sweet Potato Split</span>` : ""}
           <span class="text-[11px] bg-emerald-50 border border-emerald-200/70 text-emerald-800 px-2 py-0.5 rounded-full font-medium">🚫 No Sour Cream</span>
@@ -4606,11 +5274,11 @@ function renderConverterAndLibraryView() {
           <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="text-xs font-bold text-red-700 hover:text-red-900 hover:underline">🗑️ Remove</button>
         </div>
         <div class="flex items-center gap-1.5">
-          <button onclick="addDayRecipe('${todayDayKey}', '${r.id}')" title="Add to ${todayDayKey} (Tonight) & Grocery List" class="text-[11px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-lg transition">
+          <button onclick="addDayRecipe('weekly::${todayDayKey}', '${r.id}')" title="Add to ${todayDayKey} (Tonight) & Grocery List" class="text-[11px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-lg transition">
             + Tonight (${todayDayKey.slice(0, 3)})
           </button>
-          <select onchange="if(this.value){ addDayRecipe(this.value, '${r.id}'); this.value=''; }" class="text-xs rounded-lg border border-stone-300 bg-stone-50 px-2 py-1.5 font-semibold text-stone-700">
-            <option value="">+ Add to Day...</option>
+          <select onchange="if(this.value){ addDayRecipe(this.value, '${r.id}'); this.value=''; }" class="text-xs rounded-lg border border-stone-300 bg-stone-50 px-2 py-1.5 font-semibold text-stone-700 max-w-[155px]">
+            <option value="">+ Add to Plan...</option>
             ${dayOptionsHtml}
           </select>
         </div>
@@ -4656,11 +5324,13 @@ function renderConverterAndLibraryView() {
         <div class="flex flex-wrap items-center gap-1.5">
           <button onclick="state.recipeFilter='all'; state.sourceFilter='all'; state.categoryFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'all' && currentSourceFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'}">All (${state.recipes.length})</button>
           <button onclick="state.recipeFilter='regulars'; state.sourceFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900 hover:bg-red-200'}">❤️ ${isDawn ? "Dawn's Regular" : "Regular"} (${state.recipes.filter(r => r.isFamilyRegular).length})</button>
+          <button onclick="state.recipeFilter='holiday'; state.sourceFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${state.recipeFilter === 'holiday' ? 'bg-emerald-800 text-white shadow-xs' : 'bg-emerald-100 text-emerald-950 hover:bg-emerald-200'}">🎄 Holiday (${holidayCount})</button>
           ${configuredPills.map((pill, idx) => {
             const pKey = `pill:${idx}`;
             const isActive = state.recipeFilter === pKey;
             return `<button onclick="state.recipeFilter='${pKey}'; state.sourceFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${isActive ? 'bg-[#33415C] text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${escapeHtml(pill)}</button>`;
           }).join("")}
+          ${holidayCount > 0 ? `<button type="button" onclick="switchPlanBoard('christmas'); switchTab('planner');" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 transition">📋 Open Christmas Plan →</button>` : ""}
         </div>
 
         <div class="w-full pt-3 border-t border-stone-100 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
@@ -4724,7 +5394,7 @@ function renderCustomRecipeStudioView() {
   const profile = getActiveProfile();
   const d = getActiveDietary();
   const isDawn = profile.id === "dawn";
-  const dayOptionsHtml = DAYS_OF_WEEK.map(day => `<option value="${day.key}">${day.key}</option>`).join("");
+  const dayOptionsHtml = buildPlanTargetSelectOptionsHtml(false);
 
   return `
     <div class="max-w-3xl mx-auto">
@@ -5390,7 +6060,7 @@ function renderFridgeToMealView() {
     const m = meal.macros || {};
     const savedId = fridgeState.savedMealIndices[idx];
     const isSaved = !!(savedId && getRecipeById(savedId));
-    const dayOptions = DAYS_OF_WEEK.map(day => `<option value="${day.key}">${day.key}</option>`).join("");
+    const dayOptions = buildPlanTargetSelectOptionsHtml(false);
 
     return `
       <div class="bg-white rounded-3xl border border-stone-200 shadow-sm p-5 flex flex-col justify-between gap-4">
@@ -6559,12 +7229,14 @@ function renderModal() {
             </label>
             ${selectedCount > 0 ? `
               <div class="flex flex-wrap items-center gap-1.5">
-                <button type="button" onclick="bulkSetManagerRegular(true)" class="text-xs font-bold bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 px-2.5 py-1 rounded-lg">❤️ Add to Regulars (${selectedCount})</button>
-                <button type="button" onclick="bulkSetManagerRegular(false)" class="text-xs font-bold bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 px-2.5 py-1 rounded-lg">🤍 Remove from Regulars (${selectedCount})</button>
+                <button type="button" onclick="bulkSetManagerRegular(true)" class="text-xs font-bold bg-red-50 hover:bg-red-100 text-red-800 border border-red-200 px-2.5 py-1 rounded-lg">❤️ + Regular (${selectedCount})</button>
+                <button type="button" onclick="bulkSetManagerRegular(false)" class="text-xs font-bold bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 px-2.5 py-1 rounded-lg">🤍 - Regular</button>
+                <button type="button" onclick="bulkSetManagerHoliday(true)" class="text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 px-2.5 py-1 rounded-lg">🎄 + Holiday (${selectedCount})</button>
+                <button type="button" onclick="bulkSetManagerHoliday(false)" class="text-xs font-bold bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 px-2.5 py-1 rounded-lg">- Holiday</button>
                 <button type="button" onclick="bulkRemoveManagerSelected()" class="text-xs font-bold bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded-lg">🗑️ Delete (${selectedCount})</button>
               </div>
             ` : `
-              <span class="text-[11px] text-stone-400">❤️ Regulars: ${state.recipes.filter(r => r.isFamilyRegular).length} of ${state.recipes.length}</span>
+              <span class="text-[11px] text-stone-400">❤️ Regulars: ${state.recipes.filter(r => r.isFamilyRegular).length} • 🎄 Holiday: ${state.recipes.filter(r => r.isHoliday).length}</span>
             `}
           </div>
 
@@ -6586,9 +7258,12 @@ function renderModal() {
                     </div>
                   </div>
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
+                <div class="flex flex-wrap items-center gap-1.5 shrink-0">
                   <button onclick="toggleFamilyRegular('${r.id}')" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border ${r.isFamilyRegular ? 'bg-red-50 border-red-200 text-red-800' : 'bg-stone-50 border-stone-200 text-stone-500'}">
                     ${r.isFamilyRegular ? "❤️ Regular" : "🤍 + Regular"}
+                  </button>
+                  <button onclick="toggleHolidayTag('${r.id}')" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border ${r.isHoliday ? 'bg-emerald-700 border-emerald-800 text-white' : 'bg-stone-50 border-stone-200 text-emerald-800'}">
+                    ${r.isHoliday ? "🎄 Holiday" : "🎄 + Holiday"}
                   </button>
                   <button onclick="openRecipeModal('${r.id}')" class="text-xs bg-stone-100 hover:bg-stone-200 text-stone-800 font-semibold px-3 py-1.5 rounded-lg">
                     📖 View
@@ -6712,7 +7387,11 @@ function renderModal() {
             <div class="flex flex-wrap gap-4 py-1 text-xs font-semibold text-stone-800">
               <label class="flex items-center gap-2 cursor-pointer">
                 <input id="edit-recipe-regular" type="checkbox" ${r.isFamilyRegular ? "checked" : ""} class="rounded text-[#B85028]" />
-                <span>❤️ Include in Regulars & Custom</span>
+                <span>❤️ Include in Dawn's Regular</span>
+              </label>
+              <label class="flex items-center gap-2 cursor-pointer">
+                <input id="edit-recipe-holiday" type="checkbox" ${r.isHoliday ? "checked" : ""} class="rounded text-emerald-700" />
+                <span>🎄 Tag for Holiday / Christmas Shortlist</span>
               </label>
               <label class="flex items-center gap-2 cursor-pointer">
                 <input id="edit-recipe-potato" type="checkbox" ${r.hasPotatoSplit ? "checked" : ""} class="rounded text-[#B85028]" />
@@ -6784,6 +7463,9 @@ function renderModal() {
           <div>
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-[#fdf4f0] text-[#33415C]">${r.energyLabel}</span>
+              <button type="button" onclick="toggleHolidayTag('${r.id}')" class="text-xs font-bold px-2.5 py-1 rounded-full border transition ${r.isHoliday ? "bg-emerald-700 border-emerald-800 text-white" : "bg-white border-stone-300 text-emerald-800 hover:bg-emerald-50"}">
+                ${r.isHoliday ? "🎄 Holiday Shortlist ✓" : "🎄 + Tag for Holiday"}
+              </button>
               ${recipeMediaInfo ? `<a href="${escapeHtml(recipeMediaInfo.url)}" target="_blank" rel="noopener noreferrer" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-amber-100 hover:bg-[#B85028] text-amber-950 hover:text-white transition inline-flex items-center gap-1">${recipeMediaInfo.buttonLabel} ↗</a>` : ""}
             </div>
             <h2 class="text-2xl font-extrabold text-stone-900 mt-2">${r.title}</h2>
@@ -6889,10 +7571,10 @@ function renderModal() {
 
         <div class="mt-6 pt-4 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-2">
-            <span class="text-xs font-bold text-stone-600">+ Add to Day & Grocery List:</span>
+            <span class="text-xs font-bold text-stone-600">+ Add to Plan & Grocery List:</span>
             <select onchange="if(this.value){ addDayRecipe(this.value, '${r.id}'); this.value=''; }" class="text-xs rounded-xl border border-stone-300 px-3 py-2 bg-stone-50 font-semibold">
-              <option value="">Select Day...</option>
-              ${DAYS_OF_WEEK.map(d => `<option value="${d.key}">${d.key}${getDayRecipeIds(d.key).includes(r.id) ? " (✓ Planned)" : ""}</option>`).join("")}
+              <option value="">Select Day or Holiday Slot...</option>
+              ${buildPlanTargetSelectOptionsHtml(false)}
             </select>
           </div>
           <div class="flex flex-wrap gap-2">

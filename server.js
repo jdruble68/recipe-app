@@ -3279,6 +3279,86 @@ Return ONLY valid JSON with this exact structure:
     return;
   }
 
+  // API 3c: Master Holiday / Event Cooking Timeline & Oven Coordinator
+  if (parsedUrl.pathname === "/api/holiday-timeline" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 1024 * 1024);
+      const boardName = String(body?.boardName || "Holiday Menu").trim();
+      const profileName = String(body?.profileName || "Dawn's Family Table").trim();
+      const dishes = Array.isArray(body?.dishes) ? body.dishes : [];
+
+      if (dishes.length === 0) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Add at least one dish to your plan first." }));
+        return;
+      }
+
+      const dishesText = dishes.map((d, idx) => {
+        const ings = Array.isArray(d.ingredients) ? d.ingredients.slice(0, 10).join(", ") : "";
+        const steps = Array.isArray(d.steps) ? d.steps.slice(0, 4).join(" | ") : "";
+        return `${idx + 1}. [${d.slot || "Event"}] "${d.title}" (Assigned Chef: ${d.chefAssignee || "Dawn"}, Prep: ${d.prepTime || "15m"}, Cook: ${d.cookTime || "25m"})\n   Ingredients: ${ings}\n   Steps: ${steps}`;
+      }).join("\n\n");
+
+      const prompt = `You are a warm, organized executive chef creating a stress-free Master Cooking & Oven Countdown Schedule for "${boardName}" (${profileName}).
+
+Here are the planned dishes and who is making each one:
+${dishesText}
+
+Create a practical 4-phase reverse-countdown game plan so everything comes out hot and on time without oven bottlenecks:
+1. "📅 1–2 Days Ahead (Make-Ahead & Early Prep)" — What can be baked ahead, chopped, marinated, or assembled early.
+2. "🌅 Morning Of (Early Kitchen Prep)" — Slow cooker items, dough/casserole assembly, setting out ingredients.
+3. "🔥 1–2 Hours Before Serving (Oven & Stovetop Coordination)" — Exact oven temperatures, which dishes can share the oven at 350°F/375°F/400°F, and when to put mains in.
+4. "🍽️ Final 30 Minutes (Finishing Touches & Serving)" — Resting meats, tossing salads/dressings, warming rolls/sides, and plating.
+
+Return ONLY valid JSON with this exact structure:
+{
+  "title": "${boardName} — Master Cooking & Oven Game Plan",
+  "ovenStrategy": "One concise sentence explaining how to coordinate oven temperatures and stovetop burners across these specific dishes.",
+  "phases": [
+    {
+      "phaseTitle": "📅 1–2 Days Ahead (Make-Ahead)",
+      "tasks": [
+        { "dish": "Dish Name", "who": "👩‍🍳 Dawn", "instruction": "Clear, specific make-ahead step..." }
+      ]
+    },
+    {
+      "phaseTitle": "🌅 Morning Of",
+      "tasks": [
+        { "dish": "Dish Name", "who": "👵 Mom", "instruction": "Clear morning prep step..." }
+      ]
+    },
+    {
+      "phaseTitle": "🔥 1–2 Hours Out (Oven & Mains)",
+      "tasks": [
+        { "dish": "Dish Name", "who": "👩‍🍳 Dawn", "instruction": "Exact oven temp & timing step..." }
+      ]
+    },
+    {
+      "phaseTitle": "🍽️ Final 30 Minutes (Finish & Serve)",
+      "tasks": [
+        { "dish": "Dish Name", "who": "👧 Grace", "instruction": "Final toss/warm/serve step..." }
+      ]
+    }
+  ]
+}`;
+
+      const parsed = await callGeminiJson([{ text: prompt }], 0.3, { preferFast: true, timeoutMs: 25000 });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        ok: true,
+        timeline: {
+          title: String(parsed?.title || `${boardName} — Master Cooking Game Plan`),
+          ovenStrategy: String(parsed?.ovenStrategy || ""),
+          phases: Array.isArray(parsed?.phases) ? parsed.phases : []
+        }
+      }));
+    } catch (err) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
+  }
+
   // API 3: Gemini Recipe Discovery Based on Dawn's Current Selection & Cravings
   if (parsedUrl.pathname === "/api/gemini-discover-recipes" && req.method === "POST") {
     try {
