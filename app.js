@@ -274,16 +274,23 @@ function addCustomSlotToActiveBoard() {
   showToast(`➕ Added "${key}" to ${b.name}!`);
 }
 
-function deleteActiveCustomBoard() {
+function deleteCustomBoardById(boardId) {
   ensurePlanBoardsInitialized();
-  const b = getActivePlanBoard();
-  if (!b || b.id === "weekly" || b.id === "christmas" || b.id === "next-week") return;
+  if (!boardId || boardId === "weekly" || boardId === "christmas" || boardId === "next-week") return;
+  const b = state.planBoards && state.planBoards[boardId];
+  if (!b) return;
   if (!confirm(`Delete custom board "${b.name}"? (Your saved recipes in the Recipe Box will not be deleted.)`)) return;
-  delete state.planBoards[b.id];
-  state.activePlanBoardId = "weekly";
+  delete state.planBoards[boardId];
+  if (state.activePlanBoardId === boardId) {
+    state.activePlanBoardId = "weekly";
+  }
   saveState();
   renderApp();
   showToast(`🗑️ Deleted board "${b.name}".`);
+}
+
+function deleteActiveCustomBoard() {
+  deleteCustomBoardById(state.activePlanBoardId);
 }
 
 function buildPlanTargetSelectOptionsHtml(includeTodayLabel = false) {
@@ -4437,16 +4444,22 @@ function renderPlannerView() {
   const boardSwitcherPillsHtml = allBoards.map(b => {
     const isActive = b.id === activeBoard.id;
     const isXmas = b.id === "christmas" || b.isHolidayBoard;
+    const isCustomBoard = b.id !== "weekly" && b.id !== "christmas" && b.id !== "next-week";
     return `
-      <button type="button" onclick="switchPlanBoard('${escapeHtml(b.id)}')" class="text-xs font-extrabold px-3 py-1.5 rounded-xl border transition flex items-center gap-1 ${
+      <div class="inline-flex items-center rounded-xl border transition ${
         isActive
           ? (isXmas ? "bg-emerald-600 border-emerald-400 text-white shadow-xs" : "bg-white text-[#33415C] border-white shadow-xs")
           : (isXmas ? "bg-emerald-950/60 hover:bg-emerald-800/80 text-emerald-200 border-emerald-500/40" : "bg-white/10 hover:bg-white/20 text-slate-200 border-white/15")
       }">
-        <span>${b.emoji || "📋"}</span>
-        <span>${escapeHtml(b.name)}</span>
-        ${b.id === "christmas" && holidayRecipes.length > 0 ? `<span class="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20">${holidayRecipes.length}</span>` : ""}
-      </button>
+        <button type="button" onclick="switchPlanBoard('${escapeHtml(b.id)}')" class="text-xs font-extrabold px-3 py-1.5 flex items-center gap-1 cursor-pointer">
+          <span>${b.emoji || "📋"}</span>
+          <span>${escapeHtml(b.name)}</span>
+          ${b.id === "christmas" && holidayRecipes.length > 0 ? `<span class="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20">${holidayRecipes.length}</span>` : ""}
+        </button>
+        ${isCustomBoard ? `
+          <button type="button" onclick="event.stopPropagation(); deleteCustomBoardById('${escapeHtml(b.id)}')" title="Delete &quot;${escapeHtml(b.name)}&quot; board" class="text-[11px] font-extrabold pr-2.5 pl-1 py-1.5 opacity-75 hover:opacity-100 hover:text-red-300 transition cursor-pointer">✕</button>
+        ` : ""}
+      </div>
     `;
   }).join("");
 
@@ -4607,9 +4620,6 @@ function renderPlannerView() {
           <button type="button" onclick="createNewPlanBoard()" class="text-xs font-bold px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-amber-300/30 transition">
             + New Event Board
           </button>
-          ${activeBoard.id !== "weekly" && activeBoard.id !== "christmas" && activeBoard.id !== "next-week" ? `
-            <button type="button" onclick="deleteActiveCustomBoard()" class="text-[11px] font-bold text-red-300 hover:text-red-100 px-2 py-1">🗑️ Delete Board</button>
-          ` : ""}
         </div>
         <span class="text-[11px] text-slate-300 hidden xl:inline">Switching boards switches your 🛒 Grocery List & 🤝 Prep Tasks automatically!</span>
       </div>
