@@ -4051,25 +4051,29 @@ async function repullRecipeInEditModal(recipeId) {
   showToast("🔄 Re-pulling fresh ingredients & steps from link...");
 
   try {
-    const res = await fetch(`${API_BASE}/api/fetch-recipe?url=${encodeURIComponent(targetUrl)}`);
+    const cleanTitleForMatch = String(r.title || "").replace(/\(GF\/DF\)|\(100% GF\/DF\)|[^\w\s]/gi, " ").replace(/\s+/g, " ").trim();
+    const res = await fetch(`${API_BASE}/api/fetch-recipe?url=${encodeURIComponent(targetUrl)}&targetTitle=${encodeURIComponent(cleanTitleForMatch)}`);
     const data = await res.json();
     if (!data || !data.ok || (!data.recipe && (!data.recipes || !data.recipes.length))) {
       throw new Error((data && data.error) || "Could not re-pull recipe from that link.");
     }
 
     const candidates = (Array.isArray(data.recipes) && data.recipes.length) ? data.recipes : [data.recipe];
+    const stopWords = new Set(["the", "and", "with", "for", "bake", "bowl", "soup", "salad", "pasta", "recipe", "easy", "best", "homemade"]);
+    const curWords = cleanTitleForMatch.toLowerCase().split(/\s+/).filter(w => w.length > 2 && !stopWords.has(w));
     let chosen = candidates[0];
-    if (candidates.length > 1) {
-      const curWords = String(r.title || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(w => w.length > 2);
-      let bestScore = -1;
-      candidates.forEach(c => {
-        const cTitle = String(c.title || "").toLowerCase();
-        const score = curWords.reduce((acc, w) => acc + (cTitle.includes(w) ? 1 : 0), 0);
-        if (score > bestScore) {
-          bestScore = score;
-          chosen = c;
-        }
-      });
+    let bestScore = -1;
+    candidates.forEach(c => {
+      const cTitle = String(c.title || "").toLowerCase();
+      const score = curWords.reduce((acc, w) => acc + (cTitle.includes(w) ? 1 : 0), 0);
+      if (score > bestScore) {
+        bestScore = score;
+        chosen = c;
+      }
+    });
+
+    if (candidates.length > 1 && curWords.length > 0 && bestScore === 0) {
+      throw new Error(`Instagram only exposed "${chosen.title}" from that carousel instead of "${cleanTitleForMatch}". Screenshot Slide #11 and paste/upload it in Online Search → Paste Caption / Screenshot, or edit the line directly above!`);
     }
 
     const ingsEl = document.getElementById("edit-recipe-ings");

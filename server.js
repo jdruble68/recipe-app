@@ -1408,7 +1408,7 @@ Return ONLY valid JSON matching this exact schema:
   };
 }
 
-async function scrapeSocialRecipeUrl(rawTargetUrl) {
+async function scrapeSocialRecipeUrl(rawTargetUrl, targetTitle = "") {
   if (/instagram\.com\/direct\/(?:t|inbox)/i.test(String(rawTargetUrl || ""))) {
     const err = new Error(
       "That link (instagram.com/direct/t/...) is your private Instagram DM chat window rather than the Reel itself! Click on the Reel thumbnail inside your DM first to open the Reel (so the address bar changes to instagram.com/reel/... or instagram.com/p/...), or tap the Share / Copy Link button on the Reel."
@@ -1493,13 +1493,13 @@ async function scrapeSocialRecipeUrl(rawTargetUrl) {
     // Many Instagram food posts put recipes across multiple carousel slides ("5 salads", "5 cozy soups")
     if (embedCtx.slideUrls.length > 0) {
       const total = embedCtx.slideUrls.length;
-      const maxSlides = 10;
+      const maxSlides = 15;
       const indicesToFetch = [];
 
       if (total <= maxSlides) {
         for (let s = 1; s <= total; s++) indicesToFetch.push(s);
       } else {
-        // When >10 slides, Slide 1 is typically cover and last slide is CTA; grab Slides 2..11 (and ensure requestedSlideIdx is included)
+        // When >15 slides, Slide 1 is typically cover and last slide is CTA; grab Slides 2..16 (and ensure requestedSlideIdx is included)
         for (let s = 2; s <= total && indicesToFetch.length < maxSlides; s++) {
           indicesToFetch.push(s);
         }
@@ -1510,7 +1510,7 @@ async function scrapeSocialRecipeUrl(rawTargetUrl) {
       }
 
       if (total > 1) {
-        slideHint = `This Instagram post is a ${total}-slide carousel. Extract ALL distinct recipes found across the caption and slides.${requestedSlideIdx >= 1 ? ` (Note: user opened the link from Slide #${requestedSlideIdx}, so if multiple recipes exist, place Slide #${requestedSlideIdx}'s recipe first in the array followed by all the other recipes in the post!)` : ""}`;
+        slideHint = `This Instagram post is a ${total}-slide carousel. Extract ALL distinct recipes found across the caption and slides.${requestedSlideIdx >= 1 ? ` (Note: user opened the link from Slide #${requestedSlideIdx}, so place Slide #${requestedSlideIdx}'s recipe first in the array!)` : ""}${targetTitle ? ` IMPORTANT: The user is specifically re-pulling "${targetTitle}" — make sure to find its exact slide and transcribe every ingredient and measurement verbatim!` : ""}`;
       }
 
       const downloaded = await Promise.all(
@@ -1612,9 +1612,9 @@ function extractTitleAndSiteFromUrl(targetUrl) {
   }
 }
 
-async function scrapeRecipeFromUrl(targetUrl) {
+async function scrapeRecipeFromUrl(targetUrl, targetTitle = "") {
   if (isSocialPostUrl(targetUrl)) {
-    return await scrapeSocialRecipeUrl(targetUrl);
+    return await scrapeSocialRecipeUrl(targetUrl, targetTitle);
   }
 
   let html = "";
@@ -3091,13 +3091,14 @@ document.getElementById("delForm").addEventListener("submit", async e => {
   // API 1: Scrape any Recipe URL (Blogs, Pinterest, Instagram, TikTok, etc.)
   if (parsedUrl.pathname === "/api/fetch-recipe") {
     const targetUrl = parsedUrl.searchParams.get("url");
+    const targetTitle = parsedUrl.searchParams.get("targetTitle") || "";
     if (!targetUrl) {
       res.writeHead(400, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "Missing url parameter" }));
       return;
     }
     try {
-      const scraped = await scrapeRecipeFromUrl(targetUrl);
+      const scraped = await scrapeRecipeFromUrl(targetUrl, targetTitle);
       const recipes = (scraped && Array.isArray(scraped.allRecipes) && scraped.allRecipes.length)
         ? scraped.allRecipes
         : [scraped];
