@@ -6290,8 +6290,14 @@ function matchesCategoryFilter(r, cat) {
   const titleCat = `${r.title || ""} ${r.category || ""} ${r.energyLabel || ""}`.toLowerCase();
   const text = `${titleCat} ${(r.ingredients || []).map(i => i.item || "").join(" ")}`.toLowerCase();
   if (cat === "drinks") {
-    if (/\b(salad|cake|bundt|pie|soup|pasta|chicken|beef|pork|sausage|meatloaf|sub|sandwich|bowl|casserole)\b/.test(titleCat)) return false;
-    return /\b(cocktail|mocktail|margarita|sangria|punch|spritz|martini|mojito|mimosa|bellini|eggnog|hot toddy|mulled wine|mulled cider|paloma|negroni|old fashioned|manhattan|daiquiri|cosmo|cosmopolitan|aperol|prosecco|champagne|bourbon|whiskey|vodka|tequila|gin|drink|beverage)\b/.test(titleCat);
+    if (/\b(salad|cake|bundt|pie|cookie|brownie|soup|chili|pasta|chicken|beef|steak|pork|sausage|meatloaf|sub|sandwich|bowl|casserole|taco|burger|salmon|shrimp|dip|glaze|sauce|marinade)\b/.test(titleCat)) return false;
+    if (/\b(cocktail|mocktail|margarita|sangria|punch|spritz|martini|mojito|mimosa|bellini|eggnog|toddy|mulled|paloma|negroni|old fashioned|manhattan|daiquiri|cosmo|cosmopolitan|aperol|prosecco|champagne|bourbon|whiskey|whisky|vodka|tequila|gin|rum|mule|fizz|sour|smash|colada|mai tai|white russian|wassail|coquito|cider|lemonade|refresher|jingle juice|spiked|boozy|drink|beverage|cooler|julep|highball|bloody mary|lemon drop|irish coffee|hot chocolate)\b/.test(titleCat)) return true;
+    // Also detect cocktails with festive/creative names by checking for spirits/liqueurs in ingredients (excluding vinegars)
+    return (r.ingredients || []).some(i => {
+      const it = String(i.item || "").toLowerCase();
+      if (/vinegar/.test(it)) return false;
+      return /\b(vodka|tequila|mezcal|gin|bourbon|whiskey|whisky|scotch|dark rum|white rum|spiced rum|\brum\b|prosecco|champagne|sparkling wine|red wine|white wine|ros[eé]|liqueur|triple sec|cointreau|kahlua|baileys|amaretto|aperol|campari|vermouth|bitters|schnapps|grenadine|margarita mix)\b/.test(it);
+    });
   }
   if (cat === "chicken") return /\bchicken\b/.test(text);
   if (cat === "beef") return /\b(beef|steak|sirloin|chuck|meatball|meatloaf|brisket|roast|burger|burgers)\b/.test(text);
