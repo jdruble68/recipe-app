@@ -4436,11 +4436,11 @@ function printGroceryList() {
       column-gap: 14px;
     }
     .sec {
-      break-inside: avoid;
-      page-break-inside: avoid;
       margin-bottom: 8px;
     }
     .sec-title {
+      break-after: avoid;
+      page-break-after: avoid;
       font-size: 8.2pt;
       font-weight: 800;
       text-transform: uppercase;
@@ -4456,6 +4456,8 @@ function printGroceryList() {
       font-size: 7pt;
     }
     .row {
+      break-inside: avoid;
+      page-break-inside: avoid;
       display: flex;
       align-items: center;
       gap: 4px;
