@@ -2970,6 +2970,7 @@ document.getElementById("delForm").addEventListener("submit", async e => {
           enableQuickSearches: incoming.enableQuickSearches !== undefined ? Boolean(incoming.enableQuickSearches) : (existingProfile?.enableQuickSearches !== false),
           enableRecipeFilterPills: incoming.enableRecipeFilterPills !== undefined ? Boolean(incoming.enableRecipeFilterPills) : (existingProfile?.enableRecipeFilterPills !== false),
           enableGraceSwap: incoming.enableGraceSwap !== undefined ? Boolean(incoming.enableGraceSwap) : (existingProfile?.enableGraceSwap !== false),
+          enableFamilyHelperPrep: incoming.enableFamilyHelperPrep !== undefined ? Boolean(incoming.enableFamilyHelperPrep) : Boolean(existingProfile?.enableFamilyHelperPrep),
           enableBar: Boolean(incoming.enableBar !== undefined ? incoming.enableBar : existingProfile?.enableBar),
           barPrefs: String(incoming.barPrefs !== undefined ? incoming.barPrefs : (existingProfile?.barPrefs || "")).trim(),
           isDefault: id === "dawn"

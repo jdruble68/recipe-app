@@ -991,6 +991,10 @@ function isGraceSwapEnabled(profile = getActiveProfile()) {
   return !profile || profile.enableGraceSwap !== false;
 }
 
+function isFamilyHelperPrepEnabled(profile = getActiveProfile()) {
+  return Boolean(profile && profile.enableFamilyHelperPrep);
+}
+
 function getActiveQuickSearches() {
   const profile = getActiveProfile();
   if (!isQuickSearchesEnabled(profile)) return [];
@@ -2486,6 +2490,7 @@ async function saveProfileFromForm(e) {
         .map(s => s.trim())
         .filter(Boolean),
       enableGraceSwap: form.profileEnableGraceSwap ? Boolean(form.profileEnableGraceSwap.checked) : true,
+      enableFamilyHelperPrep: Boolean(form.profileEnableFamilyHelperPrep && form.profileEnableFamilyHelperPrep.checked),
       enableBar: Boolean(form.profileEnableBar && form.profileEnableBar.checked),
       barPrefs: form.profileBarPrefs ? form.profileBarPrefs.value.trim() : "",
       dietary: {
@@ -5890,12 +5895,6 @@ function renderPlannerView() {
           <span class="text-emerald-700 font-semibold">✓ GF/DF • No Sour Cream</span>
         </div>
 
-        ${recipe.cookbookNote ? `
-          <div class="${recipe.isHowSweetEats ? 'bg-rose-50/90 border-rose-200 text-rose-950' : 'bg-slate-50/90 border-slate-200 text-[#33415C]'} border rounded-xl p-2.5 mb-2 text-xs">
-            <strong>${recipe.isHowSweetEats ? '✨ How Sweet Eats:' : '🤠 Recipe Note:'}</strong> ${recipe.cookbookNote}
-          </div>
-        ` : ""}
-
         <div class="space-y-2 mt-1.5">
           ${recipe.hasFishSwap && isGraceSwapEnabled() ? `
             <div class="bg-sky-50 border border-sky-200 rounded-xl p-2.5 text-xs text-sky-950 flex items-start gap-2">
@@ -5919,7 +5918,7 @@ function renderPlannerView() {
           ` : ""}
         </div>
 
-        ${idx === 0 ? `
+        ${idx === 0 && isFamilyHelperPrepEnabled() && recipe.helperTasks && recipe.helperTasks.length ? `
           <div class="mt-3 pt-2.5 border-t border-stone-100">
             <p class="text-xs font-bold text-stone-600 uppercase tracking-wider mb-1">🤝 Family Helper Prep:</p>
             <ul class="space-y-1">
@@ -8162,6 +8161,10 @@ function renderProfileManagerModal() {
           <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietSeafoodSwapBar" ${editing.dietary?.seafoodSwapBar ? "checked" : ""} /> Seafood Swap Bar</label>
         </div>
         <div class="mt-2.5 space-y-2">
+          <label class="flex items-center gap-2.5 bg-white p-2.5 rounded-xl border border-stone-200 cursor-pointer text-xs font-bold text-stone-800">
+            <input type="checkbox" name="profileEnableFamilyHelperPrep" ${editing.enableFamilyHelperPrep ? "checked" : ""} />
+            <span>🤝 Show Family Helper Prep on Meal Plan Cards <span class="font-normal text-stone-500">(Keep unchecked for cleaner meal cards — tasks are always available in the Prep Tasks tab)</span></span>
+          </label>
           <label class="flex items-center gap-2.5 bg-rose-50/70 p-2.5 rounded-xl border border-rose-200 cursor-pointer text-xs font-bold text-rose-950">
             <input type="checkbox" name="profileEnableBar" ${editing.enableBar ? "checked" : ""} />
             <span>🍷 Enable Wine, Beer & Cocktail Bar <span class="font-normal text-stone-600">(Optional — adds Drinks category, Bar grocery aisle & Drink Pairings for this household only)</span></span>
