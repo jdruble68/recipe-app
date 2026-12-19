@@ -4029,6 +4029,75 @@ function toggleHolidayTag(recipeId) {
     : `Removed 🎄 Holiday tag from "${r.title}".`);
 }
 
+let isRepullingRecipeId = null;
+
+async function repullRecipeInEditModal(recipeId) {
+  const r = getRecipeById(recipeId);
+  if (!r) return;
+  const urlEl = document.getElementById("edit-recipe-url");
+  const targetUrl = (urlEl ? urlEl.value.trim() : "") || r.sourceUrl || extractFirstUrlFromText(r.cookbookNote || "");
+  if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+    showToast("Paste a recipe or Instagram URL in the link field above first!");
+    if (urlEl) urlEl.focus();
+    return;
+  }
+
+  const btn = document.getElementById("edit-repull-btn");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ Re-Pulling...";
+  }
+  isRepullingRecipeId = recipeId;
+  showToast("🔄 Re-pulling fresh ingredients & steps from link...");
+
+  try {
+    const res = await fetch(`${API_BASE}/api/fetch-recipe?url=${encodeURIComponent(targetUrl)}`);
+    const data = await res.json();
+    if (!data || !data.ok || (!data.recipe && (!data.recipes || !data.recipes.length))) {
+      throw new Error((data && data.error) || "Could not re-pull recipe from that link.");
+    }
+
+    const candidates = (Array.isArray(data.recipes) && data.recipes.length) ? data.recipes : [data.recipe];
+    let chosen = candidates[0];
+    if (candidates.length > 1) {
+      const curWords = String(r.title || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(w => w.length > 2);
+      let bestScore = -1;
+      candidates.forEach(c => {
+        const cTitle = String(c.title || "").toLowerCase();
+        const score = curWords.reduce((acc, w) => acc + (cTitle.includes(w) ? 1 : 0), 0);
+        if (score > bestScore) {
+          bestScore = score;
+          chosen = c;
+        }
+      });
+    }
+
+    const ingsEl = document.getElementById("edit-recipe-ings");
+    const stepsEl = document.getElementById("edit-recipe-steps");
+    const prepEl = document.getElementById("edit-recipe-prep");
+    const cookEl = document.getElementById("edit-recipe-cook");
+
+    if (ingsEl && Array.isArray(chosen.ingredients) && chosen.ingredients.length) {
+      ingsEl.value = chosen.ingredients.join("\n");
+    }
+    if (stepsEl && Array.isArray(chosen.steps) && chosen.steps.length) {
+      stepsEl.value = chosen.steps.join("\n");
+    }
+    if (prepEl && chosen.prepTime) prepEl.value = chosen.prepTime;
+    if (cookEl && chosen.cookTime) cookEl.value = chosen.cookTime;
+
+    showToast("✅ Re-pulled fresh details into the form! Review above & click 💾 Save Changes.");
+  } catch (err) {
+    showToast("⚠️ " + (err.message || "Could not re-pull recipe."));
+  } finally {
+    isRepullingRecipeId = null;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "🔄 Re-Pull Link";
+    }
+  }
+}
+
 function saveEditedRecipe(e) {
   if (e) e.preventDefault();
   const r = getRecipeById(state.editingRecipeId);
@@ -8854,10 +8923,15 @@ function renderModal() {
               <input id="edit-recipe-url" type="url" value="${(r.sourceUrl || extractFirstUrlFromText(r.cookbookNote || '') || '').replace(/"/g, '&quot;')}" placeholder="https://www.instagram.com/reel/... or https://..." class="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-xs text-stone-800" />
             </div>
 
-            <div class="pt-4 border-t border-stone-200 flex items-center justify-between gap-3">
-              <button type="button" onclick="deleteRecipeFromDropdown('${r.id}', false)" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-4 py-2.5 rounded-xl">
-                🗑️ Remove Recipe from Dropdown
-              </button>
+            <div class="pt-4 border-t border-stone-200 flex flex-wrap items-center justify-between gap-2.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="deleteRecipeFromDropdown('${r.id}', false)" class="text-xs bg-red-50 hover:bg-red-100 text-red-700 font-bold px-3.5 py-2.5 rounded-xl">
+                  🗑️ Remove Recipe
+                </button>
+                <button id="edit-repull-btn" type="button" onclick="repullRecipeInEditModal('${r.id}')" ${isRepullingRecipeId === r.id ? "disabled" : ""} title="Re-fetch fresh ingredients & cooking steps from the Source Link above" class="text-xs bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 font-bold px-3 py-2.5 rounded-xl transition disabled:opacity-60">
+                  ${isRepullingRecipeId === r.id ? "⏳ Re-Pulling..." : "🔄 Re-Pull Link"}
+                </button>
+              </div>
               <div class="flex gap-2">
                 <button type="button" onclick="closeEditRecipeModal()" class="bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold px-4 py-2.5 rounded-xl">Cancel</button>
                 <button type="submit" class="bg-[#B85028] hover:bg-[#33415C] text-white text-xs font-extrabold px-5 py-2.5 rounded-xl shadow">💾 Save Changes</button>
