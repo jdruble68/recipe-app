@@ -4459,11 +4459,9 @@ function printGroceryList() {
       break-inside: avoid;
       page-break-inside: avoid;
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 4px;
       padding: 1.5px 0;
-      white-space: nowrap;
-      overflow: hidden;
     }
     .box {
       width: 8px;
@@ -4472,12 +4470,13 @@ function printGroceryList() {
       border-radius: 1px;
       flex-shrink: 0;
       display: inline-block;
+      margin-top: 2px;
     }
     .txt {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-size: 7.6pt;
+      white-space: normal;
+      overflow-wrap: break-word;
+      font-size: 7.5pt;
+      line-height: 1.2;
     }
     .qty {
       color: #444;
