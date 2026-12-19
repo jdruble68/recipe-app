@@ -8098,24 +8098,27 @@ function renderProfileManagerModal() {
     ].filter(Boolean);
 
     return `
-      <div class="p-4 rounded-2xl border ${isCurrent ? "border-rose-500 bg-slate-50/60" : "border-stone-200 bg-white"} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            ${renderProfileBadgeHtml(p, "w-8 h-8")}
-            <h4 class="font-extrabold text-stone-900 text-sm">${p.name}</h4>
-            ${isCurrent ? `<span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#33415C] text-white">Active</span>` : ""}
-            ${tags.map(t => `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">${t}</span>`).join("")}
+      <div class="p-4 rounded-2xl border ${isCurrent ? "border-[#B85028] bg-slate-50" : "border-stone-200 bg-white"} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-start sm:items-center gap-3 min-w-0">
+          <div class="shrink-0 mt-0.5 sm:mt-0">${renderProfileBadgeHtml(p, "w-10 h-10")}</div>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <h4 class="font-extrabold text-stone-900 text-sm">${p.name}</h4>
+              ${isCurrent ? `<span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#33415C] text-white">Active</span>` : ""}
+              ${tags.map(t => `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900">${t}</span>`).join("")}
+            </div>
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-stone-500 mt-1">
+              ${p.members ? `<span>Household: ${p.members}</span><span class="opacity-40">•</span>` : ""}
+              <span class="inline-flex items-center gap-1">Invite Code: <code class="bg-[#fdf4f0] text-[#B85028] font-extrabold px-1.5 py-0.5 rounded select-all">${p.inviteCode || "DAWN01"}</code></span>
+            </div>
           </div>
-          <p class="text-xs text-stone-500 mt-1">
-            ${p.members ? `<span>Household: ${p.members}</span> • ` : ""}<span>Invite Code: <code class="bg-[#fdf4f0] text-[#B85028] font-extrabold px-1.5 py-0.5 rounded select-all">${p.inviteCode || "DAWN01"}</code></span>
-          </p>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
           ${!isCurrent ? `<button onclick="switchProfile('${p.id}')" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-3 py-1.5 rounded-xl">Open</button>` : ""}
-          <button onclick="copyInviteCode('${p.inviteCode || "DAWN01"}')" class="bg-amber-50 hover:bg-amber-100 text-[#B85028] text-xs font-bold px-2.5 py-1.5 rounded-xl">🎟️ Invite</button>
-          <button onclick="copyProfileLink('${p.id}')" class="bg-sky-100 hover:bg-sky-200 text-sky-900 text-xs font-bold px-2.5 py-1.5 rounded-xl">🔗 Link</button>
-          <button onclick="openProfileManager('${p.id}')" class="bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold px-2.5 py-1.5 rounded-xl">✏️ Edit</button>
-          ${p.id !== "dawn" ? `<button onclick="deleteProfileById('${p.id}')" class="bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold px-2.5 py-1.5 rounded-xl">🗑️</button>` : ""}
+          <button onclick="copyInviteCode('${p.inviteCode || "DAWN01"}')" class="bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[#B85028] text-xs font-bold px-2.5 py-1.5 rounded-xl">🎟️ Invite</button>
+          <button onclick="copyProfileLink('${p.id}')" class="bg-sky-100 hover:bg-sky-200 border border-sky-200 text-sky-900 text-xs font-bold px-2.5 py-1.5 rounded-xl">🔗 Link</button>
+          <button onclick="openProfileManager('${p.id}')" class="bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-800 text-xs font-bold px-2.5 py-1.5 rounded-xl">✏️ Edit</button>
+          ${p.id !== "dawn" ? `<button onclick="deleteProfileById('${p.id}')" class="bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-bold px-2.5 py-1.5 rounded-xl">🗑️</button>` : ""}
         </div>
       </div>
     `;
