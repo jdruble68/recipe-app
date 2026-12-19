@@ -8133,6 +8133,22 @@ function renderModal() {
   `;
 }
 
+function isDarkMode() {
+  return document.documentElement.classList.contains("dark");
+}
+
+function toggleDarkMode() {
+  const nextDark = !isDarkMode();
+  document.documentElement.classList.toggle("dark", nextDark);
+  try {
+    localStorage.setItem("ft_dark_mode", nextDark ? "1" : "0");
+  } catch (_) {}
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute("content", nextDark ? "#0b1120" : "#33415C");
+  renderHeaderForProfile();
+  showToast(nextDark ? "🌙 Dark Mode enabled" : "☀️ Light Mode enabled");
+}
+
 function renderHeaderForProfile() {
   const profile = getActiveProfile();
   const d = profile.dietary || {};
@@ -8190,6 +8206,8 @@ function renderHeaderForProfile() {
       ? `<button onclick="openAuthModal()" title="Account & Household Invites" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 transition">👤 ${authStore.user.name}</button>`
       : `<button onclick="openAuthModal('login')" title="Sign In or Join with Invite Code" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 transition">👤 Sign In</button>`;
 
+    const darkBtn = `<button type="button" onclick="toggleDarkMode()" title="${isDarkMode() ? "Switch to Light Mode" : "Switch to Dark Mode"}" class="text-[11px] font-bold px-2.5 py-1 rounded-full border transition ${isDarkMode() ? "bg-amber-400/20 border-amber-400/50 text-amber-200 hover:bg-amber-400/30" : "bg-stone-100 hover:bg-stone-200 text-stone-700 border-stone-300"}">${isDarkMode() ? "☀️ Light" : "🌙 Dark"}</button>`;
+
     if (profileStore.hasPin && !profileStore.isAdminUnlocked) {
       const hasMultiHouseholds = profileStore.profiles.length > 1;
       const switcherHtml = hasMultiHouseholds
@@ -8198,6 +8216,7 @@ function renderHeaderForProfile() {
       controlsEl.innerHTML = `
         ${switcherHtml}
         ${authBtn}
+        ${darkBtn}
         <button onclick="openOnboardingTour(0)" title="Quick App Tour & Feature Guide" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 transition">
           ❓ Guide
         </button>
@@ -8214,6 +8233,7 @@ function renderHeaderForProfile() {
           ${optionsHtml}
         </select>
         ${authBtn}
+        ${darkBtn}
         <button onclick="openOnboardingTour(0)" title="Quick App Tour & Feature Guide" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 transition">
           ❓ Guide
         </button>
