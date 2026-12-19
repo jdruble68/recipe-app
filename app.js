@@ -6702,6 +6702,7 @@ function renderConverterAndLibraryView() {
             return `<button onclick="state.recipeFilter='${pKey}'; state.sourceFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${isActive ? 'bg-[#33415C] text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${escapeHtml(pill)}</button>`;
           }).join("")}
           ${holidayCount > 0 ? `<button type="button" onclick="switchPlanBoard('christmas'); switchTab('planner');" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 transition">📋 Open Christmas Plan →</button>` : ""}
+          ${isBarEnabled() ? `<button type="button" onclick="switchTab('search'); setTimeout(() => handleAskGeminiForRecipes('crowd-pleasing cocktails and mocktails' + (getActiveProfile().barPrefs ? ' (' + getActiveProfile().barPrefs + ')' : '')), 80);" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-rose-900 hover:bg-rose-800 text-white border border-rose-500/40 transition">✨🍸 Gemini Cocktail Ideas</button>` : ""}
         </div>
 
         <div class="w-full pt-3 border-t border-stone-100 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
@@ -6754,6 +6755,16 @@ function renderConverterAndLibraryView() {
           </div>
         </div>
       </div>
+
+      ${state.categoryFilter === "drinks" && filtered.length > 0 ? `
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2 bg-rose-50/70 border border-rose-200 rounded-2xl px-4 py-2.5">
+          <span class="text-xs font-bold text-rose-950">🍸 Showing ${filtered.length} saved drink${filtered.length === 1 ? "" : "s"} &amp; cocktail${filtered.length === 1 ? "" : "s"}</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="switchTab('search'); setTimeout(() => handleAskGeminiForRecipes('crowd-pleasing cocktails and mocktails' + (getActiveProfile().barPrefs ? ' (' + getActiveProfile().barPrefs + ')' : '')), 80);" class="bg-[#B85028] hover:bg-[#9e4320] text-white text-xs font-extrabold px-3 py-1.5 rounded-xl transition">✨ Ask Gemini for Cocktail Ideas</button>
+            <button type="button" onclick="switchTab('create')" class="bg-[#33415C] hover:bg-slate-800 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition">🍸 Create a Drink</button>
+          </div>
+        </div>
+      ` : ""}
 
       ${filtered.length === 0 && state.categoryFilter === "drinks" ? `
         <div class="bg-stone-50 border-2 border-dashed border-stone-300 rounded-2xl p-8 text-center space-y-3">
