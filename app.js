@@ -2920,12 +2920,84 @@ function reEvaluateAllRecipeSwaps() {
 }
 
 function needsAutoStepEnrichment(recipe) {
-  if (!recipe || !Array.isArray(recipe.steps)) return true;
+  if (!recipe) return false;
+  if (recipe.customType === "drinks" || /cocktail|mocktail|margarita|sangria|spritz|martini|mojito|mimosa/i.test(recipe.title || "")) return false;
+  if (!Array.isArray(recipe.steps)) return true;
   const steps = recipe.steps.map(s => String(s || "").trim()).filter(Boolean);
   if (steps.length < 4) return true;
   if (steps.join(" ").length < 240) return true;
   const hasTimer = steps.some(s => /\b\d+(?:\s*-\s*\d+)?\s*(?:minutes?|mins?|hours?|hrs?)\b/i.test(s));
   return !hasTimer;
+}
+
+let batchEnrichStore = {
+  running: false,
+  cancelRequested: false,
+  doneCount: 0,
+  totalCount: 0,
+  currentTitle: ""
+};
+
+function stopBatchEnrich() {
+  if (batchEnrichStore.running) {
+    batchEnrichStore.cancelRequested = true;
+    showToast("⏹️ Stopping after current recipe finishes...");
+    renderModal();
+  }
+}
+
+async function startBatchEnrichAllBriefRecipes(onlySelected = false) {
+  if (batchEnrichStore.running) return;
+  const pool = onlySelected
+    ? state.recipes.filter(r => managerSelectionStore[r.id])
+    : state.recipes.filter(r => needsAutoStepEnrichment(r));
+
+  if (pool.length === 0) {
+    showToast("✅ All recipes already have detailed chef steps & timers!");
+    return;
+  }
+
+  const ok = confirm(
+    `Run ✨ Get Detailed Chef Steps & Timers on ${pool.length} recipe(s)?\n\nEach recipe saves automatically to the cloud as it finishes (you can click ⏹️ Stop anytime).`
+  );
+  if (!ok) return;
+
+  batchEnrichStore.running = true;
+  batchEnrichStore.cancelRequested = false;
+  batchEnrichStore.doneCount = 0;
+  batchEnrichStore.totalCount = pool.length;
+  batchEnrichStore.currentTitle = "";
+  renderModal();
+
+  let upgraded = 0;
+  for (let i = 0; i < pool.length; i++) {
+    if (batchEnrichStore.cancelRequested) break;
+    const target = pool[i];
+    batchEnrichStore.currentTitle = target.title;
+    batchEnrichStore.doneCount = i;
+    renderModal();
+
+    try {
+      await enrichRecipeCookingDetails(target.id, true);
+      upgraded++;
+    } catch (_) {}
+
+    batchEnrichStore.doneCount = i + 1;
+    renderModal();
+    if (!batchEnrichStore.cancelRequested && i < pool.length - 1) {
+      await new Promise(resolve => setTimeout(resolve, 650));
+    }
+  }
+
+  const wasCancelled = batchEnrichStore.cancelRequested;
+  batchEnrichStore.running = false;
+  batchEnrichStore.cancelRequested = false;
+  batchEnrichStore.currentTitle = "";
+  renderApp();
+  renderModal();
+  showToast(wasCancelled
+    ? `⏹️ Stopped — saved detailed steps & timers for ${upgraded} recipe(s)!`
+    : `✨ Finished! Upgraded ${upgraded} recipe(s) with detailed chef steps & Cook Mode timers!`);
 }
 
 let isEnrichingRecipeId = null;
@@ -8808,10 +8880,24 @@ function renderModal() {
           })()}
 
           <div class="pt-3 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <button onclick="closeDropdownManager(); switchTab('search');" class="bg-[#B85028] hover:bg-[#33415C] text-white text-xs font-bold px-4 py-2.5 rounded-xl">
                 🌐 Find / Import Online Recipe
               </button>
+              ${batchEnrichStore.running ? `
+                <div class="flex items-center gap-2 bg-amber-50 border border-amber-300 rounded-xl px-3 py-1.5 text-xs">
+                  <span class="font-extrabold text-amber-950">⏳ Upgrading ${batchEnrichStore.doneCount}/${batchEnrichStore.totalCount}: <span class="font-semibold">${escapeHtml((batchEnrichStore.currentTitle || "").slice(0, 28))}...</span></span>
+                  <button type="button" onclick="stopBatchEnrich()" class="bg-red-600 hover:bg-red-700 text-white font-bold px-2.5 py-1 rounded-lg">⏹️ Stop</button>
+                </div>
+              ` : (() => {
+                const briefCount = state.recipes.filter(r => needsAutoStepEnrichment(r)).length;
+                if (selectedCount > 0) {
+                  return `<button type="button" onclick="startBatchEnrichAllBriefRecipes(true)" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold px-3.5 py-2.5 rounded-xl shadow-xs transition">✨ Upgrade Selected Steps &amp; Timers (${selectedCount})</button>`;
+                }
+                return briefCount > 0
+                  ? `<button type="button" onclick="startBatchEnrichAllBriefRecipes(false)" title="Automatically run Get Detailed Chef Steps & Timers on every recipe that still has brief steps or missing timers" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold px-3.5 py-2.5 rounded-xl shadow-xs transition">✨ Upgrade All Brief Recipes (${briefCount})</button>`
+                  : `<span class="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">✅ All Recipes Have Detailed Steps &amp; Timers!</span>`;
+              })()}
             </div>
             <button onclick="closeDropdownManager()" class="bg-stone-900 hover:bg-stone-800 text-white text-sm font-bold px-6 py-2.5 rounded-xl">Done</button>
           </div>
