@@ -4510,35 +4510,23 @@ function printGroceryList() {
   const checkedMap = getActiveCheckedGroceriesMap();
 
   const sections = [];
-  let totalUnchecked = 0;
+  let totalItems = 0;
   const rawKeys = viewMode === "store"
     ? stores.filter(s => groups[s] && groups[s].length).concat(Object.keys(groups).filter(k => !stores.includes(k)))
     : Object.keys(groups).sort();
 
-  // First pass: collect active (non-pantry, unchecked) items
   rawKeys.forEach(groupName => {
-    const activeItems = (groups[groupName] || []).filter(g => {
+    const nonPantryItems = (groups[groupName] || []).filter(g => {
       const pKey = String(g.item || "").toLowerCase().trim();
-      return !pantryMap[pKey] && !checkedMap[g.key];
+      return !pantryMap[pKey];
     });
-    if (activeItems.length > 0) {
-      totalUnchecked += activeItems.length;
-      sections.push({ title: groupName, items: activeItems });
+    if (nonPantryItems.length > 0) {
+      totalItems += nonPantryItems.length;
+      sections.push({ title: groupName, items: nonPantryItems });
     }
   });
 
-  // If everything was checked off, fall back to all non-pantry items so it doesn't print blank
-  if (totalUnchecked === 0) {
-    rawKeys.forEach(groupName => {
-      const nonPantry = (groups[groupName] || []).filter(g => !pantryMap[String(g.item || "").toLowerCase().trim()]);
-      if (nonPantry.length > 0) {
-        totalUnchecked += nonPantry.length;
-        sections.push({ title: groupName, items: nonPantry });
-      }
-    });
-  }
-
-  const colCount = totalUnchecked > 22 ? 3 : 2;
+  const colCount = totalItems > 22 ? 3 : 2;
   const dateStr = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   const heading = `${profile.name} — ${activeBoard.name} Grocery List (${viewMode === "store" ? "By Store" : "By Aisle"})`;
 
@@ -4546,9 +4534,10 @@ function printGroceryList() {
     <div class="sec">
       <div class="sec-title">${escapeHtml(sec.title)} <span class="cnt">(${sec.items.length})</span></div>
       ${sec.items.map(g => {
+        const isChecked = !!checkedMap[g.key];
         const cleanName = cleanPrintGroceryName(g.item);
         const qty = summarizeGroceryAmounts(g.amounts) || formatCompactPrintAmounts(g.amounts);
-        return `<div class="row"><span class="box"></span><span class="txt"><strong>${escapeHtml(cleanName)}</strong>${qty ? ` <span class="qty">— ${escapeHtml(qty)}</span>` : ""}</span></div>`;
+        return `<div class="row${isChecked ? " is-done" : ""}"><span class="box${isChecked ? " is-checked" : ""}">${isChecked ? "✓" : ""}</span><span class="txt"><strong>${escapeHtml(cleanName)}</strong>${qty ? ` <span class="qty">— ${escapeHtml(qty)}</span>` : ""}</span></div>`;
       }).join("")}
     </div>
   `).join("");
@@ -4625,8 +4614,24 @@ function printGroceryList() {
       border: 1px solid #333;
       border-radius: 1.5px;
       flex-shrink: 0;
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 7.5pt;
+      font-weight: 900;
+      line-height: 1;
       margin-top: 2px;
+    }
+    .box.is-checked {
+      background: #333;
+      color: #fff;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .row.is-done .txt,
+    .row.is-done .qty {
+      text-decoration: line-through;
+      color: #888;
     }
     .txt {
       white-space: normal;
@@ -4644,7 +4649,7 @@ function printGroceryList() {
 <body>
   <div class="hdr">
     <h1>${escapeHtml(heading)}</h1>
-    <div class="meta">${totalUnchecked} items • ${escapeHtml(dateStr)}</div>
+    <div class="meta">${totalItems} items • ${escapeHtml(dateStr)}</div>
   </div>
   <div class="cols">${sectionsHtml}</div>
 </body>
