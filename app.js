@@ -822,6 +822,48 @@ function clearDrinkPairing() {
   if (state.activeRecipeModal) renderModal();
 }
 
+function savePairedDrinkToRecipeBox(kind) {
+  const pairing = drinkPairingStore && drinkPairingStore.pairing;
+  if (!pairing) return;
+  const item = kind === "mocktail" ? pairing.mocktail : pairing.cocktail;
+  if (!item || !item.name) return;
+
+  const isMocktail = kind === "mocktail";
+  const rawIngs = String(item.ingredients || "")
+    .split(/,|•|;|\n/)
+    .map(s => s.trim())
+    .filter(Boolean);
+  const parsedIngs = rawIngs.length
+    ? rawIngs.map(line => parseAndConvertIngredientLine(line, item.name))
+    : [{ item: "Assorted bar mixers & garnish", amount: "1", aisle: "🍷 Wine, Beer & Spirits", note: "" }];
+
+  const newRecipe = {
+    id: `drink-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: `${isMocktail ? "🥂 " : "🍸 "}${item.name}`,
+    category: "Cocktails & Drinks",
+    customType: "drinks",
+    isFamilyRegular: false,
+    isHoliday: Boolean(getActivePlanBoard().isHolidayBoard || state.activePlanBoardId === "christmas"),
+    cookbookNote: `Paired with ${pairing.heading || "Family Dinner"} — saved from Bar & Drink Pairings!`,
+    energy: "low",
+    energyLabel: isMocktail ? "🥂 Zero-Proof Mocktail" : "🍸 Signature Cocktail",
+    prepTime: "5 min",
+    cookTime: "0 min",
+    servings: 2,
+    hasPotatoSplit: false,
+    hasFishSwap: false,
+    momShoppingTip: "Check the Wine, Beer & Spirits aisle on your Grocery List.",
+    helperTasks: [{ assignee: "Bartender", task: "Chill glasses and prep citrus garnish before serving." }],
+    ingredients: parsedIngs,
+    steps: [item.howToMake || "Combine ingredients with ice, stir or shake well, and garnish."]
+  };
+
+  state.recipes.unshift(newRecipe);
+  saveState();
+  renderApp();
+  showToast(`🍸 Saved "${item.name}" to Cocktails & Drinks!`);
+}
+
 function renderDrinkPairingCardHtml(pairing) {
   if (!pairing) return "";
   const activeProf = getActiveProfile();
@@ -854,19 +896,25 @@ function renderDrinkPairingCardHtml(pairing) {
           </div>
         ` : ""}
         ${pairing.cocktail ? `
-          <div class="bg-white rounded-xl border border-amber-200/70 p-3">
-            <div class="font-extrabold text-[#B85028] mb-1">🍸 Signature Cocktail</div>
-            <div class="font-bold text-stone-900">${escapeHtml(pairing.cocktail.name || "")}</div>
-            ${pairing.cocktail.ingredients ? `<p class="text-[11px] font-semibold text-stone-700 mt-1">${escapeHtml(pairing.cocktail.ingredients)}</p>` : ""}
-            <p class="text-stone-600 mt-1 leading-relaxed">${escapeHtml(pairing.cocktail.howToMake || "")}</p>
+          <div class="bg-white rounded-xl border border-amber-200/70 p-3 flex flex-col justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-[#B85028] mb-1">🍸 Signature Cocktail</div>
+              <div class="font-bold text-stone-900">${escapeHtml(pairing.cocktail.name || "")}</div>
+              ${pairing.cocktail.ingredients ? `<p class="text-[11px] font-semibold text-stone-700 mt-1">${escapeHtml(pairing.cocktail.ingredients)}</p>` : ""}
+              <p class="text-stone-600 mt-1 leading-relaxed">${escapeHtml(pairing.cocktail.howToMake || "")}</p>
+            </div>
+            <button type="button" onclick="savePairedDrinkToRecipeBox('cocktail')" class="w-full text-[11px] font-extrabold bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 py-1.5 rounded-lg transition">+ Save to Cocktails & Drinks</button>
           </div>
         ` : ""}
         ${pairing.mocktail ? `
-          <div class="bg-white rounded-xl border border-emerald-200/70 p-3">
-            <div class="font-extrabold text-emerald-800 mb-1">🥂 Zero-Proof Mocktail</div>
-            <div class="font-bold text-stone-900">${escapeHtml(pairing.mocktail.name || "")}</div>
-            ${pairing.mocktail.ingredients ? `<p class="text-[11px] font-semibold text-stone-700 mt-1">${escapeHtml(pairing.mocktail.ingredients)}</p>` : ""}
-            <p class="text-stone-600 mt-1 leading-relaxed">${escapeHtml(pairing.mocktail.howToMake || "")}</p>
+          <div class="bg-white rounded-xl border border-emerald-200/70 p-3 flex flex-col justify-between gap-2">
+            <div>
+              <div class="font-extrabold text-emerald-800 mb-1">🥂 Zero-Proof Mocktail</div>
+              <div class="font-bold text-stone-900">${escapeHtml(pairing.mocktail.name || "")}</div>
+              ${pairing.mocktail.ingredients ? `<p class="text-[11px] font-semibold text-stone-700 mt-1">${escapeHtml(pairing.mocktail.ingredients)}</p>` : ""}
+              <p class="text-stone-600 mt-1 leading-relaxed">${escapeHtml(pairing.mocktail.howToMake || "")}</p>
+            </div>
+            <button type="button" onclick="savePairedDrinkToRecipeBox('mocktail')" class="w-full text-[11px] font-extrabold bg-emerald-50 hover:bg-emerald-700 text-emerald-800 hover:text-white border border-emerald-300 py-1.5 rounded-lg transition">+ Save to Cocktails & Drinks</button>
           </div>
         ` : ""}
       </div>
@@ -4228,7 +4276,9 @@ function convertCookbookRecipe(e, goStraightToGrocery = false) {
   const targetDay = dayEl ? dayEl.value : "Friday";
   const isPW = author === "pioneer";
   const isHSE = author === "hse";
-  const prefix = isPW ? "🤠 " : isHSE ? "✨ " : "👩‍🍳 ";
+  const isCocktail = author === "cocktail";
+  const isDessert = author === "dessert";
+  const prefix = isPW ? "🤠 " : isHSE ? "✨ " : isCocktail ? "🍸 " : isDessert ? "🍰 " : "👩‍🍳 ";
   const rawTitle = titleEl.value.trim() || "Dawn's Custom Family Recipe";
   const rawIngs = ingEl.value.trim();
   const rawSteps = stepsEl.value.trim();
@@ -4279,15 +4329,18 @@ function convertCookbookRecipe(e, goStraightToGrocery = false) {
   const newRecipe = {
     id: "custom-" + Date.now(),
     title: prefix + rawTitle,
-    category: isPW ? "Pioneer Woman" : isHSE ? "How Sweet Eats" : "Imported Recipe",
+    category: isCocktail ? "Cocktails & Drinks" : isDessert ? "Desserts" : isPW ? "Pioneer Woman" : isHSE ? "How Sweet Eats" : "Imported Recipe",
+    customType: isCocktail ? "drinks" : isDessert ? "dessert" : "",
     isFamilyRegular: false,
     isPioneerWoman: isPW,
     isHowSweetEats: isHSE,
     cookbookNote: author === "dawn"
       ? "Created by Dawn as a custom family recipe—ingredients automatically sorted by aisle for Mom's Shopping List!"
-      : `Converted from ${isPW ? "The Pioneer Woman" : "How Sweet Eats"} — 100% GF/DF and completely free of sour cream & cream cheese!`,
-    energy: "medium",
-    energyLabel: author === "dawn" ? "👩‍🍳 Dawn's Custom Recipe" : isPW ? "🤠 Custom Pioneer Woman" : "✨ Custom How Sweet Eats",
+      : isCocktail
+      ? "Custom cocktail / drink recipe — bar ingredients automatically sorted into Wine, Beer & Spirits!"
+      : `Converted from ${isPW ? "The Pioneer Woman" : isHSE ? "How Sweet Eats" : "Family Recipes"} — tailored to your household dietary rules!`,
+    energy: isCocktail ? "low" : "medium",
+    energyLabel: isCocktail ? "🍸 Cocktail / Drink" : isDessert ? "🍰 Family Dessert" : author === "dawn" ? "👩‍🍳 Dawn's Custom Recipe" : isPW ? "🤠 Custom Pioneer Woman" : "✨ Custom How Sweet Eats",
     prepTime: "15 min",
     cookTime: "25 min",
     servings: 4,
@@ -6691,9 +6744,21 @@ function renderConverterAndLibraryView() {
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        ${recipeCardsHtml}
-      </div>
+      ${filtered.length === 0 && state.categoryFilter === "drinks" ? `
+        <div class="bg-stone-50 border-2 border-dashed border-stone-300 rounded-2xl p-8 text-center space-y-3">
+          <div class="text-3xl">🍸</div>
+          <h3 class="text-base sm:text-lg font-extrabold text-[#33415C]">No Cocktails or Drinks Saved Yet</h3>
+          <p class="text-xs sm:text-sm text-stone-600 max-w-md mx-auto">Save any cocktail or mocktail directly from <strong>🍷 Pair Drinks</strong>, import a drink Reel/link in <strong>🌐 Online Search</strong>, or create your own!</p>
+          <div class="flex flex-wrap justify-center gap-2 pt-1">
+            <button type="button" onclick="switchTab('search'); setTimeout(() => handleAskGeminiForRecipes('festive holiday cocktails and mocktails'), 80);" class="bg-[#B85028] hover:bg-[#9e4320] text-white text-xs font-extrabold px-4 py-2.5 rounded-xl transition">✨ Ask Gemini for Cocktail Ideas</button>
+            <button type="button" onclick="switchTab('create')" class="bg-[#33415C] hover:bg-slate-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition">🍸 Create a Drink Recipe</button>
+          </div>
+        </div>
+      ` : `
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          ${recipeCardsHtml}
+        </div>
+      `}
     </div>
   `;
 }
