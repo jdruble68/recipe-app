@@ -2349,7 +2349,7 @@ function classifyGroceryAisle(itemText) {
   if (/salmon|shrimp|cod|tilapia|fish|seafood|scallop|crab|tuna/.test(t)) return "Seafood";
   if (/chicken|beef|steak|pork|sausage|bacon|turkey|meatball|chuck|roast|salami|pepperoni|ham/.test(t)) return "Meat & Poultry";
   if (/potato|onion|garlic|pepper|tomato|lettuce|romaine|spinach|kale|broccoli|asparagus|carrot|celery|avocado|lime|lemon|orange|apple|basil|parsley|cilantro|ginger|cucumber|slaw|cabbage|zucchini|mushroom|corn on/.test(t)) return "Produce";
-  if (/plant butter|oat milk|almond milk|coconut milk|egg|violife|miyoko|kite hill|dairy-free|mozzarella|cheddar/.test(t)) return "Dairy & Plant Alternatives";
+  if (/plant butter|butter|oat milk|almond milk|coconut milk|milk|buttermilk|cream|yogurt|cottage cheese|ricotta|egg|violife|miyoko|kite hill|dairy-free|mozzarella|cheddar|parmesan|feta|cheese/.test(t) && !/peanut butter|almond butter|cream of mushroom|cream of chicken|ice cream/.test(t)) return "Dairy & Plant Alternatives";
   if (/broth|stock|canned|beans|chickpea|ro-tel|diced tomatoes|crushed tomatoes|olives|green chiles/.test(t)) return "Canned Goods";
   if (/pasta|spaghetti|rotini|penne|noodle|rice|grits|tortilla|quinoa|bread|roll/.test(t)) return "Grains & Pasta";
   if (/tamari|soy sauce|sesame oil|salsa|coconut aminos|rice vinegar/.test(t)) return "International & Soy";
@@ -4313,12 +4313,21 @@ function normalizeGroceryItemKey(itemName) {
   // Strip trailing prep/usage clauses after commas or "plus more..."
   s = s.split(",")[0].replace(/\bplus\s+more\b.*$/i, "").replace(/\bto\s+taste\b.*$/i, "").replace(/\bfor\s+(?:serving|garnish|thinning|drizzling|basting)\b.*$/i, "");
   // Strip common prep adjectives
-  s = s.replace(/\b(freshly|finely|thinly|roughly|lightly|generous|heaping|unsalted|salted|melted|softened|chilled|room temperature|divided|minced|diced|chopped|sliced|shredded|grated|crushed|peeled|seeded|halved|cubed|cooked|raw|fresh|frozen|low[- ]sodium|reduced[- ]sodium|certified|gf|gluten[- ]free|boneless|skinless|extra[- ]virgin|iodized|kosher|sea|ground)\b/g, " ");
+  s = s.replace(/\b(freshly|finely|thinly|roughly|lightly|generous|heaping|unsalted|salted|melted|softened|chilled|cold|warm|whole|low[- ]fat|part[- ]skim|non[- ]fat|room temperature|divided|minced|diced|chopped|sliced|shredded|grated|crushed|peeled|seeded|halved|cubed|cooked|raw|fresh|frozen|low[- ]sodium|reduced[- ]sodium|certified|gf|gluten[- ]free|boneless|skinless|extra[- ]virgin|iodized|kosher|sea|fine|ground)\b/g, " ");
   s = s.replace(/\s+/g, " ").trim();
 
   // Canonical groupings for common pantry/dairy/meat staples so duplicates merge cleanly
-  if (/\b(country crock|plant[- ]based butter|plant butter|butter)\b/.test(s) && !/peanut|almond|cashew|sunflower|apple|pumpkin|butternut/.test(s)) {
+  if (/\b(country crock|plant[- ]based butter|plant butter|butter)\b/.test(s) && !/peanut|almond|cashew|sunflower|apple|pumpkin|butternut|buttermilk/.test(s)) {
     return "canonical::butter";
+  }
+  if (/^eggs?$/.test(s)) {
+    return "canonical::eggs";
+  }
+  if (/^milk$/.test(s)) {
+    return "canonical::milk";
+  }
+  if (/\bmozzarella\b/.test(s)) {
+    return "canonical::mozzarella";
   }
   if (/\bchicken breasts?\b/.test(s) && !/broth|stock|soup|bouillon|sausage|tender/.test(s)) {
     return "canonical::chicken-breast";
@@ -4326,7 +4335,7 @@ function normalizeGroceryItemKey(itemName) {
   if (/\bchicken thighs?\b/.test(s) && !/broth|stock/.test(s)) {
     return "canonical::chicken-thigh";
   }
-  if (/\bgarlic\b/.test(s) && !/powder|salt|bread|sauce|herb/.test(s)) {
+  if (/\bgarlic\b/.test(s) && !/powder|salt|bread|sauce|herb|onion/.test(s)) {
     return "canonical::garlic";
   }
   if (/\bolive oil\b/.test(s)) {
@@ -4338,7 +4347,7 @@ function normalizeGroceryItemKey(itemName) {
   if (/^(black )?pepper$/.test(s)) {
     return "canonical::black-pepper";
   }
-  if (/\byellow onion\b|^onions?$/.test(s)) {
+  if (/\byellow onion\b|^onions?$/.test(s) && !/garlic|crispy|fried|powder/.test(s)) {
     return "canonical::yellow-onion";
   }
   if (/\bchicken broth\b|\bchicken stock\b/.test(s)) {
@@ -4354,6 +4363,141 @@ function normalizeGroceryItemKey(itemName) {
     return "canonical::sugar";
   }
   return s || String(itemName || "").toLowerCase().trim();
+}
+
+function parseLeadingQtyNumber(numStr) {
+  const s = String(numStr || "").trim();
+  if (!s) return NaN;
+  if (s.includes(" ") && s.includes("/")) {
+    const [w, f] = s.split(/\s+/);
+    const [n, d] = f.split("/");
+    return Number(w) + (Number(n) / Number(d));
+  }
+  if (s.includes("/")) {
+    const [n, d] = s.split("/");
+    return Number(n) / Number(d);
+  }
+  return Number(s);
+}
+
+function normalizeUnitName(rawUnit) {
+  const u = String(rawUnit || "").toLowerCase().replace(/\.$/, "").trim();
+  if (!u) return "";
+  if (/^(c|cup|cups)$/.test(u)) return "cup";
+  if (/^(tbsp|tbs|tablespoon|tablespoons)$/.test(u)) return "tbsp";
+  if (/^(tsp|teaspoon|teaspoons)$/.test(u)) return "tsp";
+  if (/^(lb|lbs|pound|pounds)$/.test(u)) return "lb";
+  if (/^(oz|ounce|ounces)$/.test(u)) return "oz";
+  if (/^(clove|cloves)$/.test(u)) return "clove";
+  if (/^(can|cans)$/.test(u)) return "can";
+  if (/^(jar|jars)$/.test(u)) return "jar";
+  if (/^(box|boxes)$/.test(u)) return "box";
+  if (/^(pack|packs|pkg|package|packages)$/.test(u)) return "pack";
+  if (/^(stalk|stalks)$/.test(u)) return "stalk";
+  if (/^(slice|slices)$/.test(u)) return "slice";
+  if (/^(head|heads)$/.test(u)) return "head";
+  if (/^(bunch|bunches)$/.test(u)) return "bunch";
+  if (/^(bag|bags)$/.test(u)) return "bag";
+  if (/^(carrot|carrots)$/.test(u)) return "carrot";
+  if (/^(onion|onions)$/.test(u)) return "onion";
+  return u;
+}
+
+function pluralizeUnit(val, unit) {
+  if (!unit) return "";
+  const isPlural = val > 1.001;
+  if (!isPlural) return unit;
+  if (unit === "tbsp" || unit === "tsp" || unit === "oz" || unit === "medium" || unit === "large" || unit === "small" || unit === "celery") return unit;
+  if (unit === "lb") return "lbs";
+  if (unit === "box") return "boxes";
+  if (unit === "bunch") return "bunches";
+  return unit.endsWith("s") ? unit : unit + "s";
+}
+
+function summarizeGroceryAmounts(amounts) {
+  if (!Array.isArray(amounts) || amounts.length === 0) return "";
+
+  const volumeTspUnits = { tsp: 1, tbsp: 3, cup: 48 };
+  let totalVolumeTsp = 0;
+  let hasVolume = false;
+  const unitTotals = {}; // unit -> sum
+  const unitOrder = [];
+  const leftovers = [];
+
+  const pieces = [];
+  amounts.forEach(raw => {
+    // Remove trailing day tag like "(Sun)", "(Wednesday)", "(Thu, Dec 24)"
+    let clean = String(raw || "")
+      .replace(/\s*\((?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)[a-z]*(?:,\s*[A-Za-z]+\s+\d+)?\)\s*$/i, "")
+      .replace(/\s*\((?:🎄|🕯️|🎁|🍖|🍰|🥂|📋)[^)]*\)\s*$/i, "")
+      .trim();
+    if (!clean) return;
+    clean.split(/\s*\+\s*/).forEach(p => {
+      if (p.trim()) pieces.push(p.trim());
+    });
+  });
+
+  pieces.forEach(piece => {
+    // Keep parenthetical size like "(14.5 oz)" attached to unit if present
+    const m = piece.match(/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)\s*(.*)$/);
+    if (!m) {
+      leftovers.push(piece);
+      return;
+    }
+    const val = parseLeadingQtyNumber(m[1]);
+    if (!isFinite(val) || val <= 0) {
+      leftovers.push(piece);
+      return;
+    }
+    let rest = (m[2] || "").trim();
+    // Strip non-size parentheticals like "(2 cartons)" when summing cups
+    const restNoParens = rest.replace(/\s*\([^)]*\)/g, "").trim();
+    const firstWord = restNoParens.split(/\s+/)[0] || "";
+    const normUnit = normalizeUnitName(firstWord);
+
+    if (normUnit && volumeTspUnits[normUnit] && restNoParens.split(/\s+/).length <= 1) {
+      totalVolumeTsp += val * volumeTspUnits[normUnit];
+      hasVolume = true;
+    } else {
+      const key = normUnit && rest.indexOf("(") === -1 && restNoParens.split(/\s+/).length <= 1
+        ? normUnit
+        : rest.toLowerCase();
+      if (unitTotals[key] === undefined) {
+        unitTotals[key] = 0;
+        unitOrder.push({ key, displayUnit: normUnit && rest.indexOf("(") === -1 && restNoParens.split(/\s+/).length <= 1 ? normUnit : rest });
+      }
+      unitTotals[key] += val;
+    }
+  });
+
+  const out = [];
+  if (hasVolume && totalVolumeTsp > 0) {
+    if (totalVolumeTsp >= 12) {
+      // >= 1/4 cup -> display in cups
+      const cups = totalVolumeTsp / 48;
+      out.push(`${formatScaledNumber(cups)} ${pluralizeUnit(cups, "cup")}`);
+    } else if (totalVolumeTsp >= 3) {
+      const tbsps = totalVolumeTsp / 3;
+      out.push(`${formatScaledNumber(tbsps)} tbsp`);
+    } else {
+      out.push(`${formatScaledNumber(totalVolumeTsp)} tsp`);
+    }
+  }
+
+  unitOrder.forEach(({ key, displayUnit }) => {
+    const sum = unitTotals[key];
+    const formattedNum = formatScaledNumber(sum);
+    if (!displayUnit) {
+      out.push(formattedNum);
+    } else if (displayUnit === key) {
+      out.push(`${formattedNum} ${pluralizeUnit(sum, displayUnit)}`);
+    } else {
+      out.push(`${formattedNum} ${displayUnit}`);
+    }
+  });
+
+  leftovers.forEach(l => out.push(l));
+  return out.join(" + ");
 }
 
 function printGroceryList() {
@@ -4403,7 +4547,7 @@ function printGroceryList() {
       <div class="sec-title">${escapeHtml(sec.title)} <span class="cnt">(${sec.items.length})</span></div>
       ${sec.items.map(g => {
         const cleanName = cleanPrintGroceryName(g.item);
-        const qty = formatCompactPrintAmounts(g.amounts);
+        const qty = summarizeGroceryAmounts(g.amounts) || formatCompactPrintAmounts(g.amounts);
         return `<div class="row"><span class="box"></span><span class="txt"><strong>${escapeHtml(cleanName)}</strong>${qty ? ` <span class="qty">— ${escapeHtml(qty)}</span>` : ""}</span></div>`;
       }).join("")}
     </div>
@@ -4448,38 +4592,38 @@ function printGroceryList() {
       column-gap: 14px;
     }
     .sec {
-      margin-bottom: 8px;
+      margin-bottom: 9px;
     }
     .sec-title {
       break-after: avoid;
       page-break-after: avoid;
-      font-size: 8.2pt;
+      font-size: 9.2pt;
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.3px;
       border-bottom: 1px solid #333;
-      padding-bottom: 1px;
-      margin-bottom: 3px;
+      padding-bottom: 1.5px;
+      margin-bottom: 4px;
       color: #111;
     }
     .sec-title .cnt {
       font-weight: 500;
       color: #555;
-      font-size: 7pt;
+      font-size: 7.8pt;
     }
     .row {
       break-inside: avoid;
       page-break-inside: avoid;
       display: flex;
       align-items: flex-start;
-      gap: 4px;
-      padding: 1.5px 0;
+      gap: 5px;
+      padding: 2px 0;
     }
     .box {
-      width: 8px;
-      height: 8px;
+      width: 9.5px;
+      height: 9.5px;
       border: 1px solid #333;
-      border-radius: 1px;
+      border-radius: 1.5px;
       flex-shrink: 0;
       display: inline-block;
       margin-top: 2px;
@@ -4487,13 +4631,13 @@ function printGroceryList() {
     .txt {
       white-space: normal;
       overflow-wrap: break-word;
-      font-size: 7.5pt;
-      line-height: 1.2;
+      font-size: 8.6pt;
+      line-height: 1.25;
     }
     .qty {
-      color: #444;
-      font-size: 7pt;
-      font-weight: 500;
+      color: #333;
+      font-size: 8pt;
+      font-weight: 600;
     }
   </style>
 </head>
@@ -5501,12 +5645,12 @@ function renderGroceryView() {
                   <input type="checkbox" ${checked ? "checked" : ""} onchange="toggleGroceryCheck('${g.key.replace(/'/g, "\\'")}')" class="mt-1 w-4 h-4 rounded text-[#B85028] focus:ring-[#B85028]" />
                   <div class="text-sm min-w-0 flex-1">
                     <div class="no-print flex flex-wrap items-baseline gap-1.5 ${checked ? "line-through" : ""}">
-                      <span class="inline-block font-extrabold text-[#B85028] bg-[#fdf4f0] border border-[#B85028]/30 px-2 py-0.5 rounded-lg text-xs">${g.amounts.join(" + ")}</span>
+                      <span class="inline-block font-extrabold text-[#B85028] bg-[#fdf4f0] border border-[#B85028]/30 px-2 py-0.5 rounded-lg text-xs" title="Breakdown: ${escapeHtml(g.amounts.join(" + "))}">${escapeHtml(summarizeGroceryAmounts(g.amounts) || g.amounts.join(" + "))}</span>
                       <span class="font-bold text-stone-900">${g.item}</span>
                     </div>
                     <div class="hidden print-inline-row ${checked ? "line-through" : ""}">
                       <span class="print-grocery-item-name">${escapeHtml(cleanPrintGroceryName(g.item))}</span>
-                      <span class="print-grocery-qty"> — ${escapeHtml(formatCompactPrintAmounts(g.amounts))}</span>
+                      <span class="print-grocery-qty"> — ${escapeHtml(summarizeGroceryAmounts(g.amounts) || formatCompactPrintAmounts(g.amounts))}</span>
                     </div>
                     ${viewMode === "store" ? `<div class="print-grocery-note text-[11px] text-stone-400 mt-0.5">📍 ${itemAisle}</div>` : ""}
                     ${g.notes.length ? `
