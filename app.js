@@ -5586,12 +5586,11 @@ function renderCalendarViewInsidePlanner() {
 
   // Desktop / Tablet 7-column calendar cells
   const desktopCellsHtml = gridCells.map(c => {
-    const dishPills = c.dishes.slice(0, 3).map(r => `
+    const dishPills = c.dishes.map(r => `
       <div class="text-[10px] leading-tight font-bold px-1.5 py-0.5 rounded truncate ${r.isHoliday ? "bg-emerald-100 text-emerald-950 border border-emerald-200" : "bg-[#fdf4f0] text-[#33415C] border border-[#B85028]/25"}" title="${escapeHtml(r.title)}">
         ${r.isHoliday ? "🎄 " : ""}${escapeHtml(r.title)}
       </div>
     `).join("");
-    const extraCount = c.dishes.length > 3 ? `<div class="text-[10px] font-extrabold text-stone-500 px-1">+${c.dishes.length - 3} more</div>` : "";
 
     return `
       <div onclick="selectCalendarDate('${c.iso}')" class="min-h-[96px] p-1.5 rounded-xl border cursor-pointer transition flex flex-col justify-between ${
@@ -5611,7 +5610,6 @@ function renderCalendarViewInsidePlanner() {
         </div>
         <div class="space-y-1 flex-1">
           ${dishPills}
-          ${extraCount}
         </div>
       </div>
     `;
@@ -5632,7 +5630,7 @@ function renderCalendarViewInsidePlanner() {
     }">
       <span class="text-xs leading-none">${c.dayNum}</span>
       <span class="flex items-center gap-0.5 h-1.5">
-        ${c.dishes.slice(0, 3).map(r => `<span class="w-1.5 h-1.5 rounded-full ${c.isSelected ? "bg-amber-300" : r.isHoliday ? "bg-emerald-600" : "bg-[#B85028]"}"></span>`).join("")}
+        ${c.dishes.slice(0, 5).map(r => `<span class="w-1.5 h-1.5 rounded-full ${c.isSelected ? "bg-amber-300" : r.isHoliday ? "bg-emerald-600" : "bg-[#B85028]"}"></span>`).join("")}
       </span>
     </button>
   `).join("");
