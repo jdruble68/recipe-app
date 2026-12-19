@@ -3953,6 +3953,8 @@ function saveEditedRecipe(e) {
   const urlVal = urlEl ? urlEl.value.trim() : (r.sourceUrl || "");
   const storeTagEl = document.getElementById("edit-recipe-store-tag");
   const storeTagVal = storeTagEl ? storeTagEl.value.trim() : (r.storeTag || "");
+  const customTypeEl = document.getElementById("edit-recipe-custom-type");
+  const customTypeVal = customTypeEl ? customTypeEl.value.trim() : (r.customType || "");
   const isRegularEl = document.getElementById("edit-recipe-regular");
   const isRegular = isRegularEl ? isRegularEl.checked : Boolean(r.isFamilyRegular);
   const isHolidayEl = document.getElementById("edit-recipe-holiday");
@@ -3996,6 +3998,7 @@ function saveEditedRecipe(e) {
     cookTime: cookVal || r.cookTime,
     sourceUrl: urlVal,
     storeTag: storeTagVal,
+    customType: customTypeVal,
     momShoppingTip: tipVal || r.momShoppingTip,
     isFamilyRegular: isRegular,
     isHoliday: isHoliday,
@@ -6199,7 +6202,15 @@ function renderHelpersView() {
 
 function matchesCategoryFilter(r, cat) {
   if (!cat || cat === "all") return true;
-  const text = `${r.title || ""} ${r.category || ""} ${(r.ingredients || []).map(i => i.item || "").join(" ")}`.toLowerCase();
+  if (r && r.customType) {
+    return r.customType === cat;
+  }
+  const titleCat = `${r.title || ""} ${r.category || ""} ${r.energyLabel || ""}`.toLowerCase();
+  const text = `${titleCat} ${(r.ingredients || []).map(i => i.item || "").join(" ")}`.toLowerCase();
+  if (cat === "drinks") {
+    if (/\b(salad|cake|bundt|pie|soup|pasta|chicken|beef|pork|sausage|meatloaf|sub|sandwich|bowl|casserole)\b/.test(titleCat)) return false;
+    return /\b(cocktail|mocktail|margarita|sangria|punch|spritz|martini|mojito|mimosa|bellini|eggnog|hot toddy|mulled wine|mulled cider|paloma|negroni|old fashioned|manhattan|daiquiri|cosmo|cosmopolitan|aperol|prosecco|champagne|bourbon|whiskey|vodka|tequila|gin|drink|beverage)\b/.test(titleCat);
+  }
   if (cat === "chicken") return /\bchicken\b/.test(text);
   if (cat === "beef") return /\b(beef|steak|sirloin|chuck|meatball|meatloaf|brisket|roast|burger|burgers)\b/.test(text);
   if (cat === "pork") return /\b(pork|sausage|bacon|ham|pepperoni|salami)\b/.test(text);
@@ -6208,7 +6219,6 @@ function matchesCategoryFilter(r, cat) {
   if (cat === "soup") return /\b(soup|chili|stew|chowder|gumbo)\b/.test(text);
   if (cat === "salad") return /\b(salad|bowl|taco|slaw)\b/.test(text);
   if (cat === "dessert") return /\b(dessert|cake|bundt|cookie|brownie|pie|tart|cobbler|crisp|pudding|fudge|frosting|icing|cupcake|muffin|sweet treat|chocolate|cinnamon roll)\b/.test(text);
-  if (cat === "drinks") return /\b(cocktail|mocktail|margarita|sangria|punch|spritz|martini|mojito|bourbon|whiskey|vodka|tequila|gin|dark rum|spiced rum|wine|champagne|prosecco|mimosa|bellini|eggnog|hot toddy|mulled|drink|beverage)\b/.test(text);
   if (cat === "vegetarian") return !/\b(chicken|beef|steak|sirloin|chuck|pork|sausage|bacon|ham|turkey|salmon|shrimp|fish|cod|tilapia|tuna|crab|scallop|meatball|meatloaf|pepperoni|salami)\b/.test(text);
   return true;
 }
@@ -8634,10 +8644,26 @@ function renderModal() {
               <label class="block text-xs font-bold text-stone-700 mb-1">Recipe Title (Shown in Dropdown List)</label>
               <input id="edit-recipe-title" type="text" required value="${r.title.replace(/"/g, '&quot;')}" class="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm font-semibold text-stone-900" />
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-5 gap-3">
               <div>
                 <label class="block text-xs font-bold text-stone-700 mb-1">Badge / Label</label>
                 <input id="edit-recipe-label" type="text" value="${(r.energyLabel || '').replace(/"/g, '&quot;')}" class="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs text-stone-800" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-stone-700 mb-1">🍽️ Recipe Type</label>
+                <select id="edit-recipe-custom-type" class="w-full rounded-xl border border-stone-300 px-2.5 py-2 text-xs font-bold text-stone-800 bg-white">
+                  <option value="" ${!r.customType ? "selected" : ""}>Auto-Detect</option>
+                  <option value="chicken" ${r.customType === "chicken" ? "selected" : ""}>🍗 Chicken</option>
+                  <option value="beef" ${r.customType === "beef" ? "selected" : ""}>🥩 Beef / Steak</option>
+                  <option value="pork" ${r.customType === "pork" ? "selected" : ""}>🥓 Pork</option>
+                  <option value="seafood" ${r.customType === "seafood" ? "selected" : ""}>🐟 Seafood</option>
+                  <option value="pasta" ${r.customType === "pasta" ? "selected" : ""}>🍝 Pasta</option>
+                  <option value="soup" ${r.customType === "soup" ? "selected" : ""}>🍲 Soup / Chili</option>
+                  <option value="salad" ${r.customType === "salad" ? "selected" : ""}>🥗 Salads / Bowls</option>
+                  <option value="dessert" ${r.customType === "dessert" ? "selected" : ""}>🍰 Desserts</option>
+                  ${isBarEnabled() ? `<option value="drinks" ${r.customType === "drinks" ? "selected" : ""}>🍸 Cocktails & Drinks</option>` : ""}
+                  <option value="vegetarian" ${r.customType === "vegetarian" ? "selected" : ""}>🥬 Vegetarian</option>
+                </select>
               </div>
               <div>
                 <label class="block text-xs font-bold text-stone-700 mb-1">🏪 Store / Reel Collection</label>
