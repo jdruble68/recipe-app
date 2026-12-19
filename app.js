@@ -5212,18 +5212,18 @@ function renderGroceryView() {
   const aisleCardsHtml = groupKeys.map(groupName => {
     const items = activeGroups[groupName];
     return `
-      <div class="bg-white rounded-2xl border border-slate-300 border-t-4 border-t-[#B85028] p-5 shadow-sm">
-        <div class="flex items-center justify-between gap-2 bg-slate-50/90 -mx-5 -mt-5 px-5 py-3 mb-3 rounded-t-xl border-b border-slate-200">
+      <div class="print-grocery-card bg-white rounded-2xl border border-slate-300 border-t-4 border-t-[#B85028] p-5 shadow-sm">
+        <div class="print-grocery-card-header flex items-center justify-between gap-2 bg-slate-50/90 -mx-5 -mt-5 px-5 py-3 mb-3 rounded-t-xl border-b border-slate-200">
           <h3 class="font-bold text-[#33415C] text-base flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-[#B85028]"></span>
+            <span class="no-print w-2.5 h-2.5 rounded-full bg-[#B85028]"></span>
             ${viewMode === "store" ? `🏪 ${groupName}` : groupName}
           </h3>
-          <div class="flex items-center gap-1.5">
+          <div class="no-print flex items-center gap-1.5">
             ${viewMode === "store" ? `<button onclick="copyStoreListToClipboard('${groupName.replace(/'/g, "\\'")}')" class="text-[11px] font-bold bg-[#fdf4f0] border border-[#B85028]/30 hover:bg-slate-200 text-[#33415C] px-2 py-0.5 rounded-full">📋 Copy</button>` : ""}
             <span class="text-xs font-bold text-[#33415C] bg-white border border-slate-200 px-2.5 py-0.5 rounded-full">${items.length} items</span>
           </div>
         </div>
-        <ul class="space-y-2">
+        <ul class="print-grocery-list space-y-2">
           ${items.map(g => {
             const checked = !!checkedMap[g.key];
             const itemAisle = g.aisle || groupName;
@@ -5235,18 +5235,18 @@ function renderGroceryView() {
                   <input type="checkbox" ${checked ? "checked" : ""} onchange="toggleGroceryCheck('${g.key.replace(/'/g, "\\'")}')" class="mt-1 w-4 h-4 rounded text-[#B85028] focus:ring-[#B85028]" />
                   <div class="text-sm min-w-0 flex-1">
                     <div class="flex flex-wrap items-baseline gap-1.5 ${checked ? "line-through" : ""}">
-                      <span class="inline-block font-extrabold text-[#B85028] bg-[#fdf4f0] border border-[#B85028]/30 px-2 py-0.5 rounded-lg text-xs">${g.amounts.join(" + ")}</span>
-                      <span class="font-bold text-stone-900">${g.item}</span>
+                      <span class="print-grocery-qty inline-block font-extrabold text-[#B85028] bg-[#fdf4f0] border border-[#B85028]/30 px-2 py-0.5 rounded-lg text-xs">${g.amounts.join(" + ")}</span>
+                      <span class="print-grocery-item-name font-bold text-stone-900">${g.item}</span>
                     </div>
-                    ${viewMode === "store" ? `<div class="text-[11px] text-stone-400 mt-0.5">📍 ${itemAisle}</div>` : ""}
+                    ${viewMode === "store" ? `<div class="print-grocery-note text-[11px] text-stone-400 mt-0.5">📍 ${itemAisle}</div>` : ""}
                     ${g.notes.length ? `
-                      <div class="inline-block mt-1 px-2 py-0.5 rounded bg-amber-50/90 border border-amber-200 text-[11px] font-semibold text-amber-950">
+                      <div class="print-grocery-note inline-block mt-1 px-2 py-0.5 rounded bg-amber-50/90 border border-amber-200 text-[11px] font-semibold text-amber-950">
                         🔄 ${g.notes.join(" • ")}
                       </div>
                     ` : ""}
                   </div>
                 </label>
-                <div class="flex items-center gap-1 shrink-0">
+                <div class="no-print flex items-center gap-1 shrink-0">
                   <button onclick="togglePantryStaple('${escapedItem}')" title="Mark as Already in Pantry" class="text-[11px] bg-stone-100 hover:bg-amber-100 text-stone-600 hover:text-amber-900 px-1.5 py-1 rounded-lg transition">🏠</button>
                   <select onchange="setItemStoreOverride('${escapedItem}', this.value)" title="Assign preferred store" class="text-[11px] font-semibold rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[#33415C] px-1.5 py-1 cursor-pointer">
                     ${stores.map(s => `<option value="${s}" ${assignedStore === s ? "selected" : ""}>${s}</option>`).join("")}
@@ -5264,7 +5264,7 @@ function renderGroceryView() {
   }).join("");
 
   const pantrySectionHtml = pantryItems.length > 0 ? `
-    <div class="mt-6 bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
+    <div class="no-print mt-6 bg-white rounded-2xl border border-stone-200 p-5 shadow-sm">
       <div class="flex items-center justify-between gap-3">
         <div>
           <h3 class="font-bold text-stone-900 text-sm flex items-center gap-2">
@@ -5295,7 +5295,12 @@ function renderGroceryView() {
   ` : "";
 
   return `
-    <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm">
+    <div class="hidden print-only-header">
+      <div style="font-size: 12pt; font-weight: 800;">🛒 ${escapeHtml(profile.name)} — ${escapeHtml(activeBoard.name)} Grocery List (${viewMode === "store" ? "By Store" : "By Aisle"})</div>
+      <div style="font-size: 8.5pt; color: #555;">${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</div>
+    </div>
+
+    <div class="no-print bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
           <h2 class="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">
@@ -5331,7 +5336,7 @@ function renderGroceryView() {
     </div>
 
     ${state.showGroceryTools ? `
-      <div class="bg-white rounded-2xl border border-slate-300 border-l-4 border-l-[#33415C] px-4 py-3.5 mb-4 shadow-sm space-y-3">
+      <div class="no-print bg-white rounded-2xl border border-slate-300 border-l-4 border-l-[#33415C] px-4 py-3.5 mb-4 shadow-sm space-y-3">
           <!-- Quick Allergy & Swap Toggle Bar on Grocery List -->
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs font-bold text-stone-600">🔄 Dietary Swaps (click to switch between Swaps & Original Ingredients):</span>
@@ -5371,7 +5376,7 @@ function renderGroceryView() {
 
     <!-- Collapsible Label-Checking Cheat Sheet (Collapsed by default so Shopping List is immediate!) -->
     ${safetyTips.length > 0 ? `
-      <div class="bg-[#fdf4f0] border border-[#e6bfb0] border-l-4 border-l-[#B85028] rounded-2xl px-4 py-3 mb-5 shadow-2xs">
+      <div class="no-print bg-[#fdf4f0] border border-[#e6bfb0] border-l-4 border-l-[#B85028] rounded-2xl px-4 py-3 mb-5 shadow-2xs">
         <div class="flex items-center justify-between gap-3 cursor-pointer" onclick="state.showLabelGuide = !state.showLabelGuide; renderApp();">
           <h3 class="font-bold text-[#33415C] text-xs sm:text-sm flex items-center gap-2">
             <span>🛡️</span> ${isDawn ? "Hidden Gluten & Dairy Label Guide for This Week's Meals" : "Ingredient & Swap Notes for This Week's Meals"} (${safetyTips.length})
@@ -5394,7 +5399,7 @@ function renderGroceryView() {
     ` : ""}
 
     <!-- Aisles Grid -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+    <div class="print-grocery-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
       ${aisleCardsHtml}
     </div>
     ${pantrySectionHtml}
@@ -5452,7 +5457,12 @@ function renderHelpersView() {
   }).join("");
 
   return `
-    <div class="bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm">
+    <div class="hidden print-only-header">
+      <div style="font-size: 12pt; font-weight: 800;">🛒 ${escapeHtml(profile.name)} — ${escapeHtml(activeBoard.name)} Grocery List (${viewMode === "store" ? "By Store" : "By Aisle"})</div>
+      <div style="font-size: 8.5pt; color: #555;">${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</div>
+    </div>
+
+    <div class="no-print bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
           <h2 class="text-base sm:text-lg font-extrabold tracking-tight whitespace-nowrap">🤝 Family Prep Tasks (${escapeHtml(activeBoard.name)})</h2>
