@@ -4301,12 +4301,18 @@ function normalizeGroceryItemKey(itemName) {
   // Strip trailing prep/usage clauses after commas or "plus more..."
   s = s.split(",")[0].replace(/\bplus\s+more\b.*$/i, "").replace(/\bto\s+taste\b.*$/i, "").replace(/\bfor\s+(?:serving|garnish|thinning|drizzling|basting)\b.*$/i, "");
   // Strip common prep adjectives
-  s = s.replace(/\b(freshly|finely|thinly|roughly|lightly|generous|heaping|unsalted|salted|melted|softened|chilled|room temperature|divided|minced|diced|chopped|sliced|shredded|grated|crushed|peeled|seeded|halved|cubed|boneless|skinless|extra[- ]virgin|iodized|kosher|sea|ground)\b/g, " ");
+  s = s.replace(/\b(freshly|finely|thinly|roughly|lightly|generous|heaping|unsalted|salted|melted|softened|chilled|room temperature|divided|minced|diced|chopped|sliced|shredded|grated|crushed|peeled|seeded|halved|cubed|cooked|raw|fresh|frozen|low[- ]sodium|reduced[- ]sodium|certified|gf|gluten[- ]free|boneless|skinless|extra[- ]virgin|iodized|kosher|sea|ground)\b/g, " ");
   s = s.replace(/\s+/g, " ").trim();
 
-  // Canonical groupings for common pantry/dairy staples so duplicates merge cleanly
+  // Canonical groupings for common pantry/dairy/meat staples so duplicates merge cleanly
   if (/\b(country crock|plant[- ]based butter|plant butter|butter)\b/.test(s) && !/peanut|almond|cashew|sunflower|apple|pumpkin|butternut/.test(s)) {
     return "canonical::butter";
+  }
+  if (/\bchicken breasts?\b/.test(s) && !/broth|stock|soup|bouillon|sausage|tender/.test(s)) {
+    return "canonical::chicken-breast";
+  }
+  if (/\bchicken thighs?\b/.test(s) && !/broth|stock/.test(s)) {
+    return "canonical::chicken-thigh";
   }
   if (/\bgarlic\b/.test(s) && !/powder|salt|bread|sauce|herb/.test(s)) {
     return "canonical::garlic";
@@ -4329,7 +4335,193 @@ function normalizeGroceryItemKey(itemName) {
   if (/\bbeef broth\b|\bbeef stock\b/.test(s)) {
     return "canonical::beef-broth";
   }
+  if (/\b(all[- ]purpose flour|1[- ]to[- ]1.*flour|flour)\b/.test(s) && !/tortilla|almond|coconut|corn/.test(s)) {
+    return "canonical::flour";
+  }
+  if (/\bgranulated sugar\b|\bwhite sugar\b|^sugar$/.test(s)) {
+    return "canonical::sugar";
+  }
   return s || String(itemName || "").toLowerCase().trim();
+}
+
+function printGroceryList() {
+  const profile = getActiveProfile();
+  const activeBoard = getActivePlanBoard();
+  const stores = getActiveStores();
+  const viewMode = state.groceryViewMode || "aisle";
+  const groups = viewMode === "store" ? buildGroceryByStore() : buildGroceryGroups();
+  const pantryMap = state.pantryStaples || {};
+  const checkedMap = getActiveCheckedGroceriesMap();
+
+  const sections = [];
+  let totalUnchecked = 0;
+  const rawKeys = viewMode === "store"
+    ? stores.filter(s => groups[s] && groups[s].length).concat(Object.keys(groups).filter(k => !stores.includes(k)))
+    : Object.keys(groups).sort();
+
+  // First pass: collect active (non-pantry, unchecked) items
+  rawKeys.forEach(groupName => {
+    const activeItems = (groups[groupName] || []).filter(g => {
+      const pKey = String(g.item || "").toLowerCase().trim();
+      return !pantryMap[pKey] && !checkedMap[g.key];
+    });
+    if (activeItems.length > 0) {
+      totalUnchecked += activeItems.length;
+      sections.push({ title: groupName, items: activeItems });
+    }
+  });
+
+  // If everything was checked off, fall back to all non-pantry items so it doesn't print blank
+  if (totalUnchecked === 0) {
+    rawKeys.forEach(groupName => {
+      const nonPantry = (groups[groupName] || []).filter(g => !pantryMap[String(g.item || "").toLowerCase().trim()]);
+      if (nonPantry.length > 0) {
+        totalUnchecked += nonPantry.length;
+        sections.push({ title: groupName, items: nonPantry });
+      }
+    });
+  }
+
+  const colCount = totalUnchecked > 22 ? 3 : 2;
+  const dateStr = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const heading = `${profile.name} — ${activeBoard.name} Grocery List (${viewMode === "store" ? "By Store" : "By Aisle"})`;
+
+  const sectionsHtml = sections.map(sec => `
+    <div class="sec">
+      <div class="sec-title">${escapeHtml(sec.title)} <span class="cnt">(${sec.items.length})</span></div>
+      ${sec.items.map(g => {
+        const cleanName = cleanPrintGroceryName(g.item);
+        const qty = formatCompactPrintAmounts(g.amounts);
+        return `<div class="row"><span class="box"></span><span class="txt"><strong>${escapeHtml(cleanName)}</strong>${qty ? ` <span class="qty">— ${escapeHtml(qty)}</span>` : ""}</span></div>`;
+      }).join("")}
+    </div>
+  `).join("");
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(heading)}</title>
+  <style>
+    @page { size: letter portrait; margin: 0.3in 0.32in; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      color: #111;
+      background: #fff;
+      margin: 0;
+      padding: 0;
+      font-size: 8pt;
+      line-height: 1.25;
+    }
+    .hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1.5px solid #111;
+      padding-bottom: 3px;
+      margin-bottom: 8px;
+    }
+    .hdr h1 {
+      font-size: 11pt;
+      margin: 0;
+      font-weight: 800;
+    }
+    .hdr .meta {
+      font-size: 7.5pt;
+      color: #444;
+    }
+    .cols {
+      column-count: ${colCount};
+      column-gap: 14px;
+    }
+    .sec {
+      break-inside: avoid;
+      page-break-inside: avoid;
+      margin-bottom: 8px;
+    }
+    .sec-title {
+      font-size: 8.2pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      border-bottom: 1px solid #333;
+      padding-bottom: 1px;
+      margin-bottom: 3px;
+      color: #111;
+    }
+    .sec-title .cnt {
+      font-weight: 500;
+      color: #555;
+      font-size: 7pt;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1.5px 0;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .box {
+      width: 8px;
+      height: 8px;
+      border: 1px solid #333;
+      border-radius: 1px;
+      flex-shrink: 0;
+      display: inline-block;
+    }
+    .txt {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 7.6pt;
+    }
+    .qty {
+      color: #444;
+      font-size: 7pt;
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <h1>${escapeHtml(heading)}</h1>
+    <div class="meta">${totalUnchecked} items • ${escapeHtml(dateStr)}</div>
+  </div>
+  <div class="cols">${sectionsHtml}</div>
+</body>
+</html>`;
+
+  const oldFrame = document.getElementById("ft-print-frame");
+  if (oldFrame) oldFrame.remove();
+
+  const iframe = document.createElement("iframe");
+  iframe.id = "ft-print-frame";
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentWindow.document;
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  setTimeout(() => {
+    try {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+    } catch (_) {
+      window.print();
+    }
+    setTimeout(() => {
+      if (iframe && iframe.parentNode) iframe.remove();
+    }, 1500);
+  }, 150);
 }
 
 function cleanPrintGroceryName(itemName) {
@@ -5387,7 +5579,7 @@ function renderGroceryView() {
           <button onclick="copyGroceryListToClipboard()" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition">
             📋 Copy
           </button>
-          <button onclick="window.print()" class="bg-white/15 hover:bg-white/25 text-white font-semibold text-xs px-3 py-1.5 rounded-xl border border-white/20 transition">
+          <button onclick="printGroceryList()" class="bg-white/15 hover:bg-white/25 text-white font-semibold text-xs px-3 py-1.5 rounded-xl border border-white/20 transition">
             🖨️ Print
           </button>
           <button onclick="clearCheckedGroceries()" class="bg-white/10 hover:bg-white/20 text-slate-200 font-semibold text-xs px-2.5 py-1.5 rounded-xl border border-white/15 transition">
