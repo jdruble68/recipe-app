@@ -2461,17 +2461,29 @@ function classifyGroceryAisle(itemText) {
   if (isBarEnabled() && !/vinegar/.test(t) && /\b(wine|red wine|white wine|ros[eé]|prosecco|champagne|sparkling wine|beer|ipa|lager|ale|cider|vodka|gin|rum|dark rum|white rum|tequila|mezcal|bourbon|whiskey|whisky|scotch|brandy|cognac|liqueur|triple sec|cointreau|kahlua|baileys|amaretto|vermouth|aperol|campari|bitters|grenadine|tonic water|club soda|ginger beer|margarita mix|bloody mary mix|simple syrup)\b/.test(t)) {
     return "🍷 Wine, Beer & Spirits";
   }
-  if (/salmon|shrimp|cod|tilapia|fish|seafood|scallop|crab|tuna/.test(t)) return "Seafood";
-  if (/chicken|beef|steak|pork|sausage|bacon|turkey|meatball|chuck|roast|salami|pepperoni|ham/.test(t)) return "Meat & Poultry";
-  if (/potato|onion|garlic|pepper|tomato|lettuce|romaine|spinach|kale|broccoli|asparagus|carrot|celery|avocado|lime|lemon|orange|apple|basil|parsley|cilantro|ginger|cucumber|slaw|cabbage|zucchini|mushroom|corn on/.test(t)) return "Produce";
-  if (/plant butter|butter|oat milk|almond milk|coconut milk|milk|buttermilk|cream|yogurt|cottage cheese|ricotta|egg|violife|miyoko|kite hill|dairy-free|mozzarella|cheddar|parmesan|feta|cheese/.test(t) && !/peanut butter|almond butter|cream of mushroom|cream of chicken|ice cream/.test(t)) return "Dairy & Plant Alternatives";
-  if (/broth|stock|canned|beans|chickpea|ro-tel|diced tomatoes|crushed tomatoes|olives|green chiles/.test(t)) return "Canned Goods";
-  if (/pasta|spaghetti|rotini|penne|noodle|rice|grits|tortilla|quinoa|bread|roll/.test(t)) return "Grains & Pasta";
-  if (/tamari|soy sauce|sesame oil|salsa|coconut aminos|rice vinegar/.test(t)) return "International & Soy";
-  if (/mustard|ketchup|mayo|bbq|worcestershire|peperoncini|pickle|vinegar|marinara/.test(t)) return "Condiments & Sauces";
-  if (/pretzel|chip|snack/.test(t)) return "Snacks";
-  if (/frozen|pizza dough/.test(t)) return "Frozen";
-  if (/cumin|paprika|chili powder|oregano|thyme|rosemary|sage|seasoning|cajun|old bay|cinnamon|cayenne|turmeric|bay leaf/.test(t)) return "Spices";
+  if (/\b(pasta|spaghetti|rotini|penne|noodles?|macaroni|orzo|lasagna|tagliatelle|rice|grits|tortillas?|quinoa|bread|rolls?|stuffing)\b/.test(t) && !/rice vinegar|breadcrumbs/.test(t)) {
+    return "Grains & Pasta";
+  }
+  if (/\b(broth|stock|canned|condensed|beans|black-eyed peas|chickpeas?|ro-tel|diced tomatoes|crushed tomatoes|tomato paste|tomato sauce|olives|green chiles?)\b/.test(t)) {
+    return "Canned Goods";
+  }
+  if (/\b(black pepper|cracked.*pepper|red pepper flakes|garlic powder|onion powder|cumin|paprika|chili powder|oregano|thyme|rosemary|sage|seasoning|cajun|old bay|cinnamon|nutmeg|cayenne|turmeric|bay leaf)\b/.test(t)) {
+    return "Spices";
+  }
+  if (/\b(mustard|ketchup|mayo|mayonnaise|bbq|worcestershire|peperoncini|pickle|vinegar|marinara|buffalo.*sauce|hot sauce|wing sauce|ranch|dressing|vinaigrette)\b/.test(t) && !/rice vinegar/.test(t)) {
+    return "Condiments & Sauces";
+  }
+  if (/\b(salmon|shrimp|cod|tilapia|fish|seafood|scallop|crab|tuna)\b/.test(t)) return "Seafood";
+  if (/\b(chicken|beef|steak|pork|sausage|bacon|turkey|meatball|chuck|roast|salami|pepperoni|ham|pancetta)\b/.test(t)) return "Meat & Poultry";
+  if (/\b(potato|potatoes|onion|onions|garlic|bell pepper|jalapeno|tomato|tomatoes|lettuce|romaine|arugula|spinach|kale|broccoli|asparagus|carrot|carrots|celery|avocado|lime|lemon|orange|apple|apples|pear|pears|banana|pomegranate|basil|parsley|cilantro|ginger|cucumber|cucumbers|slaw|cabbage|zucchini|mushroom|mushrooms|corn on|eggplant)\b/.test(t) && !/fried onions/.test(t)) {
+    return "Produce";
+  }
+  if (/\b(plant butter|butter|oat milk|almond milk|coconut milk|milk|buttermilk|cream|creamer|yogurt|cottage cheese|ricotta|eggs?|violife|miyoko|kite hill|dairy-free|mozzarella|cheddar|parmesan|feta|cheese)\b/.test(t) && !/peanut butter|almond butter|cream of mushroom|cream of chicken|ice cream/.test(t)) {
+    return "Dairy & Plant Alternatives";
+  }
+  if (/\b(tamari|soy sauce|sesame oil|salsa|coconut aminos|rice vinegar)\b/.test(t)) return "International & Soy";
+  if (/\b(pretzel|pretzels|chip|chips|snack)\b/.test(t)) return "Snacks";
+  if (/\b(frozen|pizza dough)\b/.test(t)) return "Frozen";
   return "Pantry & Baking";
 }
 
