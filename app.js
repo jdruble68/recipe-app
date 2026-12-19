@@ -5070,6 +5070,179 @@ function clearHolidayGamePlan() {
   renderApp();
 }
 
+function printHolidayGamePlan() {
+  const profile = getActiveProfile();
+  const activeBoard = getActivePlanBoard();
+  const timeline = activeBoard && activeBoard.timeline;
+  if (!timeline) {
+    showToast("Build a Cooking Game Plan first!");
+    return;
+  }
+
+  const dateStr = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const heading = timeline.title || `${activeBoard.name} — Master Cooking & Oven Game Plan`;
+
+  const phasesHtml = (timeline.phases || []).map(phase => `
+    <div class="phase">
+      <div class="phase-title">${escapeHtml(phase.phaseTitle || "Prep Window")}</div>
+      ${(phase.tasks || []).map(t => `
+        <div class="task">
+          <span class="box"></span>
+          <div class="task-body">
+            <div class="dish">${escapeHtml(t.dish || "Kitchen Task")}${t.who ? ` <span class="who">(${escapeHtml(t.who)})</span>` : ""}</div>
+            <div class="inst">${escapeHtml(t.instruction || "")}</div>
+          </div>
+        </div>
+      `).join("")}
+    </div>
+  `).join("");
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(heading)}</title>
+  <style>
+    @page { size: letter portrait; margin: 0.32in 0.38in; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      color: #111;
+      background: #fff;
+      margin: 0;
+      padding: 0;
+      font-size: 8.8pt;
+      line-height: 1.3;
+    }
+    .hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 1.5px solid #111;
+      padding-bottom: 4px;
+      margin-bottom: 7px;
+    }
+    .hdr h1 {
+      font-size: 12pt;
+      margin: 0;
+      font-weight: 800;
+    }
+    .hdr .meta {
+      font-size: 7.8pt;
+      color: #444;
+    }
+    .oven {
+      border-left: 3px solid #B85028;
+      background: #f8f5f2;
+      padding: 5px 8px;
+      margin-bottom: 10px;
+      font-size: 8.5pt;
+      line-height: 1.3;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .cols {
+      column-count: 2;
+      column-gap: 18px;
+    }
+    .phase {
+      margin-bottom: 11px;
+    }
+    .phase-title {
+      break-after: avoid;
+      page-break-after: avoid;
+      font-size: 9.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      border-bottom: 1.2px solid #222;
+      padding-bottom: 2px;
+      margin-bottom: 5px;
+      color: #111;
+    }
+    .task {
+      break-inside: avoid;
+      page-break-inside: avoid;
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      padding: 3.5px 0;
+      border-bottom: 0.5px dotted #cbd5e1;
+    }
+    .task:last-child {
+      border-bottom: none;
+    }
+    .box {
+      width: 10px;
+      height: 10px;
+      border: 1px solid #333;
+      border-radius: 1.5px;
+      flex-shrink: 0;
+      display: inline-block;
+      margin-top: 2.5px;
+    }
+    .task-body {
+      flex: 1;
+      min-width: 0;
+    }
+    .dish {
+      font-size: 8.8pt;
+      font-weight: 800;
+      color: #111;
+    }
+    .who {
+      font-weight: 600;
+      color: #555;
+      font-size: 8pt;
+    }
+    .inst {
+      font-size: 8.4pt;
+      color: #222;
+      margin-top: 1px;
+    }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <h1>${escapeHtml(heading)}</h1>
+    <div class="meta">${escapeHtml(profile.name)} • ${escapeHtml(dateStr)}</div>
+  </div>
+  ${timeline.ovenStrategy ? `<div class="oven"><strong>Oven &amp; Temp Strategy:</strong> ${escapeHtml(timeline.ovenStrategy)}</div>` : ""}
+  <div class="cols">${phasesHtml}</div>
+</body>
+</html>`;
+
+  const oldFrame = document.getElementById("ft-print-frame");
+  if (oldFrame) oldFrame.remove();
+
+  const iframe = document.createElement("iframe");
+  iframe.id = "ft-print-frame";
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentWindow.document;
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  setTimeout(() => {
+    try {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+    } catch (_) {
+      window.print();
+    }
+    setTimeout(() => {
+      if (iframe && iframe.parentNode) iframe.remove();
+    }, 1500);
+  }, 150);
+}
+
 function renderCalendarViewInsidePlanner() {
   ensurePlanBoardsInitialized();
   const todayIso = toIsoDateStr(new Date());
@@ -5590,7 +5763,7 @@ function renderPlannerView() {
           ${activeTimeline.ovenStrategy ? `<p class="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5 mt-1.5">🔥 <strong>Oven & Temp Strategy:</strong> ${escapeHtml(activeTimeline.ovenStrategy)}</p>` : ""}
         </div>
         <div class="flex items-center gap-2">
-          <button type="button" onclick="window.print()" class="text-xs font-bold bg-stone-100 hover:bg-stone-200 text-stone-800 px-3 py-1.5 rounded-xl">🖨️ Print Schedule</button>
+          <button type="button" onclick="printHolidayGamePlan()" class="text-xs font-bold bg-stone-100 hover:bg-stone-200 text-stone-800 px-3 py-1.5 rounded-xl">🖨️ Print Schedule</button>
           <button type="button" onclick="buildHolidayGamePlan()" class="text-xs font-bold bg-[#fdf4f0] hover:bg-amber-100 text-[#B85028] px-3 py-1.5 rounded-xl">↻ Rebuild</button>
           <button type="button" onclick="clearHolidayGamePlan()" class="text-xs font-bold text-stone-400 hover:text-red-600 px-2 py-1.5">✕ Close</button>
         </div>
