@@ -6313,6 +6313,11 @@ function matchesCategoryFilter(r, cat) {
 
 function updateRecipeSearchQuery(val) {
   state.searchQuery = val;
+  if (String(val || "").trim()) {
+    state.recipeFilter = "all";
+    state.categoryFilter = "all";
+    state.sourceFilter = "all";
+  }
   renderApp();
   const input = document.getElementById("recipe-box-search");
   if (input) {
@@ -6744,7 +6749,7 @@ function renderConverterAndLibraryView() {
               ...(isBarEnabled() ? [["drinks", "🍸 Cocktails & Drinks"]] : []),
               ["vegetarian", "🥬 Vegetarian"]
             ].map(([key, label]) => `
-              <button onclick="state.categoryFilter='${key}'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${state.categoryFilter === key ? 'bg-stone-900 text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${label}</button>
+              <button onclick="state.categoryFilter='${key}'; state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${state.categoryFilter === key ? 'bg-stone-900 text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${label}</button>
             `).join("")}
           </div>
         </div>
