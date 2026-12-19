@@ -979,8 +979,22 @@ function getProfileQuickSearches(profile) {
   return (!profile || profile.id === "dawn") ? DEFAULT_QUICK_SEARCHES_DAWN : DEFAULT_QUICK_SEARCHES_GENERIC;
 }
 
+function isQuickSearchesEnabled(profile = getActiveProfile()) {
+  return !profile || profile.enableQuickSearches !== false;
+}
+
+function isRecipeFilterPillsEnabled(profile = getActiveProfile()) {
+  return !profile || profile.enableRecipeFilterPills !== false;
+}
+
+function isGraceSwapEnabled(profile = getActiveProfile()) {
+  return !profile || profile.enableGraceSwap !== false;
+}
+
 function getActiveQuickSearches() {
-  return getProfileQuickSearches(getActiveProfile());
+  const profile = getActiveProfile();
+  if (!isQuickSearchesEnabled(profile)) return [];
+  return getProfileQuickSearches(profile);
 }
 
 function getProfileRecipeFilterPills(profile) {
@@ -991,7 +1005,13 @@ function getProfileRecipeFilterPills(profile) {
 }
 
 function getActiveRecipeFilterPills() {
-  return getProfileRecipeFilterPills(getActiveProfile());
+  const profile = getActiveProfile();
+  if (!isRecipeFilterPillsEnabled(profile)) return [];
+  const pills = getProfileRecipeFilterPills(profile);
+  if (!isGraceSwapEnabled(profile)) {
+    return pills.filter(p => !/grace|swap|seafood|fish/i.test(String(p || "")));
+  }
+  return pills;
 }
 
 function matchesCustomFilterPill(r, pillLabel) {
@@ -2455,14 +2475,17 @@ async function saveProfileFromForm(e) {
         .split(",")
         .map(s => s.trim())
         .filter(Boolean),
+      enableQuickSearches: form.profileEnableQuickSearches ? Boolean(form.profileEnableQuickSearches.checked) : true,
       recipeFilterPills: (form.profileRecipeFilterPills ? form.profileRecipeFilterPills.value : "")
         .split(",")
         .map(s => s.trim())
         .filter(Boolean),
+      enableRecipeFilterPills: form.profileEnableRecipeFilterPills ? Boolean(form.profileEnableRecipeFilterPills.checked) : true,
       graceSwapItems: (form.profileGraceSwapItems ? form.profileGraceSwapItems.value : "")
         .split(",")
         .map(s => s.trim())
         .filter(Boolean),
+      enableGraceSwap: form.profileEnableGraceSwap ? Boolean(form.profileEnableGraceSwap.checked) : true,
       enableBar: Boolean(form.profileEnableBar && form.profileEnableBar.checked),
       barPrefs: form.profileBarPrefs ? form.profileBarPrefs.value.trim() : "",
       dietary: {
@@ -3800,7 +3823,17 @@ function updateFamilyPref(key, value) {
 }
 
 function getGraceSwapConfig() {
-  const map = buildGraceSwapOptionsMap(getActiveProfile());
+  const profile = getActiveProfile();
+  if (!isGraceSwapEnabled(profile)) {
+    return {
+      label: "Disabled",
+      groceryItem: null,
+      groceryAmount: null,
+      aisle: null,
+      cookInstruction: ""
+    };
+  }
+  const map = buildGraceSwapOptionsMap(profile);
   const key = state?.familyPrefs?.graceSwapKey || "chicken-tenders";
   if (map[key]) return map[key];
   if (window.GRACE_SWAP_OPTIONS && window.GRACE_SWAP_OPTIONS[key]) return window.GRACE_SWAP_OPTIONS[key];
@@ -5200,7 +5233,7 @@ function renderFamilyConfigBar() {
   summaryPills.push(d.glutenFree ? "🌾 GF: ON" : "🌾 GF: OFF");
   summaryPills.push(d.dairyFree ? "🥛 DF: ON" : "🥛 DF: OFF");
   summaryPills.push(d.noSourCream ? "🚫 No Sour Cream" : "Sour Cream: OK");
-  if (d.seafoodSwapBar || profile.id === "dawn") {
+  if (isGraceSwapEnabled(profile) && (d.seafoodSwapBar || profile.id === "dawn")) {
     summaryPills.push(`🍗 Grace: ${graceSwap.label.replace(/^[^\w]+/, "").split("(")[0].trim()}`);
   }
 
@@ -5221,7 +5254,7 @@ function renderFamilyConfigBar() {
     </div>
   `;
 
-  if (!d.seafoodSwapBar && profile.id !== "dawn") {
+  if (!isGraceSwapEnabled(profile) || (!d.seafoodSwapBar && profile.id !== "dawn")) {
     return `
       <div class="bg-white rounded-2xl border border-slate-200 px-4 py-3 mb-4 shadow-2xs">
         <div class="flex flex-wrap items-center justify-between gap-2 cursor-pointer" onclick="state.showFamilyRules = !state.showFamilyRules; renderApp();">
@@ -5864,7 +5897,7 @@ function renderPlannerView() {
         ` : ""}
 
         <div class="space-y-2 mt-1.5">
-          ${recipe.hasFishSwap ? `
+          ${recipe.hasFishSwap && isGraceSwapEnabled() ? `
             <div class="bg-sky-50 border border-sky-200 rounded-xl p-2.5 text-xs text-sky-950 flex items-start gap-2">
               <span class="text-base leading-none">🍗</span>
               <div>
@@ -6105,14 +6138,7 @@ function renderPlannerView() {
           </div>
           ${viewMode === "board" ? `
             <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-              <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🍽️ <strong>${plannedCount}</strong> Dishes</span>
-              ${isDawn || d.seafoodSwapBar ? `
-                <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🐟 <strong>${fishSwapCount}</strong> Seafood</span>
-                <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🍠 <strong>${potatoSplitCount}</strong> Potato Splits</span>
-              ` : `
-                <span class="bg-white/10 px-2.5 py-0.5 rounded-full">🥗 ${dietLabels.length ? dietLabels.join(", ") : "Standard"}</span>
-              `}
-              <span class="bg-white/10 px-2.5 py-0.5 rounded-full">⚡ <strong>${lowEnergyCount}</strong> Slow-Cooker</span>
+              <span class="bg-white/10 px-2.5 py-0.5 rounded-full"><strong>${plannedCount}</strong> ${plannedCount === 1 ? "Dish" : "Dishes"}</span>
             </div>
           ` : ""}
         </div>
@@ -8158,17 +8184,35 @@ function renderProfileManagerModal() {
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">📚 Recipe Box Filter Buttons (comma-separated)</label>
-          <input name="profileRecipeFilterPills" value="${(getProfileRecipeFilterPills(editing.id ? editing : { id: "new", recipeFilterPills: editing.recipeFilterPills }).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🍗 Grace Swap, ⚡ Slow Cooker, 🍠 Sweet Potato Split" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <label class="block text-[11px] font-bold uppercase text-stone-600">📚 Recipe Box Filter Buttons (comma-separated)</label>
+            <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-stone-600 cursor-pointer shrink-0">
+              <input type="checkbox" name="profileEnableRecipeFilterPills" ${editing.enableRecipeFilterPills !== false ? "checked" : ""} onchange="const inp=this.closest('div').nextElementSibling; if(inp) inp.classList.toggle('opacity-50', !this.checked);" />
+              <span>Enabled</span>
+            </label>
+          </div>
+          <input name="profileRecipeFilterPills" value="${(getProfileRecipeFilterPills(editing.id ? editing : { id: "new", recipeFilterPills: editing.recipeFilterPills }).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🍗 Grace Swap, ⚡ Slow Cooker, 🍠 Sweet Potato Split" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white transition ${editing.enableRecipeFilterPills === false ? "opacity-50" : ""}" />
         </div>
         <div>
-          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">🔍 Online Quick Search Buttons (comma-separated)</label>
-          <input name="profileQuickSearches" value="${(getProfileQuickSearches(editing.id ? editing : { id: "new", quickSearches: editing.quickSearches }).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🤠 Pioneer Woman, ✨ How Sweet Eats, 🐟 Salmon" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <label class="block text-[11px] font-bold uppercase text-stone-600">🔍 Online Quick Search Buttons (comma-separated)</label>
+            <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-stone-600 cursor-pointer shrink-0">
+              <input type="checkbox" name="profileEnableQuickSearches" ${editing.enableQuickSearches !== false ? "checked" : ""} onchange="const inp=this.closest('div').nextElementSibling; if(inp) inp.classList.toggle('opacity-50', !this.checked);" />
+              <span>Enabled</span>
+            </label>
+          </div>
+          <input name="profileQuickSearches" value="${(getProfileQuickSearches(editing.id ? editing : { id: "new", quickSearches: editing.quickSearches }).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🤠 Pioneer Woman, ✨ How Sweet Eats, 🐟 Salmon" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white transition ${editing.enableQuickSearches === false ? "opacity-50" : ""}" />
         </div>
       </div>
       <div>
-        <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">🍗 Grace Swap Options (comma-separated — put grocery quantity in parentheses)</label>
-        <input name="profileGraceSwapItems" value="${(getProfileGraceSwapList(editing.id ? editing : { id: "new", graceSwapItems: editing.graceSwapItems }).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🍗 Chicken Breast Tenders (1/2 lb), 🥩 Sirloin Steak Bites (1/2 lb), 🍗 Rotisserie Chicken (2 cups), 🥡 Makes Own / Leftovers" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+        <div class="flex items-center justify-between gap-2 mb-1">
+          <label class="block text-[11px] font-bold uppercase text-stone-600">🍗 Grace Swap Options (comma-separated — put grocery quantity in parentheses)</label>
+          <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-stone-600 cursor-pointer shrink-0">
+            <input type="checkbox" name="profileEnableGraceSwap" ${editing.enableGraceSwap !== false ? "checked" : ""} onchange="const inp=this.closest('div').nextElementSibling; if(inp) inp.classList.toggle('opacity-50', !this.checked);" />
+            <span>Enabled</span>
+          </label>
+        </div>
+        <input name="profileGraceSwapItems" value="${(getProfileGraceSwapList(editing.id ? editing : { id: "new", graceSwapItems: editing.graceSwapItems }).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🍗 Chicken Breast Tenders (1/2 lb), 🥩 Sirloin Steak Bites (1/2 lb), 🍗 Rotisserie Chicken (2 cups), 🥡 Makes Own / Leftovers" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white transition ${editing.enableGraceSwap === false ? "opacity-50" : ""}" />
       </div>
       ${profileStore.hasPin && !authStore.user && !profileStore.isAdminUnlocked ? `
         <div>
@@ -9161,7 +9205,7 @@ function renderModal() {
               <strong>Note:</strong> ${r.cookbookNote}
             </div>
           ` : ""}
-          ${(isDawn || d.seafoodSwapBar) && r.hasFishSwap ? `
+          ${isGraceSwapEnabled() && (isDawn || d.seafoodSwapBar) && r.hasFishSwap ? `
             <div class="bg-sky-50 border border-sky-200 rounded-xl p-3 text-xs text-sky-950 space-y-2">
               <div>
                 <strong>🍗 Grace's Configured Swap (${graceSwap.label}):</strong> ${graceSwap.cookInstruction}
