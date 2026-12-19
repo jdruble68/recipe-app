@@ -821,7 +821,7 @@ function clearDrinkPairing() {
 function renderDrinkPairingCardHtml(pairing) {
   if (!pairing) return "";
   return `
-    <div class="bg-gradient-to-br from-rose-50/90 via-white to-amber-50/60 rounded-2xl border-2 border-rose-300/80 p-4 mb-4 shadow-sm">
+    <div class="drink-pairing-card bg-gradient-to-br from-rose-50/90 via-white to-amber-50/60 rounded-2xl border-2 border-rose-300/80 p-4 mb-4 shadow-sm">
       <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-rose-200/70">
         <div>
           <span class="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-rose-900 text-white">🍷 Bar & Drink Pairings</span>
