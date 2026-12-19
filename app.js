@@ -767,7 +767,11 @@ async function suggestDrinkPairing(recipeId = null) {
   else renderApp();
 
   try {
-    let payload = { dietary: getActiveDietary() };
+    const activeProf = getActiveProfile();
+    let payload = {
+      dietary: getActiveDietary(),
+      barPrefs: (activeProf && activeProf.barPrefs) || ""
+    };
     if (recipeId) {
       const r = getRecipeById(recipeId);
       if (!r) return;
@@ -820,21 +824,33 @@ function clearDrinkPairing() {
 
 function renderDrinkPairingCardHtml(pairing) {
   if (!pairing) return "";
+  const activeProf = getActiveProfile();
   return `
     <div class="drink-pairing-card bg-gradient-to-br from-rose-50/90 via-white to-amber-50/60 rounded-2xl border-2 border-rose-300/80 p-4 mb-4 shadow-sm">
-      <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-rose-200/70">
+      <div class="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-rose-200/70">
         <div>
           <span class="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-rose-900 text-white">🍷 Bar & Drink Pairings</span>
           <h4 class="font-extrabold text-sm sm:text-base text-[#33415C] mt-1">${escapeHtml(pairing.heading || "Suggested Pairings")}</h4>
+          ${activeProf && activeProf.barPrefs ? `<p class="text-[11px] text-stone-500 mt-0.5">Tailored to: <strong>${escapeHtml(activeProf.barPrefs)}</strong></p>` : ""}
         </div>
-        <button type="button" onclick="clearDrinkPairing()" class="text-xs font-bold text-stone-400 hover:text-red-600 px-1.5 py-0.5">✕ Close</button>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="openProfileManager('${escapeHtml(activeProf.id)}')" class="text-[11px] font-bold text-[#B85028] hover:underline">✏️ Drink Likes/Dislikes</button>
+          <button type="button" onclick="clearDrinkPairing()" class="text-xs font-bold text-stone-400 hover:text-red-600 px-1.5 py-0.5">✕ Close</button>
+        </div>
       </div>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3 text-xs">
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 mt-3 text-xs">
         ${pairing.wine ? `
           <div class="bg-white rounded-xl border border-rose-200/70 p-3">
             <div class="font-extrabold text-rose-900 mb-1">🍷 Wine Pairing</div>
             <div class="font-bold text-stone-900">${escapeHtml(pairing.wine.name || "")}</div>
             <p class="text-stone-600 mt-1 leading-relaxed">${escapeHtml(pairing.wine.why || "")}</p>
+          </div>
+        ` : ""}
+        ${pairing.beer ? `
+          <div class="bg-white rounded-xl border border-amber-300/70 p-3">
+            <div class="font-extrabold text-amber-900 mb-1">🍺 Beer Pairing</div>
+            <div class="font-bold text-stone-900">${escapeHtml(pairing.beer.name || "")}</div>
+            <p class="text-stone-600 mt-1 leading-relaxed">${escapeHtml(pairing.beer.why || "")}</p>
           </div>
         ` : ""}
         ${pairing.cocktail ? `
@@ -2346,6 +2362,7 @@ async function saveProfileFromForm(e) {
         .map(s => s.trim())
         .filter(Boolean),
       enableBar: Boolean(form.profileEnableBar && form.profileEnableBar.checked),
+      barPrefs: form.profileBarPrefs ? form.profileBarPrefs.value.trim() : "",
       dietary: {
         glutenFree: form.dietGlutenFree.checked,
         dairyFree: form.dietDairyFree.checked,
@@ -7813,11 +7830,15 @@ function renderProfileManagerModal() {
           <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietLowCarb" ${editing.dietary?.lowCarb ? "checked" : ""} /> Low-Carb / Keto</label>
           <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietSeafoodSwapBar" ${editing.dietary?.seafoodSwapBar ? "checked" : ""} /> Seafood Swap Bar</label>
         </div>
-        <div class="mt-2.5">
+        <div class="mt-2.5 space-y-2">
           <label class="flex items-center gap-2.5 bg-rose-50/70 p-2.5 rounded-xl border border-rose-200 cursor-pointer text-xs font-bold text-rose-950">
             <input type="checkbox" name="profileEnableBar" ${editing.enableBar ? "checked" : ""} />
             <span>🍷 Enable Wine, Beer & Cocktail Bar <span class="font-normal text-stone-600">(Optional — adds Drinks category, Bar grocery aisle & Drink Pairings for this household only)</span></span>
           </label>
+          <div>
+            <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">🍺 Drink & Bar Preferences (Optional — used by Pair Drinks)</label>
+            <input name="profileBarPrefs" value="${(editing.barPrefs || "").replace(/"/g, "&quot;")}" placeholder="e.g. Love crisp lagers & pilsners, NO IPAs; prefer dry red wine & bourbon" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+          </div>
         </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">

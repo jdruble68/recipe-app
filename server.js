@@ -2968,6 +2968,7 @@ document.getElementById("delForm").addEventListener("submit", async e => {
                         "🥡 Makes Own / Leftovers"
                       ])),
           enableBar: Boolean(incoming.enableBar !== undefined ? incoming.enableBar : existingProfile?.enableBar),
+          barPrefs: String(incoming.barPrefs !== undefined ? incoming.barPrefs : (existingProfile?.barPrefs || "")).trim(),
           isDefault: id === "dawn"
         };
 
@@ -3368,29 +3369,35 @@ Return ONLY valid JSON with this exact structure:
       const dishes = Array.isArray(body?.dishes) ? body.dishes : [];
       const ingredients = Array.isArray(body?.ingredients) ? body.ingredients : [];
       const dietary = body?.dietary || {};
+      const barPrefs = String(body?.barPrefs || "").trim();
       const dietaryText = formatDietaryRulesForPrompt(dietary);
 
       const contextText = dishes.length > 0
         ? `Menu / Event: ${title}\nPlanned Dishes:\n${dishes.map((d, i) => `${i + 1}. ${d}`).join("\n")}`
         : `Recipe: ${title}\nKey Ingredients: ${ingredients.slice(0, 12).join(", ")}`;
 
-      const prompt = `You are a friendly, practical sommelier and home bartender recommending approachable drink pairings for a home cook.
+      const prompt = `You are a friendly, practical sommelier, cicerone (beer expert), and home bartender recommending approachable drink pairings for a home cook.
 
 ${contextText}
 
 Household Dietary Rules (respect gluten-free / dairy-free if enabled!):
 - ${dietaryText}
-
-Provide 3 crowd-pleasing, easy-to-find pairings:
+${barPrefs ? `\nHousehold Drink Preferences & Dislikes (STRICTLY FOLLOW THESE!):\n- ${barPrefs}\n` : ""}
+Provide 4 crowd-pleasing, easy-to-find pairings:
 1. A Wine Pairing (specific varietal/style and why it pairs well)
-2. A Signature Cocktail (name, 3–4 simple bar ingredients with amounts, and 1-sentence mixing step)
-3. A Zero-Proof Mocktail (festive, non-alcoholic option for anyone not drinking)
+2. A Beer Pairing (specific beer style & approachable example—strictly honoring any beer likes/dislikes above, e.g., lagers/pilsners/amber ales if they dislike IPAs!)
+3. A Signature Cocktail (name, 3–4 simple bar ingredients with amounts, and 1-sentence mixing step)
+4. A Zero-Proof Mocktail (festive, non-alcoholic option for anyone not drinking)
 
 Return ONLY valid JSON with this exact structure:
 {
   "heading": "Drink Pairings for ${title}",
   "wine": {
     "name": "e.g., Crisp Sauvignon Blanc or Pinot Noir",
+    "why": "One concise sentence on why it complements the flavors."
+  },
+  "beer": {
+    "name": "e.g., Crisp Vienna Lager or Czech Pilsner (e.g., Samuel Adams Boston Lager or Pilsner Urquell)",
     "why": "One concise sentence on why it complements the flavors."
   },
   "cocktail": {
@@ -3412,6 +3419,7 @@ Return ONLY valid JSON with this exact structure:
         pairing: {
           heading: String(parsed?.heading || `Drink Pairings for ${title}`),
           wine: parsed?.wine || null,
+          beer: parsed?.beer || null,
           cocktail: parsed?.cocktail || null,
           mocktail: parsed?.mocktail || null
         }
