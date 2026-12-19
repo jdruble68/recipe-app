@@ -2967,6 +2967,7 @@ document.getElementById("delForm").addEventListener("submit", async e => {
                         "🍗 Rotisserie / Pulled Chicken (2 cups)",
                         "🥡 Makes Own / Leftovers"
                       ])),
+          enableBar: Boolean(incoming.enableBar !== undefined ? incoming.enableBar : existingProfile?.enableBar),
           isDefault: id === "dawn"
         };
 
@@ -3350,6 +3351,69 @@ Return ONLY valid JSON with this exact structure:
           title: String(parsed?.title || `${boardName} — Master Cooking Game Plan`),
           ovenStrategy: String(parsed?.ovenStrategy || ""),
           phases: Array.isArray(parsed?.phases) ? parsed.phases : []
+        }
+      }));
+    } catch (err) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
+  }
+
+  // API 3d: Sommelier & Bar Drink Pairing Suggestions (Wine, Cocktail & Zero-Proof Mocktail)
+  if (parsedUrl.pathname === "/api/drink-pairing" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 512 * 1024);
+      const title = String(body?.title || "Family Dinner").trim();
+      const dishes = Array.isArray(body?.dishes) ? body.dishes : [];
+      const ingredients = Array.isArray(body?.ingredients) ? body.ingredients : [];
+      const dietary = body?.dietary || {};
+      const dietaryText = formatDietaryRulesForPrompt(dietary);
+
+      const contextText = dishes.length > 0
+        ? `Menu / Event: ${title}\nPlanned Dishes:\n${dishes.map((d, i) => `${i + 1}. ${d}`).join("\n")}`
+        : `Recipe: ${title}\nKey Ingredients: ${ingredients.slice(0, 12).join(", ")}`;
+
+      const prompt = `You are a friendly, practical sommelier and home bartender recommending approachable drink pairings for a home cook.
+
+${contextText}
+
+Household Dietary Rules (respect gluten-free / dairy-free if enabled!):
+- ${dietaryText}
+
+Provide 3 crowd-pleasing, easy-to-find pairings:
+1. A Wine Pairing (specific varietal/style and why it pairs well)
+2. A Signature Cocktail (name, 3–4 simple bar ingredients with amounts, and 1-sentence mixing step)
+3. A Zero-Proof Mocktail (festive, non-alcoholic option for anyone not drinking)
+
+Return ONLY valid JSON with this exact structure:
+{
+  "heading": "Drink Pairings for ${title}",
+  "wine": {
+    "name": "e.g., Crisp Sauvignon Blanc or Pinot Noir",
+    "why": "One concise sentence on why it complements the flavors."
+  },
+  "cocktail": {
+    "name": "e.g., Rosemary Cranberry Spritz",
+    "ingredients": "e.g., 2 oz vodka, 2 oz cranberry juice, 1/2 oz lime, splash club soda",
+    "howToMake": "One concise mixing sentence."
+  },
+  "mocktail": {
+    "name": "e.g., Sparkling Pomegranate Ginger Fizz",
+    "ingredients": "e.g., 3 oz ginger beer, 2 oz pomegranate juice, fresh lime wedge",
+    "howToMake": "One concise mixing sentence."
+  }
+}`;
+
+      const parsed = await callGeminiJson([{ text: prompt }], 0.4, { preferFast: true, timeoutMs: 20000 });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        ok: true,
+        pairing: {
+          heading: String(parsed?.heading || `Drink Pairings for ${title}`),
+          wine: parsed?.wine || null,
+          cocktail: parsed?.cocktail || null,
+          mocktail: parsed?.mocktail || null
         }
       }));
     } catch (err) {

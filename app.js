@@ -747,6 +747,117 @@ function getActiveStores() {
   return ["Aldi", "Publix", "Walmart", "Food Lion"];
 }
 
+function isBarEnabled(profile = getActiveProfile()) {
+  return Boolean(profile && profile.enableBar);
+}
+
+let drinkPairingStore = {
+  isLoading: false,
+  targetKey: null, // "board" or recipeId
+  pairing: null
+};
+
+async function suggestDrinkPairing(recipeId = null) {
+  if (!isBarEnabled()) return;
+  const targetKey = recipeId || "board";
+  drinkPairingStore.isLoading = true;
+  drinkPairingStore.targetKey = targetKey;
+  drinkPairingStore.pairing = null;
+  if (recipeId) renderModal();
+  else renderApp();
+
+  try {
+    let payload = { dietary: getActiveDietary() };
+    if (recipeId) {
+      const r = getRecipeById(recipeId);
+      if (!r) return;
+      payload.title = r.title;
+      payload.ingredients = (r.ingredients || []).slice(0, 12).map(i => i.item);
+    } else {
+      const b = getActivePlanBoard();
+      const dishes = [];
+      getActivePlanSlots().forEach(s => {
+        getDayRecipes(s.key).forEach(r => dishes.push(`${s.key}: ${r.title}`));
+      });
+      if (dishes.length === 0) {
+        showToast("Add at least 1 dish to this plan first!");
+        drinkPairingStore.isLoading = false;
+        renderApp();
+        return;
+      }
+      payload.title = b.name;
+      payload.dishes = dishes.slice(0, 10);
+    }
+
+    const res = await fetch(`${API_BASE}/api/drink-pairing`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok || !data || !data.ok || !data.pairing) {
+      throw new Error((data && data.error) || "Could not get drink pairings.");
+    }
+    drinkPairingStore.pairing = data.pairing;
+    showToast("🍷 Drink pairings ready!");
+  } catch (err) {
+    showToast("⚠️ " + (err.message || "Could not fetch pairings right now."));
+    drinkPairingStore.targetKey = null;
+  } finally {
+    drinkPairingStore.isLoading = false;
+    if (recipeId) renderModal();
+    else renderApp();
+  }
+}
+
+function clearDrinkPairing() {
+  drinkPairingStore.pairing = null;
+  drinkPairingStore.targetKey = null;
+  drinkPairingStore.isLoading = false;
+  renderApp();
+  if (state.activeRecipeModal) renderModal();
+}
+
+function renderDrinkPairingCardHtml(pairing) {
+  if (!pairing) return "";
+  return `
+    <div class="bg-gradient-to-br from-rose-50/90 via-white to-amber-50/60 rounded-2xl border-2 border-rose-300/80 p-4 mb-4 shadow-sm">
+      <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-rose-200/70">
+        <div>
+          <span class="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-rose-900 text-white">🍷 Bar & Drink Pairings</span>
+          <h4 class="font-extrabold text-sm sm:text-base text-[#33415C] mt-1">${escapeHtml(pairing.heading || "Suggested Pairings")}</h4>
+        </div>
+        <button type="button" onclick="clearDrinkPairing()" class="text-xs font-bold text-stone-400 hover:text-red-600 px-1.5 py-0.5">✕ Close</button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3 text-xs">
+        ${pairing.wine ? `
+          <div class="bg-white rounded-xl border border-rose-200/70 p-3">
+            <div class="font-extrabold text-rose-900 mb-1">🍷 Wine Pairing</div>
+            <div class="font-bold text-stone-900">${escapeHtml(pairing.wine.name || "")}</div>
+            <p class="text-stone-600 mt-1 leading-relaxed">${escapeHtml(pairing.wine.why || "")}</p>
+          </div>
+        ` : ""}
+        ${pairing.cocktail ? `
+          <div class="bg-white rounded-xl border border-amber-200/70 p-3">
+            <div class="font-extrabold text-[#B85028] mb-1">🍸 Signature Cocktail</div>
+            <div class="font-bold text-stone-900">${escapeHtml(pairing.cocktail.name || "")}</div>
+            ${pairing.cocktail.ingredients ? `<p class="text-[11px] font-semibold text-stone-700 mt-1">${escapeHtml(pairing.cocktail.ingredients)}</p>` : ""}
+            <p class="text-stone-600 mt-1 leading-relaxed">${escapeHtml(pairing.cocktail.howToMake || "")}</p>
+          </div>
+        ` : ""}
+        ${pairing.mocktail ? `
+          <div class="bg-white rounded-xl border border-emerald-200/70 p-3">
+            <div class="font-extrabold text-emerald-800 mb-1">🥂 Zero-Proof Mocktail</div>
+            <div class="font-bold text-stone-900">${escapeHtml(pairing.mocktail.name || "")}</div>
+            ${pairing.mocktail.ingredients ? `<p class="text-[11px] font-semibold text-stone-700 mt-1">${escapeHtml(pairing.mocktail.ingredients)}</p>` : ""}
+            <p class="text-stone-600 mt-1 leading-relaxed">${escapeHtml(pairing.mocktail.howToMake || "")}</p>
+          </div>
+        ` : ""}
+      </div>
+    </div>
+  `;
+}
+
 function getProfileQuickSearches(profile) {
   if (profile && Array.isArray(profile.quickSearches) && profile.quickSearches.length) {
     return profile.quickSearches;
@@ -2234,6 +2345,7 @@ async function saveProfileFromForm(e) {
         .split(",")
         .map(s => s.trim())
         .filter(Boolean),
+      enableBar: Boolean(form.profileEnableBar && form.profileEnableBar.checked),
       dietary: {
         glutenFree: form.dietGlutenFree.checked,
         dairyFree: form.dietDairyFree.checked,
@@ -2346,6 +2458,9 @@ async function saveAdminPinSetting(e) {
 // ============================================================================
 function classifyGroceryAisle(itemText) {
   const t = itemText.toLowerCase();
+  if (isBarEnabled() && !/vinegar/.test(t) && /\b(wine|red wine|white wine|ros[eé]|prosecco|champagne|sparkling wine|beer|ipa|lager|ale|cider|vodka|gin|rum|dark rum|white rum|tequila|mezcal|bourbon|whiskey|whisky|scotch|brandy|cognac|liqueur|triple sec|cointreau|kahlua|baileys|amaretto|vermouth|aperol|campari|bitters|grenadine|tonic water|club soda|ginger beer|margarita mix|bloody mary mix|simple syrup)\b/.test(t)) {
+    return "🍷 Wine, Beer & Spirits";
+  }
   if (/salmon|shrimp|cod|tilapia|fish|seafood|scallop|crab|tuna/.test(t)) return "Seafood";
   if (/chicken|beef|steak|pork|sausage|bacon|turkey|meatball|chuck|roast|salami|pepperoni|ham/.test(t)) return "Meat & Poultry";
   if (/potato|onion|garlic|pepper|tomato|lettuce|romaine|spinach|kale|broccoli|asparagus|carrot|celery|avocado|lime|lemon|orange|apple|basil|parsley|cilantro|ginger|cucumber|slaw|cabbage|zucchini|mushroom|corn on/.test(t)) return "Produce";
@@ -5530,6 +5645,11 @@ function renderPlannerView() {
             <button type="button" onclick="buildHolidayGamePlan()" ${state.isBuildingHolidayTimeline ? "disabled" : ""} title="Have Gemini coordinate oven temperatures, make-ahead steps, and countdown timing for all dishes on this board!" class="bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-stone-950 font-extrabold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
               ${state.isBuildingHolidayTimeline ? "⏳ Building Game Plan..." : "⏰ Build Cooking Game Plan"}
             </button>
+            ${isBarEnabled() ? `
+              <button type="button" onclick="suggestDrinkPairing(null)" ${drinkPairingStore.isLoading && drinkPairingStore.targetKey === "board" ? "disabled" : ""} title="Suggest wine, cocktail & mocktail pairings for this menu" class="bg-rose-700 hover:bg-rose-600 disabled:opacity-60 text-white font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
+                ${drinkPairingStore.isLoading && drinkPairingStore.targetKey === "board" ? "⏳ Pairing..." : "🍷 Pair Drinks"}
+              </button>
+            ` : ""}
             ${activeBoard.id === "weekly" || !isHolidayBoard ? `
               <button onclick="autoPlanWeek('family-regulars')" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
                 ❤️ ${isDawn ? "Regulars Week" : "Favorites Week"}
@@ -5573,6 +5693,7 @@ function renderPlannerView() {
       ${renderCalendarViewInsidePlanner()}
     ` : `
       ${shortlistTrayHtml}
+      ${isBarEnabled() && drinkPairingStore.targetKey === "board" && drinkPairingStore.pairing ? renderDrinkPairingCardHtml(drinkPairingStore.pairing) : ""}
       ${timelineCardHtml}
       ${renderFamilyConfigBar()}
 
@@ -5786,6 +5907,7 @@ function renderGroceryView() {
                 <option value="Grains & Pasta">Grains & Pasta</option>
                 <option value="Canned Goods">Canned Goods</option>
                 <option value="Snacks">Snacks</option>
+                ${isBarEnabled() ? `<option value="🍷 Wine, Beer & Spirits">🍷 Wine, Beer & Spirits</option>` : ""}
               </select>
               <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm px-4 py-2 rounded-xl shrink-0">+ Add</button>
             </div>
@@ -5913,6 +6035,7 @@ function matchesCategoryFilter(r, cat) {
   if (cat === "soup") return /\b(soup|chili|stew|chowder|gumbo)\b/.test(text);
   if (cat === "salad") return /\b(salad|bowl|taco|slaw)\b/.test(text);
   if (cat === "dessert") return /\b(dessert|cake|bundt|cookie|brownie|pie|tart|cobbler|crisp|pudding|fudge|frosting|icing|cupcake|muffin|sweet treat|chocolate|cinnamon roll)\b/.test(text);
+  if (cat === "drinks") return /\b(cocktail|mocktail|margarita|sangria|punch|spritz|martini|mojito|bourbon|whiskey|vodka|tequila|gin|dark rum|spiced rum|wine|champagne|prosecco|mimosa|bellini|eggnog|hot toddy|mulled|drink|beverage)\b/.test(text);
   if (cat === "vegetarian") return !/\b(chicken|beef|steak|sirloin|chuck|pork|sausage|bacon|ham|turkey|salmon|shrimp|fish|cod|tilapia|tuna|crab|scallop|meatball|meatloaf|pepperoni|salami)\b/.test(text);
   return true;
 }
@@ -6347,6 +6470,7 @@ function renderConverterAndLibraryView() {
               ["soup", "🍲 Soup / Chili"],
               ["salad", "🥗 Salads / Bowls"],
               ["dessert", "🍰 Desserts"],
+              ...(isBarEnabled() ? [["drinks", "🍸 Cocktails & Drinks"]] : []),
               ["vegetarian", "🥬 Vegetarian"]
             ].map(([key, label]) => `
               <button onclick="state.categoryFilter='${key}'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${state.categoryFilter === key ? 'bg-stone-900 text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${label}</button>
@@ -6400,6 +6524,7 @@ function renderCustomRecipeStudioView() {
               <select id="conv-author" class="w-full rounded-xl bg-[#33415C] border border-[#B85028] px-3 py-2.5 text-xs font-bold text-white">
                 <option value="dawn">👩‍🍳 ${isDawn ? "Dawn's Custom Recipe" : "Family Custom Recipe"}</option>
                 <option value="dessert">🍰 Family Dessert / Baking</option>
+                ${isBarEnabled() ? `<option value="cocktail">🍸 Cocktail / Drink / Mocktail</option>` : ""}
                 <option value="pioneer">🤠 Pioneer Woman</option>
                 <option value="hse">✨ How Sweet Eats</option>
               </select>
@@ -7493,6 +7618,12 @@ function renderProfileManagerModal() {
           <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietLowCarb" ${editing.dietary?.lowCarb ? "checked" : ""} /> Low-Carb / Keto</label>
           <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietSeafoodSwapBar" ${editing.dietary?.seafoodSwapBar ? "checked" : ""} /> Seafood Swap Bar</label>
         </div>
+        <div class="mt-2.5">
+          <label class="flex items-center gap-2.5 bg-rose-50/70 p-2.5 rounded-xl border border-rose-200 cursor-pointer text-xs font-bold text-rose-950">
+            <input type="checkbox" name="profileEnableBar" ${editing.enableBar ? "checked" : ""} />
+            <span>🍷 Enable Wine, Beer & Cocktail Bar <span class="font-normal text-stone-600">(Optional — adds Drinks category, Bar grocery aisle & Drink Pairings for this household only)</span></span>
+          </label>
+        </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
@@ -8490,6 +8621,7 @@ function renderModal() {
           <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-950">
             <strong>🛒 ${isDawn ? "Mom's Shopping Tip" : "Shopping Tip"}:</strong> ${r.momShoppingTip}
           </div>
+          ${isBarEnabled() && drinkPairingStore.targetKey === r.id && drinkPairingStore.pairing ? renderDrinkPairingCardHtml(drinkPairingStore.pairing) : ""}
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-5">
@@ -8551,6 +8683,11 @@ function renderModal() {
           </div>
           <div class="flex flex-wrap gap-2">
             <button onclick="openCookMode('${r.id}')" class="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold px-4 py-2.5 rounded-xl">👩‍🍳 Start Cook Mode</button>
+            ${isBarEnabled() ? `
+              <button type="button" onclick="suggestDrinkPairing('${r.id}')" ${drinkPairingStore.isLoading && drinkPairingStore.targetKey === r.id ? "disabled" : ""} class="bg-rose-800 hover:bg-rose-900 disabled:opacity-60 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl">
+                ${drinkPairingStore.isLoading && drinkPairingStore.targetKey === r.id ? "⏳ Pairing..." : "🍷 Pair a Drink"}
+              </button>
+            ` : ""}
             <button onclick="openEditRecipeModal('${r.id}')" class="bg-[#fdf4f0] hover:bg-slate-200 text-[#33415C] text-xs font-bold px-4 py-2.5 rounded-xl">✏️ Edit Recipe</button>
             <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold px-3.5 py-2.5 rounded-xl">🗑️ Remove</button>
             <button onclick="closeRecipeModal(); switchTab('grocery');" class="bg-[#33415C] hover:bg-[#B85028] text-white text-xs font-bold px-4 py-2.5 rounded-xl">🛒 Grocery List</button>
