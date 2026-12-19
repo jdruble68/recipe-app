@@ -4294,10 +4294,89 @@ function copyGroceryListToClipboard() {
   });
 }
 
+function normalizeGroceryItemKey(itemName) {
+  let s = String(itemName || "").toLowerCase().trim();
+  // Strip parenthetical notes like "(for rich golden broth)" or "(Rao's GF/DF)"
+  s = s.replace(/\([^)]*\)/g, " ");
+  // Strip trailing prep/usage clauses after commas or "plus more..."
+  s = s.split(",")[0].replace(/\bplus\s+more\b.*$/i, "").replace(/\bto\s+taste\b.*$/i, "").replace(/\bfor\s+(?:serving|garnish|thinning|drizzling|basting)\b.*$/i, "");
+  // Strip common prep adjectives
+  s = s.replace(/\b(freshly|finely|thinly|roughly|lightly|generous|heaping|unsalted|salted|melted|softened|chilled|room temperature|divided|minced|diced|chopped|sliced|shredded|grated|crushed|peeled|seeded|halved|cubed|boneless|skinless|extra[- ]virgin|iodized|kosher|sea|ground)\b/g, " ");
+  s = s.replace(/\s+/g, " ").trim();
+
+  // Canonical groupings for common pantry/dairy staples so duplicates merge cleanly
+  if (/\b(country crock|plant[- ]based butter|plant butter|butter)\b/.test(s) && !/peanut|almond|cashew|sunflower|apple|pumpkin|butternut/.test(s)) {
+    return "canonical::butter";
+  }
+  if (/\bgarlic\b/.test(s) && !/powder|salt|bread|sauce|herb/.test(s)) {
+    return "canonical::garlic";
+  }
+  if (/\bolive oil\b/.test(s)) {
+    return "canonical::olive-oil";
+  }
+  if (/^salt$/.test(s)) {
+    return "canonical::salt";
+  }
+  if (/^(black )?pepper$/.test(s)) {
+    return "canonical::black-pepper";
+  }
+  if (/\byellow onion\b|^onions?$/.test(s)) {
+    return "canonical::yellow-onion";
+  }
+  if (/\bchicken broth\b|\bchicken stock\b/.test(s)) {
+    return "canonical::chicken-broth";
+  }
+  if (/\bbeef broth\b|\bbeef stock\b/.test(s)) {
+    return "canonical::beef-broth";
+  }
+  return s || String(itemName || "").toLowerCase().trim();
+}
+
+function cleanPrintGroceryName(itemName) {
+  let s = String(itemName || "").trim();
+  s = s.replace(/\s*\((?:for|plus|optional|divided|to taste|if needed)[^)]*\)/gi, "");
+  s = s.replace(/,\s*(?:plus more|divided|to taste|for serving|for garnish|optional).*$/i, "");
+  return s.trim() || String(itemName || "").trim();
+}
+
+function formatCompactPrintAmounts(amounts) {
+  return (amounts || []).map(a =>
+    String(a || "")
+      .replace(/\b(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)\b/g, m => m.slice(0, 3))
+      .trim()
+  ).join(" + ");
+}
+
 function buildGroceryGroups() {
   const groups = {};
+  const byNormKey = {};
   const graceSwap = getGraceSwapConfig();
   const activeSlots = getActivePlanSlots();
+
+  const findOrAddItem = (aisle, rawItem, amountStr, dayKey, note, isCustom = false, customId = null) => {
+    const normKey = normalizeGroceryItemKey(rawItem);
+    if (byNormKey[normKey]) {
+      const existing = byNormKey[normKey];
+      if (amountStr && !existing.amounts.includes(amountStr)) {
+        existing.amounts.push(amountStr);
+      }
+      if (note && !existing.notes.includes(note)) existing.notes.push(note);
+      if (dayKey && !existing.days.includes(dayKey)) existing.days.push(dayKey);
+      return;
+    }
+    if (!groups[aisle]) groups[aisle] = [];
+    const entry = {
+      key: `${aisle}::${normKey}`,
+      customId,
+      item: rawItem,
+      amounts: amountStr ? [amountStr] : [],
+      notes: note ? [note] : [],
+      days: dayKey ? [dayKey] : [],
+      isCustom
+    };
+    groups[aisle].push(entry);
+    byNormKey[normKey] = entry;
+  };
 
   activeSlots.forEach(d => {
     const dayRecipes = getDayRecipes(d.key);
@@ -4307,57 +4386,39 @@ function buildGroceryGroups() {
         if (ing.isGraceSwap) {
           if (!graceSwap.groceryItem) return;
           const aisle = graceSwap.aisle || "Meat & Poultry";
-          if (!groups[aisle]) groups[aisle] = [];
-          const existing = groups[aisle].find(x => x.item.toLowerCase() === graceSwap.groceryItem.toLowerCase());
-          if (existing) {
-            existing.amounts.push(`${graceSwap.groceryAmount} (${shortDayLabel})`);
-            if (!existing.days.includes(d.key)) existing.days.push(d.key);
-          } else {
-            groups[aisle].push({
-              key: `${aisle}::${graceSwap.groceryItem.toLowerCase()}`,
-              item: graceSwap.groceryItem,
-              amounts: [`${graceSwap.groceryAmount} (${shortDayLabel})`],
-              notes: ["Configured for Grace on Salmon/Shrimp nights"],
-              days: [d.key],
-              isCustom: false
-            });
-          }
+          findOrAddItem(
+            aisle,
+            graceSwap.groceryItem,
+            `${graceSwap.groceryAmount} (${shortDayLabel})`,
+            d.key,
+            "Configured for Grace on Salmon/Shrimp nights"
+          );
           return;
         }
 
         const aisle = ing.aisle || classifyGroceryAisle(ing.item);
-        if (!groups[aisle]) groups[aisle] = [];
-        const existing = groups[aisle].find(x => x.item.toLowerCase() === ing.item.toLowerCase());
-        if (existing) {
-          existing.amounts.push(`${ing.amount} (${shortDayLabel})`);
-          if (ing.note && !existing.notes.includes(ing.note)) existing.notes.push(ing.note);
-          if (!existing.days.includes(d.key)) existing.days.push(d.key);
-        } else {
-          groups[aisle].push({
-            key: `${aisle}::${ing.item.toLowerCase()}`,
-            item: ing.item,
-            amounts: [`${ing.amount} (${shortDayLabel})`],
-            notes: ing.note ? [ing.note] : [],
-            days: [d.key],
-            isCustom: false
-          });
-        }
+        findOrAddItem(
+          aisle,
+          ing.item,
+          `${ing.amount} (${shortDayLabel})`,
+          d.key,
+          ing.note || ""
+        );
       });
     });
   });
 
   state.customGroceries.forEach(cg => {
     const aisle = cg.aisle || "Pantry & Baking";
-    if (!groups[aisle]) groups[aisle] = [];
-    groups[aisle].push({
-      key: `custom::${cg.id}`,
-      customId: cg.id,
-      item: cg.item,
-      amounts: [cg.amount],
-      notes: cg.note ? [cg.note] : [],
-      days: ["Staple"],
-      isCustom: true
-    });
+    findOrAddItem(
+      aisle,
+      cg.item,
+      cg.amount,
+      "Staple",
+      cg.note || "",
+      true,
+      cg.id
+    );
   });
 
   return groups;
@@ -5234,9 +5295,13 @@ function renderGroceryView() {
                 <label class="flex items-start gap-3 cursor-pointer flex-1 min-w-0">
                   <input type="checkbox" ${checked ? "checked" : ""} onchange="toggleGroceryCheck('${g.key.replace(/'/g, "\\'")}')" class="mt-1 w-4 h-4 rounded text-[#B85028] focus:ring-[#B85028]" />
                   <div class="text-sm min-w-0 flex-1">
-                    <div class="flex flex-wrap items-baseline gap-1.5 ${checked ? "line-through" : ""}">
-                      <span class="print-grocery-qty inline-block font-extrabold text-[#B85028] bg-[#fdf4f0] border border-[#B85028]/30 px-2 py-0.5 rounded-lg text-xs">${g.amounts.join(" + ")}</span>
-                      <span class="print-grocery-item-name font-bold text-stone-900">${g.item}</span>
+                    <div class="no-print flex flex-wrap items-baseline gap-1.5 ${checked ? "line-through" : ""}">
+                      <span class="inline-block font-extrabold text-[#B85028] bg-[#fdf4f0] border border-[#B85028]/30 px-2 py-0.5 rounded-lg text-xs">${g.amounts.join(" + ")}</span>
+                      <span class="font-bold text-stone-900">${g.item}</span>
+                    </div>
+                    <div class="hidden print-inline-row ${checked ? "line-through" : ""}">
+                      <span class="print-grocery-item-name">${escapeHtml(cleanPrintGroceryName(g.item))}</span>
+                      <span class="print-grocery-qty"> — ${escapeHtml(formatCompactPrintAmounts(g.amounts))}</span>
                     </div>
                     ${viewMode === "store" ? `<div class="print-grocery-note text-[11px] text-stone-400 mt-0.5">📍 ${itemAisle}</div>` : ""}
                     ${g.notes.length ? `
