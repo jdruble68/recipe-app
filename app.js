@@ -2560,6 +2560,19 @@ function splitQuantityAndItem(rawStr) {
   const unicodeMap = { "½": "1/2", "⅓": "1/3", "⅔": "2/3", "¼": "1/4", "¾": "3/4", "⅛": "1/8", "⅜": "3/8", "⅝": "5/8", "⅞": "7/8" };
   clean = clean.replace(/[½⅓⅔¼¾⅛⅜⅝⅞]/g, m => " " + unicodeMap[m]).replace(/\s+/g, " ").trim();
 
+  // Handle package-size patterns first: "1 - 24oz jar marinara", "1 (24 oz) jar marinara", "2 (14.5 oz) cans tomatoes"
+  const pkgMatch = clean.match(/^(\d+(?:\.\d+)?)\s*(?:[-–]\s*|\(\s*)?(\d+(?:\.\d+)?\s*(?:oz\.?|ounces?|lb\.?|lbs?\.?|ml|g|kg))\s*\)?\s*(jars?|cans?|boxes?|packs?|packets?|pkg\.?|packages?|bags?|bottles?|cartons?|containers?|tubes?)\b\s*(?:of\s+)?(.+)$/i);
+  if (pkgMatch && pkgMatch[4]) {
+    const cnt = pkgMatch[1].trim();
+    const size = pkgMatch[2].replace(/\s+/g, " ").replace(/(\d)(oz|lb)/i, "$1 $2").trim();
+    const unit = pkgMatch[3].trim();
+    let rest = pkgMatch[4].trim().replace(/^[.,;:-]+\s*/, "");
+    if (rest.length >= 2) {
+      rest = rest.charAt(0).toUpperCase() + rest.slice(1);
+      return { amount: `${cnt} ${unit} (${size})`, item: rest };
+    }
+  }
+
   // Match leading number/fraction/range + optional unit (including c., pkg., dashes, pinches, heads, bags, etc.)
   const qtyRegex = /^((?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)(?:\s*(?:-|to|–)\s*(?:\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?))?\s*(?:lbs?\.?|pounds?|oz\.?|ounces?|cups?|c\.|tbsp\.?|tablespoons?|tbs\.?|tsp\.?|teaspoons?|cans?(?:\s*\([^)]+\))?|cloves?|medium|large|small|slices?|bunche?s?|stalks?|jars?(?:\s*\([^)]+\))?|packs?|packets?|pkg\.?|packages?|boxes?(?:\s*\([^)]+\))?|fillets?(?:\s*\([^)]+\))?|ears?|heads?|bags?(?:\s*\([^)]+\))?|pints?|quarts?|gallons?|pinche?s?|dashe?s?|sprigs?|handfuls?|sticks?|tubes?|containers?|cartons?)?)(?=\s|$)\s*(?:of\s+)?(.+)$/i;
 
