@@ -170,9 +170,59 @@ function getCalendarRangeSlots() {
   });
 }
 
-function getSyncedBoardTargetsForIsoDate(isoStr) {
+function getEffectiveWeeklyPlanRange() {
+  const today = new Date();
+  const todayIso = toIsoDateStr(today);
+  const currentWeek = getWeekRangeForIsoDate(todayIso);
+
+  if (state.weeklyPlanStartDate && /^\d{4}-\d{2}-\d{2}$/.test(state.weeklyPlanStartDate) && state.weeklyPlanStartDate >= currentWeek.from) {
+    return getWeekRangeForIsoDate(state.weeklyPlanStartDate);
+  }
+
+  // On Saturday, default "This Week's Plan" on the calendar to the upcoming Sunday–Saturday week
+  if (today.getDay() === 6) {
+    const comingSun = parseIsoDateLocal(currentWeek.from);
+    comingSun.setDate(comingSun.getDate() + 7);
+    return getWeekRangeForIsoDate(toIsoDateStr(comingSun));
+  }
+
+  return currentWeek;
+}
+
+function formatShortDateRange(fromIso, toIso) {
+  const f = parseIsoDateLocal(fromIso);
+  const t = parseIsoDateLocal(toIso);
+  const fStr = f.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const tStr = f.getMonth() === t.getMonth()
+    ? String(t.getDate())
+    : t.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `${fStr}–${tStr}`;
+}
+
+function shiftWeeklyPlanWeekOnCalendar(deltaWeeks) {
   const todayIso = toIsoDateStr(new Date());
-  const thisWeek = getWeekRangeForIsoDate(todayIso);
+  const currentWeek = getWeekRangeForIsoDate(todayIso);
+  const currentRange = getEffectiveWeeklyPlanRange();
+  const targetSun = parseIsoDateLocal(currentRange.from);
+  targetSun.setDate(targetSun.getDate() + (deltaWeeks * 7));
+  const targetIso = toIsoDateStr(targetSun);
+  if (targetIso < currentWeek.from) {
+    showToast(`📅 Plan week is already on the current week (${formatShortDateRange(currentWeek.from, currentWeek.to)}).`);
+    return;
+  }
+  const newRange = getWeekRangeForIsoDate(targetIso);
+
+  state.weeklyPlanStartDate = newRange.from;
+  state.calendarSelectedDate = newRange.from;
+  state.calendarViewYear = targetSun.getFullYear();
+  state.calendarViewMonth = targetSun.getMonth();
+  saveState();
+  render();
+  showToast(`📅 "This Week" meals moved on calendar to ${formatShortDateRange(newRange.from, newRange.to)}`);
+}
+
+function getSyncedBoardTargetsForIsoDate(isoStr) {
+  const thisWeek = getEffectiveWeeklyPlanRange();
   const nextWeekStart = parseIsoDateLocal(thisWeek.from);
   nextWeekStart.setDate(nextWeekStart.getDate() + 7);
   const nextWeek = getWeekRangeForIsoDate(toIsoDateStr(nextWeekStart));
@@ -1064,6 +1114,7 @@ function getFreshStateForProfile(profile) {
     planBoards: createDefaultPlanBoards(),
     plannerViewMode: "board",
     calendarPlan: {},
+    weeklyPlanStartDate: null,
     calendarCheckedGroceries: {},
     calendarCheckedHelpers: {},
     calendarShopRange: null,
@@ -1260,6 +1311,7 @@ let state = {
   planBoards: createDefaultPlanBoards(),
   plannerViewMode: "board",
   calendarPlan: {},
+  weeklyPlanStartDate: null,
   calendarCheckedGroceries: {},
   calendarCheckedHelpers: {},
   calendarShopRange: null,
@@ -1303,6 +1355,7 @@ function applyLoadedData(parsed) {
     planBoards: parsed.planBoards || state.planBoards || createDefaultPlanBoards(),
     plannerViewMode: parsed.plannerViewMode || state.plannerViewMode || "board",
     calendarPlan: parsed.calendarPlan || state.calendarPlan || {},
+    weeklyPlanStartDate: parsed.weeklyPlanStartDate !== undefined ? parsed.weeklyPlanStartDate : (state.weeklyPlanStartDate || null),
     calendarCheckedGroceries: parsed.calendarCheckedGroceries || state.calendarCheckedGroceries || {},
     calendarCheckedHelpers: parsed.calendarCheckedHelpers || state.calendarCheckedHelpers || {},
     calendarShopRange: parsed.calendarShopRange || state.calendarShopRange || null,
@@ -1796,6 +1849,7 @@ function saveState() {
         planBoards: state.planBoards || {},
         plannerViewMode: state.plannerViewMode || "board",
         calendarPlan: state.calendarPlan || {},
+        weeklyPlanStartDate: state.weeklyPlanStartDate || null,
         calendarCheckedGroceries: state.calendarCheckedGroceries || {},
         calendarCheckedHelpers: state.calendarCheckedHelpers || {},
         calendarShopRange: state.calendarShopRange || null,
@@ -5498,6 +5552,8 @@ function renderCalendarViewInsidePlanner() {
   const startOffset = firstOfMonth.getDay(); // 0=Sun..6=Sat
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
 
+  const effectivePlanWeek = getEffectiveWeeklyPlanRange();
+  const planWeekLabel = formatShortDateRange(effectivePlanWeek.from, effectivePlanWeek.to);
   const weekRange = getWeekRangeForIsoDate(selectedIso);
   const shopFrom = (state.calendarShopRange && state.calendarShopRange.from) || weekRange.from;
   const shopTo = (state.calendarShopRange && state.calendarShopRange.to) || weekRange.to;
@@ -5628,6 +5684,12 @@ function renderCalendarViewInsidePlanner() {
           <h3 class="text-lg sm:text-xl font-extrabold text-[#33415C] min-w-[170px] text-center">${monthLabel}</h3>
           <button type="button" onclick="shiftCalendarMonth(1)" class="text-xs font-extrabold bg-stone-100 hover:bg-stone-200 text-stone-800 px-3 py-2 rounded-xl">Next ▶</button>
           <button type="button" onclick="jumpCalendarToToday()" class="text-xs font-bold bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 px-3 py-2 rounded-xl transition">Today</button>
+          <div class="inline-flex items-center gap-1.5 bg-slate-100 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-[#33415C]" title="Which Sunday–Saturday week your 'This Week' board maps to on the calendar">
+            <span class="text-[11px] font-extrabold text-slate-600">📅 Plan Week:</span>
+            <button type="button" onclick="shiftWeeklyPlanWeekOnCalendar(-1)" class="px-1.5 py-0.5 rounded-lg bg-white hover:bg-slate-200 border border-slate-200 text-stone-700 font-extrabold transition" title="Move 'This Week' meals back 1 week">◀</button>
+            <span class="font-extrabold text-[#B85028] whitespace-nowrap">${planWeekLabel}</span>
+            <button type="button" onclick="shiftWeeklyPlanWeekOnCalendar(1)" class="px-1.5 py-0.5 rounded-lg bg-white hover:bg-slate-200 border border-slate-200 text-stone-700 font-extrabold transition" title="Move 'This Week' meals forward 1 week">▶</button>
+          </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-2 bg-emerald-50/70 border border-emerald-200 rounded-2xl px-3 py-2">
