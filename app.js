@@ -2264,7 +2264,14 @@ async function saveProfileFromForm(e) {
     }
     profileStore.profiles = data.profiles;
     profileStore.editingProfileId = null;
-    showToast(`Saved profile "${data.profile.name}"!`);
+    if (data.profile && data.profile.id === profileStore.activeProfileId) {
+      if (state.familyPrefs && state.familyPrefs.dietaryOverrides) {
+        state.familyPrefs.dietaryOverrides = {};
+      }
+      reEvaluateAllRecipeSwaps();
+      saveState();
+    }
+    showToast(`Saved profile "${data.profile.name}" & updated recipes/grocery list!`);
     renderModal();
     renderApp();
   } catch (err) {
@@ -2398,10 +2405,15 @@ function unswapLegacyIngredientText(itemStr, amountStr) {
     .replace(/Grated\s+Violife\/Miyoko's Dairy-Free Shreds \(or Nutritional Yeast\)/gi, "Grated Parmesan or Cheddar Cheese")
     .replace(/Violife\/Miyoko's Dairy-Free Shreds \(or Nutritional Yeast\)/gi, "Shredded Cheddar or Mozzarella Cheese")
     .replace(/Dairy-Free Shredded Cheese \(Violife or Miyoko's — Optional\)/gi, "Shredded Cheese")
+    .replace(/Dairy-Free Shredded Cheese \(or skip cheese\)/gi, "Shredded Cheese")
     .replace(/Dairy-Free Mozzarella Shreds \(Violife or Miyoko's\)/gi, "Shredded Mozzarella Cheese")
+    .replace(/Dairy-Free\s+(Cheddar|Mozzarella|Parmesan)\s+(?:Shreds|Cheese)/gi, "$1 Cheese")
     .replace(/Plant-Based Butter \(Country Crock Plant Butter( sticks)?\)/gi, "Butter")
     .replace(/Plant-based butter \(Country Crock Plant Butter( sticks)?\)/gi, "Butter")
     .replace(/Country Crock Plant Butter \(or Olive Oil\)/gi, "Butter")
+    .replace(/Country Crock Plant Butter(?:\s*\([^)]*\))?/gi, "Butter")
+    .replace(/\bPlant[- ]based butter\b/gi, "Butter")
+    .replace(/\bPlant butter\b/gi, "Butter")
     .replace(/Unsweetened Plain Oat Milk \+ 1 tsp Cornstarch/gi, "Heavy Cream")
     .replace(/Unsweetened Plain Oat Milk \(or Coconut Milk\)/gi, "Milk or Heavy Cream")
     .replace(/Unsweetened Plain Oat Milk/gi, "Milk")
@@ -2507,7 +2519,7 @@ function applyDietarySwapsToIngredient(ingObj, recipeTitle = "") {
   }
   if (d.noSourCream) {
     swapRules.push(
-      { regex: /\bsour cream\b|\bcream cheese\b/gi, replacement: "Splash of Broth + 1 tbsp Plant Butter (No Sour Cream)", note: "No Sour Cream / Cream Cheese" }
+      { regex: /\bsour cream\b|\bcream cheese\b/gi, replacement: d.dairyFree ? "Splash of Broth + 1 tbsp Plant Butter (No Sour Cream)" : "Splash of Broth + 1 tbsp Butter (No Sour Cream)", note: "No Sour Cream / Cream Cheese" }
     );
   }
   if (d.glutenFree) {
