@@ -6698,7 +6698,7 @@ function renderOnlineSearchView() {
             </button>
             ${isBarEnabled() ? `
               <button type="button" onclick="const bp=(getActiveProfile().barPrefs||''); const q=/no\s+mocktails?/i.test(bp)?'crowd-pleasing craft cocktails':'crowd-pleasing cocktails and drinks'; handleAskGeminiForRecipes(q + (bp ? ' (' + bp + ')' : ''));" ${state.isAskingGemini ? "disabled" : ""} class="text-[11px] bg-rose-900 hover:bg-rose-800 text-white border border-rose-500/40 px-2.5 py-1 rounded-full font-extrabold transition">
-                ✨🍸 Gemini Cocktail Ideas
+                ✨🥃 The Gemini Bar
               </button>
             ` : ""}
             <span class="text-[11px] text-stone-400">•</span>
