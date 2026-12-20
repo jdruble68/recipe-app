@@ -5781,11 +5781,11 @@ function renderCalendarViewInsidePlanner() {
       ${selectedDishesHtml}
 
       <div class="pt-2 border-t border-stone-100">
-        <label class="block text-xs font-extrabold text-[#33415C] mb-1.5">➕ Add a Dish to ${formatShortDateLabel(selectedIso)} (Holiday-tagged recipes appear first):</label>
-        <select onchange="if(this.value){ addCalendarDateRecipe('${selectedIso}', this.value); this.value=''; }" class="w-full sm:max-w-md text-xs sm:text-sm font-semibold rounded-xl border border-stone-300 bg-stone-50 px-3 py-2.5 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
-          <option value="">Choose a recipe to put on ${formatShortDateLabel(selectedIso)}...</option>
-          ${holidaySortedRecipes.filter(r => !selectedIds.includes(r.id)).map(r => `<option value="${r.id}">${r.isHoliday ? "🎄 " : ""}${r.title} (${r.energyLabel})</option>`).join("")}
-        </select>
+        <label class="block text-xs font-extrabold text-[#33415C] mb-1.5">➕ Add a Dish to ${formatShortDateLabel(selectedIso)}:</label>
+        <button type="button" onclick="openRecipePicker('calendar-add', '${selectedIso}', '${escapeHtml(formatShortDateLabel(selectedIso))}')" class="w-full sm:max-w-md text-left text-xs sm:text-sm font-semibold rounded-xl border border-stone-300 bg-stone-50 hover:border-[#B85028] px-3.5 py-2.5 text-stone-800 flex items-center justify-between gap-2 transition">
+          <span class="truncate">🔍 Search &amp; add a recipe to ${escapeHtml(formatShortDateLabel(selectedIso))}...</span>
+          <span class="text-xs opacity-60 shrink-0">▾</span>
+        </button>
       </div>
     </div>
   `;
@@ -5844,9 +5844,10 @@ function renderPlannerView() {
           </div>
           <div class="mt-4 pt-3 border-t border-stone-100">
             <label class="block text-xs font-semibold text-stone-500 uppercase tracking-wider mb-1">Add Dish to ${d.key}:</label>
-            <select onchange="addDayRecipe('${escapedKey}', this.value)" class="w-full text-sm rounded-xl border border-stone-300 bg-stone-50 px-3 py-2 text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
-              ${emptyOptionsHtml}
-            </select>
+            <button type="button" onclick="openRecipePicker('add', '${escapedKey}', '${escapedKey}')" class="w-full text-left text-sm font-semibold rounded-xl border border-stone-300 bg-stone-50 hover:border-[#B85028] px-3 py-2.5 text-stone-800 flex items-center justify-between gap-2 transition">
+              <span class="truncate">🔍 Search &amp; pick a recipe for ${escapeHtml(d.key)}...</span>
+              <span class="text-xs opacity-60 shrink-0">▾</span>
+            </button>
           </div>
         </div>
       `;
@@ -5970,15 +5971,17 @@ function renderPlannerView() {
         <div class="mt-4 pt-3 border-t border-stone-100 space-y-2">
           <div>
             <label class="block text-[10px] font-bold text-emerald-800 uppercase tracking-wider mb-1">➕ Make 2+ Dishes on ${d.key} (Combines on Grocery List):</label>
-            <select onchange="if(this.value){ addDayRecipe('${escapedKey}', this.value); this.value=''; }" class="w-full text-xs font-semibold rounded-xl border border-emerald-300 bg-emerald-50/60 px-2.5 py-2 text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-600">
-              ${addExtraOptionsHtml}
-            </select>
+            <button type="button" onclick="openRecipePicker('add', '${escapedKey}', '${escapedKey}')" class="w-full text-left text-xs font-semibold rounded-xl border border-emerald-300 bg-emerald-50/60 hover:border-emerald-500 px-3 py-2 text-emerald-950 flex items-center justify-between gap-2 transition">
+              <span class="truncate">🔍 Search &amp; add another dish to ${escapeHtml(d.key)}...</span>
+              <span class="text-xs opacity-70 shrink-0">▾</span>
+            </button>
           </div>
           <div>
             <label class="block text-[10px] font-semibold text-stone-400 uppercase tracking-wider mb-1">Or Replace First Dish on ${d.key}:</label>
-            <select onchange="replaceDayRecipeAtIndex('${escapedKey}', 0, this.value)" class="w-full text-xs rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-stone-700 focus:outline-none focus:ring-2 focus:ring-[#B85028]">
-              ${replaceOptionsHtml}
-            </select>
+            <button type="button" onclick="openRecipePicker('replace', '${escapedKey}', '${escapedKey}', '${primaryRecipe ? primaryRecipe.id : ""}')" class="w-full text-left text-xs font-semibold rounded-xl border border-stone-200 bg-stone-50 hover:border-[#B85028] px-3 py-2 text-stone-700 flex items-center justify-between gap-2 transition">
+              <span class="truncate">🔍 ${primaryRecipe ? escapeHtml(primaryRecipe.title) : `Choose dish for ${escapeHtml(d.key)}`}</span>
+              <span class="text-xs opacity-60 shrink-0">▾</span>
+            </button>
           </div>
         </div>
       </div>
@@ -8857,9 +8860,184 @@ function renderOnboardingTourModal() {
   `;
 }
 
+let recipePickerStore = {
+  open: false,
+  mode: "replace", // replace | add | calendar-add
+  targetKey: "",
+  label: "",
+  currentId: "",
+  query: "",
+  filter: "all"
+};
+
+function openRecipePicker(mode, targetKey, label, currentId = "") {
+  recipePickerStore = {
+    open: true,
+    mode,
+    targetKey,
+    label: label || targetKey,
+    currentId: currentId || "",
+    query: "",
+    filter: "all"
+  };
+  renderModal();
+  setTimeout(() => {
+    const inp = document.getElementById("recipe-picker-search");
+    if (inp) inp.focus();
+  }, 40);
+}
+
+function closeRecipePicker() {
+  recipePickerStore.open = false;
+  renderModal();
+}
+
+function getFilteredPickerRecipes() {
+  const q = (recipePickerStore.query || "").trim().toLowerCase();
+  const f = recipePickerStore.filter || "all";
+  let list = [...state.recipes];
+  if (f === "regulars") list = list.filter(r => r.isFamilyRegular);
+  else if (f === "holiday") list = list.filter(r => r.isHoliday);
+  else if (f !== "all") list = list.filter(r => matchesCategoryFilter(r, f));
+
+  if (q) {
+    list = list.filter(r => {
+      const hay = `${r.title || ""} ${r.energyLabel || ""} ${getRecipeStoreTag(r) || ""} ${(r.ingredients || []).map(i => i.item || "").join(" ")}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }
+  return list;
+}
+
+function buildRecipePickerListHtml() {
+  const list = getFilteredPickerRecipes();
+  const currentId = recipePickerStore.currentId;
+  if (list.length === 0) {
+    return `<div class="p-8 text-center text-sm text-stone-500">No recipes match "<strong>${escapeHtml(recipePickerStore.query)}</strong>". Try a different word or switch filter to <strong>All</strong>.</div>`;
+  }
+  return list.map(r => {
+    const isCurrent = currentId && r.id === currentId;
+    return `
+      <button type="button" onclick="selectRecipeFromPicker('${r.id}')" class="w-full text-left px-3.5 py-2.5 rounded-xl border transition flex items-center justify-between gap-3 ${isCurrent ? "bg-emerald-50 border-emerald-400" : "bg-white hover:bg-slate-50 border-stone-200 hover:border-[#B85028]"}">
+        <div class="min-w-0">
+          <div class="font-bold text-sm text-stone-900 truncate">${r.isHoliday ? "🎄 " : ""}${r.isFamilyRegular ? "❤️ " : ""}${escapeHtml(r.title)}</div>
+          <div class="text-[11px] text-stone-500 truncate mt-0.5">${escapeHtml(r.energyLabel || "")} • 🔪 ${escapeHtml(r.prepTime || "15 min")} • 🔥 ${escapeHtml(r.cookTime || "20 min")}</div>
+        </div>
+        <div class="shrink-0">
+          ${isCurrent ? `<span class="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-700 text-white">Current</span>` : `<span class="text-xs font-extrabold text-[#B85028]">Select →</span>`}
+        </div>
+      </button>
+    `;
+  }).join("");
+}
+
+function updateRecipePickerQuery(val) {
+  recipePickerStore.query = val;
+  const listEl = document.getElementById("recipe-picker-list");
+  const countEl = document.getElementById("recipe-picker-count");
+  if (listEl) listEl.innerHTML = buildRecipePickerListHtml();
+  if (countEl) countEl.textContent = `${getFilteredPickerRecipes().length} of ${state.recipes.length} recipes`;
+}
+
+function setRecipePickerFilter(f) {
+  recipePickerStore.filter = f;
+  renderModal();
+  setTimeout(() => {
+    const inp = document.getElementById("recipe-picker-search");
+    if (inp) {
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
+  }, 20);
+}
+
+function selectRecipeFromPicker(recipeId) {
+  const { mode, targetKey } = recipePickerStore;
+  recipePickerStore.open = false;
+  if (mode === "replace") {
+    replaceDayRecipeAtIndex(targetKey, 0, recipeId);
+  } else if (mode === "add") {
+    addDayRecipe(targetKey, recipeId);
+  } else if (mode === "calendar-add") {
+    addCalendarDateRecipe(targetKey, recipeId);
+  }
+  renderModal();
+}
+
+function renderRecipePickerModal() {
+  const { mode, label, query, filter } = recipePickerStore;
+  const heading = mode === "replace"
+    ? `🔄 Replace First Dish on ${label}`
+    : `➕ Add Dish to ${label}`;
+  const pills = [
+    { id: "all", label: "All" },
+    { id: "regulars", label: "❤️ Regulars" },
+    { id: "holiday", label: "🎄 Holiday" },
+    { id: "chicken", label: "🍗 Chicken" },
+    { id: "beef", label: "🥩 Beef" },
+    { id: "pork", label: "🥓 Pork" },
+    { id: "pasta", label: "🍝 Pasta" },
+    { id: "soup", label: "🍲 Soup / Chili" },
+    { id: "salad", label: "🥗 Salad" },
+    { id: "dessert", label: "🍰 Dessert" }
+  ];
+  if (isBarEnabled()) pills.push({ id: "drinks", label: "🍸 Drinks" });
+
+  return `
+    <div class="fixed inset-0 z-50 bg-stone-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4" onclick="if(event.target === this) closeRecipePicker()">
+      <div class="bg-white rounded-3xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl border border-stone-200 max-h-[88vh] flex flex-col">
+        <div class="flex items-center justify-between gap-3 pb-3 border-b border-stone-200">
+          <div>
+            <h2 class="text-lg sm:text-xl font-extrabold text-stone-900">${escapeHtml(heading)}</h2>
+            <p id="recipe-picker-count" class="text-xs text-stone-500 mt-0.5">${getFilteredPickerRecipes().length} of ${state.recipes.length} recipes</p>
+          </div>
+          <button type="button" onclick="closeRecipePicker()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-2">✕</button>
+        </div>
+
+        <div class="mt-3 space-y-2.5">
+          <div class="relative">
+            <input
+              id="recipe-picker-search"
+              type="text"
+              value="${escapeHtml(query)}"
+              oninput="updateRecipePickerQuery(this.value)"
+              placeholder="🔍 Type to search recipes by name, ingredient, or source..."
+              class="w-full rounded-xl border-2 border-[#33415C]/40 focus:border-[#B85028] bg-stone-50 px-3.5 py-2.5 pr-9 text-sm font-semibold text-stone-900 focus:outline-none"
+            />
+            ${query ? `<button type="button" onclick="document.getElementById('recipe-picker-search').value=''; updateRecipePickerQuery(''); document.getElementById('recipe-picker-search').focus();" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-stone-400 hover:text-stone-700 px-1">✕</button>` : ""}
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${pills.map(p => `
+              <button type="button" onclick="setRecipePickerFilter('${p.id}')" class="text-[11px] font-bold px-2.5 py-1 rounded-full border transition ${filter === p.id ? "bg-[#33415C] border-[#33415C] text-white" : "bg-stone-100 hover:bg-stone-200 border-stone-200 text-stone-700"}">
+                ${p.label}
+              </button>
+            `).join("")}
+          </div>
+
+          ${mode === "replace" ? `
+            <button type="button" onclick="selectRecipeFromPicker('leftovers')" class="w-full text-left px-3.5 py-2 rounded-xl border border-dashed border-stone-300 bg-stone-50 hover:border-[#B85028] text-xs font-bold text-stone-700 transition">
+              🥡 Switch ${escapeHtml(label)} to Leftovers / Take-a-Break Night (No Cooking)
+            </button>
+          ` : ""}
+        </div>
+
+        <div id="recipe-picker-list" class="overflow-y-auto mt-3 pr-1 space-y-2 flex-1">
+          ${buildRecipePickerListHtml()}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderModal() {
   const modalRoot = document.getElementById("recipe-modal-root");
   if (!modalRoot) return;
+
+  if (recipePickerStore.open) {
+    modalRoot.innerHTML = renderRecipePickerModal();
+    return;
+  }
 
   if (cookModeStore.recipeId) {
     const prevScrollEl = document.getElementById("cook-mode-scroll");
