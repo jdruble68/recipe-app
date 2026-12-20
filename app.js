@@ -6446,7 +6446,7 @@ function renderGroceryView() {
     ` : ""}
 
     <!-- Aisles Grid -->
-    <div class="print-grocery-grid grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 lg:gap-5">
+    <div class="print-grocery-grid grid grid-cols-1 min-[600px]:grid-cols-3 gap-3 md:gap-5">
       ${aisleCardsHtml}
     </div>
     ${pantrySectionHtml}
