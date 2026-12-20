@@ -6346,11 +6346,6 @@ function renderGroceryView() {
   ` : "";
 
   return `
-    <div class="hidden print-only-header">
-      <div style="font-size: 12pt; font-weight: 800;">🛒 ${escapeHtml(profile.name)} — ${escapeHtml(activeBoard.name)} Grocery List (${viewMode === "store" ? "By Store" : "By Aisle"})</div>
-      <div style="font-size: 8.5pt; color: #555;">${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</div>
-    </div>
-
     <div class="no-print bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
@@ -6488,7 +6483,7 @@ function renderHelpersView() {
           <span class="text-xs font-semibold text-stone-500">${r.energyLabel}</span>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-          ${r.helperTasks.map((ht, idx) => {
+          ${(r.helperTasks || []).map((ht, idx) => {
             const checkKey = `${d.key}::${r.id}::${idx}`;
             const isDone = !!(helpersMap[checkKey] || helpersMap[`${d.key}::${idx}`]);
             const escapedCheckKey = checkKey.replace(/'/g, "\\'");
@@ -6509,11 +6504,6 @@ function renderHelpersView() {
   }).join("");
 
   return `
-    <div class="hidden print-only-header">
-      <div style="font-size: 12pt; font-weight: 800;">🛒 ${escapeHtml(profile.name)} — ${escapeHtml(activeBoard.name)} Grocery List (${viewMode === "store" ? "By Store" : "By Aisle"})</div>
-      <div style="font-size: 8.5pt; color: #555;">${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</div>
-    </div>
-
     <div class="no-print bg-gradient-to-r from-[#33415C] via-[#2a364d] to-slate-800 text-white rounded-2xl px-4 py-3 mb-4 shadow-sm">
       <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
