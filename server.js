@@ -3350,13 +3350,22 @@ Return ONLY valid JSON with this exact structure:
 }`;
 
       const parsed = await callGeminiJson([{ text: prompt }], 0.3, { preferFast: true, timeoutMs: 25000 });
+      const cleanStr = (v, fallback = "") => String(v || fallback).replace(/[\uFFFD\u0000-\u0008\u000B\u000C\u000E-\u001F]+/g, "").replace(/\s{2,}/g, " ").trim();
+      const cleanPhases = (Array.isArray(parsed?.phases) ? parsed.phases : []).map(ph => ({
+        phaseTitle: cleanStr(ph?.phaseTitle, "Prep Window"),
+        tasks: (Array.isArray(ph?.tasks) ? ph.tasks : []).map(t => ({
+          dish: cleanStr(t?.dish, "Kitchen Task"),
+          who: cleanStr(t?.who, ""),
+          instruction: cleanStr(t?.instruction, "")
+        }))
+      }));
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({
         ok: true,
         timeline: {
-          title: String(parsed?.title || `${boardName} — Master Cooking Game Plan`),
-          ovenStrategy: String(parsed?.ovenStrategy || ""),
-          phases: Array.isArray(parsed?.phases) ? parsed.phases : []
+          title: cleanStr(parsed?.title, `${boardName} — Master Cooking Game Plan`),
+          ovenStrategy: cleanStr(parsed?.ovenStrategy, ""),
+          phases: cleanPhases
         }
       }));
     } catch (err) {

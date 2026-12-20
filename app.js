@@ -5414,21 +5414,25 @@ function printHolidayGamePlan() {
     return;
   }
 
+  const cleanTxt = (v, fb = "") => String(v || fb).replace(/\uFFFD+/g, "").replace(/\s{2,}/g, " ").trim();
   const dateStr = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  const heading = timeline.title || `${activeBoard.name} — Master Cooking & Oven Game Plan`;
+  const heading = cleanTxt(timeline.title, `${activeBoard.name} — Master Cooking & Oven Game Plan`);
 
   const phasesHtml = (timeline.phases || []).map(phase => `
     <div class="phase">
-      <div class="phase-title">${escapeHtml(phase.phaseTitle || "Prep Window")}</div>
-      ${(phase.tasks || []).map(t => `
+      <div class="phase-title">${escapeHtml(cleanTxt(phase.phaseTitle, "Prep Window"))}</div>
+      ${(phase.tasks || []).map(t => {
+        const whoClean = cleanTxt(t.who);
+        return `
         <div class="task">
           <span class="box"></span>
           <div class="task-body">
-            <div class="dish">${escapeHtml(t.dish || "Kitchen Task")}${t.who ? ` <span class="who">(${escapeHtml(t.who)})</span>` : ""}</div>
-            <div class="inst">${escapeHtml(t.instruction || "")}</div>
+            <div class="dish">${escapeHtml(cleanTxt(t.dish, "Kitchen Task"))}${whoClean ? ` <span class="who">(${escapeHtml(whoClean)})</span>` : ""}</div>
+            <div class="inst">${escapeHtml(cleanTxt(t.instruction))}</div>
           </div>
         </div>
-      `).join("")}
+      `;
+      }).join("")}
     </div>
   `).join("");
 
@@ -6088,14 +6092,15 @@ function renderPlannerView() {
     </div>
   ` : "";
 
+  const cleanTimelineTxt = (v, fb = "") => String(v || fb).replace(/\uFFFD+/g, "").replace(/\s{2,}/g, " ").trim();
   const activeTimeline = activeBoard.timeline;
   const timelineCardHtml = activeTimeline ? `
     <div class="bg-white rounded-3xl border-2 border-[#B85028] p-5 mb-5 shadow-md">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-200">
         <div>
           <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#B85028]">⏰ Master Holiday Cooking & Oven Coordinator</span>
-          <h3 class="text-lg sm:text-xl font-extrabold text-[#33415C] mt-1">${escapeHtml(activeTimeline.title || `${activeBoard.name} Reverse Countdown Game Plan`)}</h3>
-          ${activeTimeline.ovenStrategy ? `<p class="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5 mt-1.5">🔥 <strong>Oven & Temp Strategy:</strong> ${escapeHtml(activeTimeline.ovenStrategy)}</p>` : ""}
+          <h3 class="text-lg sm:text-xl font-extrabold text-[#33415C] mt-1">${escapeHtml(cleanTimelineTxt(activeTimeline.title, `${activeBoard.name} Reverse Countdown Game Plan`))}</h3>
+          ${activeTimeline.ovenStrategy ? `<p class="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5 mt-1.5">🔥 <strong>Oven & Temp Strategy:</strong> ${escapeHtml(cleanTimelineTxt(activeTimeline.ovenStrategy))}</p>` : ""}
         </div>
         <div class="flex items-center gap-2">
           <button type="button" onclick="printHolidayGamePlan()" class="text-xs font-bold bg-stone-100 hover:bg-stone-200 text-stone-800 px-3 py-1.5 rounded-xl">🖨️ Print Schedule</button>
@@ -6106,14 +6111,17 @@ function renderPlannerView() {
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5 mt-4">
         ${(activeTimeline.phases || []).map(phase => `
           <div class="bg-slate-50 rounded-2xl border border-slate-200 p-3.5">
-            <div class="font-extrabold text-xs sm:text-sm text-[#33415C] pb-2 mb-2 border-b border-slate-200">${escapeHtml(phase.phaseTitle || "Prep Window")}</div>
+            <div class="font-extrabold text-xs sm:text-sm text-[#33415C] pb-2 mb-2 border-b border-slate-200">${escapeHtml(cleanTimelineTxt(phase.phaseTitle, "Prep Window"))}</div>
             <ul class="space-y-2 text-xs text-stone-700">
-              ${(phase.tasks || []).map(t => `
+              ${(phase.tasks || []).map(t => {
+                const whoClean = cleanTimelineTxt(t.who);
+                return `
                 <li class="bg-white rounded-xl p-2.5 border border-stone-200/80 shadow-2xs">
-                  <div class="font-bold text-[#B85028]">${escapeHtml(t.dish || "Kitchen Task")}${t.who ? ` <span class="text-[#33415C]">(${escapeHtml(t.who)})</span>` : ""}</div>
-                  <div class="mt-0.5 leading-relaxed">${escapeHtml(t.instruction || "")}</div>
+                  <div class="font-bold text-[#B85028]">${escapeHtml(cleanTimelineTxt(t.dish, "Kitchen Task"))}${whoClean ? ` <span class="text-[#33415C]">(${escapeHtml(whoClean)})</span>` : ""}</div>
+                  <div class="mt-0.5 leading-relaxed">${escapeHtml(cleanTimelineTxt(t.instruction))}</div>
                 </li>
-              `).join("")}
+              `;
+              }).join("")}
             </ul>
           </div>
         `).join("")}
