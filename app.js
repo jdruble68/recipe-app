@@ -6701,7 +6701,7 @@ function renderOnlineSearchView() {
       </div>
 
         ${socialImportState.open ? `
-          <form onsubmit="handleParseSocialCaptionOrScreenshot(event)" class="mb-5 bg-gradient-to-r from-[#fdf4f0] to-amber-50/70 border border-[#B85028]/40 rounded-2xl p-4 space-y-3">
+          <form onsubmit="handleParseSocialCaptionOrScreenshot(event)" class="social-caption-card mb-5 bg-gradient-to-r from-[#fdf4f0] to-amber-50/70 border border-[#B85028]/40 rounded-2xl p-4 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#B85028] text-white">📱 Instagram / TikTok Caption & Screenshot Importer</span>
