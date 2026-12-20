@@ -6640,22 +6640,24 @@ function renderOnlineSearchView() {
     <div class="bg-white rounded-3xl border border-slate-300 border-l-4 border-l-[#33415C] p-5 sm:p-6 shadow-sm">
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
         <!-- Option 1: Paste Any Recipe or Instagram URL -->
-        <form onsubmit="handleImportFromUrl(event)" class="bg-white rounded-2xl border border-slate-300 border-t-4 border-t-[#B85028] p-4 shadow-sm flex flex-col justify-between">
+        <form onsubmit="handleImportFromUrl(event)" class="min-w-0 overflow-hidden bg-white rounded-2xl border border-slate-300 border-t-4 border-t-[#B85028] p-4 shadow-sm flex flex-col justify-between">
           <div>
             <div class="bg-slate-50/90 -mx-4 -mt-4 px-4 py-2.5 mb-3 rounded-t-xl border-b border-slate-200 flex items-center justify-between gap-2">
               <label class="block text-xs font-extrabold text-[#33415C] uppercase tracking-wider">
                 🔗 Option 1: Paste Website, Pinterest, IG, or TikTok Link
               </label>
             </div>
-            <div class="flex flex-col sm:flex-row gap-2">
-              <input id="import-url-input" type="text" placeholder="Paste Instagram Reel, Pinterest, or recipe URL..." class="flex-1 rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
-              <select id="import-url-day" class="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-stone-800">
-                <option value="none" selected>📚 Recipe Box Only (No Day)</option>
-                ${dayOptionsHtml}
-              </select>
-              <button type="submit" class="bg-[#B85028] hover:bg-[#33415C] text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow-xs shrink-0 transition">
-                🌐 Pull Recipe
-              </button>
+            <div class="space-y-2">
+              <input id="import-url-input" type="text" placeholder="Paste Instagram Reel, Pinterest, or recipe URL..." class="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="import-url-day" class="flex-1 min-w-[180px] rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-stone-800">
+                  <option value="none" selected>📚 Recipe Box Only (No Day)</option>
+                  ${dayOptionsHtml}
+                </select>
+                <button type="submit" class="bg-[#B85028] hover:bg-[#33415C] text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow-xs shrink-0 transition">
+                  🌐 Pull Recipe
+                </button>
+              </div>
             </div>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2.5 mt-3 pt-2.5 border-t border-slate-200/80">
@@ -6669,21 +6671,23 @@ function renderOnlineSearchView() {
         </form>
 
         <!-- Option 2: Search Any Chef / Dish OR Ask Gemini Based on Dawn's Plan -->
-        <form onsubmit="handleSearchOnlineChefRecipes(event)" class="bg-white rounded-2xl border border-slate-300 border-t-4 border-t-[#33415C] p-4 shadow-sm flex flex-col justify-between">
+        <form onsubmit="handleSearchOnlineChefRecipes(event)" class="min-w-0 overflow-hidden bg-white rounded-2xl border border-slate-300 border-t-4 border-t-[#33415C] p-4 shadow-sm flex flex-col justify-between">
           <div>
             <div class="bg-slate-50/90 -mx-4 -mt-4 px-4 py-2.5 mb-3 rounded-t-xl border-b border-slate-200 flex items-center justify-between gap-2">
               <label class="block text-xs font-extrabold text-[#33415C] uppercase tracking-wider">
                 🔍 Option 2: Search by Chef / Craving — or ✨ Ask Gemini
               </label>
             </div>
-            <div class="flex flex-wrap sm:flex-nowrap gap-2">
-              <input id="online-search-input" type="text" placeholder="Type a craving/chef (or leave blank & click Ask Gemini)..." class="flex-1 min-w-[180px] rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#33415C]" />
-              <button type="submit" ${state.isSearchingOnline || state.isAskingGemini ? "disabled" : ""} class="bg-stone-900 hover:bg-stone-800 disabled:opacity-60 text-white font-bold text-xs px-3.5 py-2 rounded-xl shrink-0 transition">
-                ${state.isSearchingOnline ? "Searching..." : "🔍 Search"}
-              </button>
-              <button type="button" onclick="handleAskGeminiForRecipes()" ${state.isAskingGemini || state.isSearchingOnline ? "disabled" : ""} title="Have Gemini design custom recipes based on your craving + current weekly selections!" class="bg-gradient-to-r from-[#33415C] to-[#B85028] hover:opacity-95 disabled:opacity-60 text-white font-extrabold text-xs px-3.5 py-2 rounded-xl shadow-xs shrink-0 transition flex items-center gap-1">
-                ${state.isAskingGemini ? "⏳ Thinking..." : "✨ Ask Gemini"}
-              </button>
+            <div class="space-y-2">
+              <input id="online-search-input" type="text" placeholder="Type a craving/chef (or leave blank & click Ask Gemini)..." class="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#33415C]" />
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="submit" ${state.isSearchingOnline || state.isAskingGemini ? "disabled" : ""} class="bg-stone-900 hover:bg-stone-800 disabled:opacity-60 text-white font-bold text-xs px-4 py-2 rounded-xl shrink-0 transition">
+                  ${state.isSearchingOnline ? "Searching..." : "🔍 Search"}
+                </button>
+                <button type="button" onclick="handleAskGeminiForRecipes()" ${state.isAskingGemini || state.isSearchingOnline ? "disabled" : ""} title="Have Gemini design custom recipes based on your craving + current weekly selections!" class="bg-gradient-to-r from-[#33415C] to-[#B85028] hover:opacity-95 disabled:opacity-60 text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow-xs shrink-0 transition flex items-center gap-1">
+                  ${state.isAskingGemini ? "⏳ Thinking..." : "✨ Ask Gemini"}
+                </button>
+              </div>
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 mt-3 pt-2.5 border-t border-slate-200/80">
