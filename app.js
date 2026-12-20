@@ -217,7 +217,7 @@ function shiftWeeklyPlanWeekOnCalendar(deltaWeeks) {
   state.calendarViewYear = targetSun.getFullYear();
   state.calendarViewMonth = targetSun.getMonth();
   saveState();
-  render();
+  renderApp();
   showToast(`📅 "This Week" meals moved on calendar to ${formatShortDateRange(newRange.from, newRange.to)}`);
 }
 
@@ -370,6 +370,9 @@ function jumpCalendarToToday() {
 
 function setPlannerViewMode(mode) {
   state.plannerViewMode = mode === "calendar" ? "calendar" : "board";
+  if (state.plannerViewMode === "board" && state.activePlanBoardId === "calendar-range") {
+    state.activePlanBoardId = "weekly";
+  }
   if (state.plannerViewMode === "calendar" && !state.calendarSelectedDate) {
     state.calendarSelectedDate = toIsoDateStr(new Date());
   }
@@ -3947,6 +3950,46 @@ function isDayLeftovers(day, boardId = state.activePlanBoardId) {
   return getDayRecipeIds(day, boardId).length === 0;
 }
 
+function getIsoDatesMappedToBoardSlot(boardId, slotKey) {
+  const out = [];
+  const thisWeek = getEffectiveWeeklyPlanRange();
+  const nextWeekStart = parseIsoDateLocal(thisWeek.from);
+  nextWeekStart.setDate(nextWeekStart.getDate() + 7);
+  const nextWeek = getWeekRangeForIsoDate(toIsoDateStr(nextWeekStart));
+  const checkDates = [
+    ...enumerateIsoDatesInRange(thisWeek.from, thisWeek.to),
+    ...enumerateIsoDatesInRange(nextWeek.from, nextWeek.to)
+  ];
+  const yr = parseIsoDateLocal(thisWeek.from).getFullYear();
+  [`${yr}-12-23`, `${yr}-12-24`, `${yr}-12-25`, `${yr}-12-26`].forEach(d => {
+    if (!checkDates.includes(d)) checkDates.push(d);
+  });
+  checkDates.forEach(iso => {
+    const targets = getSyncedBoardTargetsForIsoDate(iso);
+    if (targets.some(t => t.boardId === boardId && t.slotKey === slotKey)) {
+      out.push(iso);
+    }
+  });
+  return out;
+}
+
+function clearCalendarPlanStaleIdsForBoardSlot(boardId, slotKey, removedIds = null) {
+  if (!state.calendarPlan) return;
+  const isos = getIsoDatesMappedToBoardSlot(boardId, slotKey);
+  isos.forEach(iso => {
+    const val = state.calendarPlan[iso];
+    if (!val) return;
+    if (!removedIds) {
+      delete state.calendarPlan[iso];
+      return;
+    }
+    const list = Array.isArray(val) ? val : [val];
+    const remaining = list.filter(id => !removedIds.includes(id));
+    if (remaining.length === 0) delete state.calendarPlan[iso];
+    else state.calendarPlan[iso] = remaining.length === 1 ? remaining[0] : remaining;
+  });
+}
+
 function addDayRecipe(day, recipeId, notify = true) {
   if (!day || day === "none") return;
   ensurePlanBoardsInitialized();
@@ -3956,6 +3999,9 @@ function addDayRecipe(day, recipeId, notify = true) {
     const parts = String(day).split("::");
     targetBoardId = parts[0];
     targetSlot = parts.slice(1).join("::");
+  }
+  if (targetBoardId === "calendar-range" && !/^\d{4}-\d{2}-\d{2}$/.test(targetSlot)) {
+    targetBoardId = "weekly";
   }
   const planMap = getBoardPlanMap(targetBoardId);
   if (!recipeId || recipeId === "leftovers") {
@@ -3984,12 +4030,15 @@ function addDayRecipe(day, recipeId, notify = true) {
 }
 
 function removeDayRecipe(day, recipeId = null, boardId = state.activePlanBoardId) {
+  if (boardId === "calendar-range" && !/^\d{4}-\d{2}-\d{2}$/.test(day)) boardId = "weekly";
   const planMap = getBoardPlanMap(boardId);
   if (!recipeId) {
     planMap[day] = "leftovers";
+    clearCalendarPlanStaleIdsForBoardSlot(boardId, day, null);
   } else {
     const remaining = getDayRecipeIds(day, boardId).filter(id => id !== recipeId);
     planMap[day] = remaining.length === 0 ? "leftovers" : (remaining.length === 1 ? remaining[0] : remaining);
+    clearCalendarPlanStaleIdsForBoardSlot(boardId, day, [recipeId]);
   }
   saveState();
   renderApp();
@@ -3997,13 +4046,17 @@ function removeDayRecipe(day, recipeId = null, boardId = state.activePlanBoardId
 }
 
 function replaceDayRecipeAtIndex(day, idx, newRecipeId, boardId = state.activePlanBoardId) {
+  if (boardId === "calendar-range" && !/^\d{4}-\d{2}-\d{2}$/.test(day)) boardId = "weekly";
   const planMap = getBoardPlanMap(boardId);
+  const prevIds = getDayRecipeIds(day, boardId);
+  const replacedId = (idx >= 0 && idx < prevIds.length) ? prevIds[idx] : null;
   if (!newRecipeId || newRecipeId === "leftovers") {
-    const current = getDayRecipeIds(day, boardId);
+    const current = [...prevIds];
     current.splice(idx, 1);
     planMap[day] = current.length === 0 ? "leftovers" : (current.length === 1 ? current[0] : current);
+    if (replacedId) clearCalendarPlanStaleIdsForBoardSlot(boardId, day, [replacedId]);
   } else {
-    const current = getDayRecipeIds(day, boardId);
+    const current = [...prevIds];
     if (idx >= 0 && idx < current.length) {
       current[idx] = newRecipeId;
     } else if (!current.includes(newRecipeId)) {
@@ -4011,6 +4064,9 @@ function replaceDayRecipeAtIndex(day, idx, newRecipeId, boardId = state.activePl
     }
     const deduped = [...new Set(current)];
     planMap[day] = deduped.length === 1 ? deduped[0] : deduped;
+    if (replacedId && replacedId !== newRecipeId) {
+      clearCalendarPlanStaleIdsForBoardSlot(boardId, day, [replacedId]);
+    }
   }
   saveState();
   renderApp();
