@@ -5833,10 +5833,10 @@ function renderPlannerView() {
         ...sortedPool.map(r => `<option value="${r.id}">${r.isHoliday ? "🎄 " : ""}${r.title} (${r.energyLabel})</option>`)
       ].join("");
       return `
-        <div class="bg-white rounded-2xl border-2 border-dashed ${isHolidayBoard ? "border-emerald-300/80" : "border-stone-300"} p-5 shadow-sm flex flex-col justify-between">
+        <div class="meal-day-card bg-white rounded-2xl border-2 border-dashed ${isHolidayBoard ? "border-emerald-300/80" : "border-stone-300"} p-5 shadow-sm flex flex-col justify-between">
           <div>
-            <div class="flex items-center justify-between gap-2 mb-2">
-              <span class="px-3 py-1 rounded-full ${isHolidayBoard ? "bg-emerald-900 text-white" : "bg-stone-100 text-stone-800"} font-bold text-sm">${d.key}</span>
+            <div class="meal-day-header flex items-center justify-between gap-2 mb-2">
+              <span class="meal-day-pill px-3 py-1 rounded-full ${isHolidayBoard ? "bg-emerald-900 text-white" : "bg-stone-100 text-stone-800"} font-bold text-sm">${d.key}</span>
               <span class="text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">${isHolidayBoard ? (d.note || "Holiday Menu Slot") : "🧘‍♀️ Dawn's Night Off Cooking"}</span>
             </div>
             <h3 class="text-lg font-bold text-stone-800 mt-2">${isHolidayBoard ? "🍽️ Ready for Holiday Dishes" : "🥡 Family Leftover Buffet or Takeout Night"}</h3>
@@ -5955,11 +5955,11 @@ function renderPlannerView() {
     ].join("");
 
     return `
-      <div class="bg-white rounded-2xl border ${borderClass} p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+      <div class="meal-day-card bg-white rounded-2xl border ${borderClass} p-5 shadow-sm hover:shadow-md transition flex flex-col justify-between">
         <div>
-          <div class="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-stone-100">
+          <div class="meal-day-header flex items-center justify-between gap-2 mb-3 pb-2 border-b border-stone-100">
             <div class="flex items-center gap-2">
-              <span class="px-3 py-1 rounded-full ${isHolidayBoard ? "bg-emerald-900" : "bg-[#33415C]"} text-slate-50 font-bold text-sm">${d.key}</span>
+              <span class="meal-day-pill px-3 py-1 rounded-full ${isHolidayBoard ? "bg-emerald-900" : "bg-[#33415C]"} text-slate-50 font-bold text-sm">${d.key}</span>
               ${dayRecipes.length > 1 ? `<span class="text-xs font-extrabold bg-emerald-100 text-emerald-900 px-2.5 py-0.5 rounded-full">🍽️ ${dayRecipes.length} Dishes Planned</span>` : ""}
             </div>
             <button onclick="removeDayRecipe('${escapedKey}'); showToast('Cleared ${escapedKey}.')" class="text-[11px] font-bold text-stone-400 hover:text-red-700">Clear</button>
