@@ -6890,11 +6890,11 @@ function renderConverterAndLibraryView() {
           <span class="text-[11px] bg-emerald-50 border border-emerald-200/70 text-emerald-800 px-2 py-0.5 rounded-full font-medium">🚫 No Sour Cream</span>
         </div>
       </div>
-      <div class="mt-4 pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <button onclick="openRecipeModal('${r.id}')" class="text-xs font-bold text-[#B85028] hover:underline">📖 View</button>
-          <button onclick="openEditRecipeModal('${r.id}')" class="text-xs font-bold text-stone-600 hover:text-stone-900 hover:underline">✏️ Edit</button>
-          <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="text-xs font-bold text-red-700 hover:text-red-900 hover:underline">🗑️ Remove</button>
+      <div class="mt-4 pt-3 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="openRecipeModal('${r.id}')" class="text-xs sm:text-sm font-bold bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 px-3 py-1.5 rounded-xl transition">📖 View</button>
+          <button onclick="openEditRecipeModal('${r.id}')" class="text-xs sm:text-sm font-bold bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-200 px-3 py-1.5 rounded-xl transition">✏️ Edit</button>
+          <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="text-xs sm:text-sm font-bold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-3 py-1.5 rounded-xl transition">🗑️ Remove</button>
         </div>
         <div class="flex items-center gap-1.5">
           <button onclick="addDayRecipe('weekly::${todayDayKey}', '${r.id}')" title="Add to ${todayDayKey} (Tonight) & Grocery List" class="text-[11px] font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-lg transition">
