@@ -3390,40 +3390,45 @@ Return ONLY valid JSON with this exact structure:
         ? `Menu / Event: ${title}\nPlanned Dishes:\n${dishes.map((d, i) => `${i + 1}. ${d}`).join("\n")}`
         : `Recipe: ${title}\nKey Ingredients: ${ingredients.slice(0, 12).join(", ")}`;
 
+      const skipWine = /\bno\s+wine\b|\bskip\s+wine\b|\bwithout\s+wine\b/i.test(barPrefs);
+      const skipBeer = /\bno\s+beer\b|\bskip\s+beer\b|\bwithout\s+beer\b/i.test(barPrefs);
+      const skipCocktail = /\bno\s+cocktails?\b|\bskip\s+cocktails?\b|\bwithout\s+cocktails?\b/i.test(barPrefs);
+      const skipMocktail = /\bno\s+mocktails?\b|\bskip\s+mocktails?\b|\bwithout\s+mocktails?\b|\bno\s+zero[- ]?proof\b/i.test(barPrefs);
+
       const prompt = `You are a friendly, practical sommelier, cicerone (beer expert), and home bartender recommending approachable drink pairings for a home cook.
 
 ${contextText}
 
 Household Dietary Rules (respect gluten-free / dairy-free if enabled!):
 - ${dietaryText}
-${barPrefs ? `\nHousehold Drink Preferences & Dislikes (STRICTLY FOLLOW THESE!):\n- ${barPrefs}\n` : ""}
-Provide 4 crowd-pleasing, easy-to-find pairings:
-1. A Wine Pairing (specific varietal/style and why it pairs well)
-2. A Beer Pairing (specific beer style & approachable example—strictly honoring any beer likes/dislikes above, e.g., lagers/pilsners/amber ales if they dislike IPAs!)
-3. A Signature Cocktail (name, 3–4 simple bar ingredients with amounts, and 1-sentence mixing step)
-4. A Zero-Proof Mocktail (festive, non-alcoholic option for anyone not drinking)
+${barPrefs ? `\nHousehold Drink Preferences & Dislikes (STRICTLY FOLLOW THESE! Never recommend any style, spirit, or category the user said "no", "not", or "do not prefer" to!):\n- ${barPrefs}\n` : ""}
+Provide crowd-pleasing, easy-to-find pairings for the requested categories (set any skipped category to null):
+${skipWine ? "1. Wine Pairing: SKIP (return null)" : "1. A Wine Pairing (specific varietal/style and why it pairs well)"}
+${skipBeer ? "2. Beer Pairing: SKIP (return null)" : "2. A Beer Pairing (specific beer style & approachable example—strictly honoring any beer likes/dislikes above)"}
+${skipCocktail ? "3. Signature Cocktail: SKIP (return null)" : "3. A Signature Cocktail (name, 3–4 simple bar ingredients with amounts, and 1-sentence mixing step—strictly honoring preferred spirits like whiskey/vodka/etc.)"}
+${skipMocktail ? "4. Zero-Proof Mocktail: SKIP (return null)" : "4. A Zero-Proof Mocktail (festive, non-alcoholic option for anyone not drinking)"}
 
 Return ONLY valid JSON with this exact structure:
 {
   "heading": "Drink Pairings for ${title}",
-  "wine": {
+  "wine": ${skipWine ? "null" : `{
     "name": "e.g., Crisp Sauvignon Blanc or Pinot Noir",
     "why": "One concise sentence on why it complements the flavors."
-  },
-  "beer": {
-    "name": "e.g., Crisp Vienna Lager or Czech Pilsner (e.g., Samuel Adams Boston Lager or Pilsner Urquell)",
+  }`},
+  "beer": ${skipBeer ? "null" : `{
+    "name": "e.g., Crisp Vienna Lager or Amber Lager (e.g., Samuel Adams Boston Lager or Modelo Negra)",
     "why": "One concise sentence on why it complements the flavors."
-  },
-  "cocktail": {
+  }`},
+  "cocktail": ${skipCocktail ? "null" : `{
     "name": "e.g., Rosemary Cranberry Spritz",
     "ingredients": "e.g., 2 oz vodka, 2 oz cranberry juice, 1/2 oz lime, splash club soda",
     "howToMake": "One concise mixing sentence."
-  },
-  "mocktail": {
+  }`},
+  "mocktail": ${skipMocktail ? "null" : `{
     "name": "e.g., Sparkling Pomegranate Ginger Fizz",
     "ingredients": "e.g., 3 oz ginger beer, 2 oz pomegranate juice, fresh lime wedge",
     "howToMake": "One concise mixing sentence."
-  }
+  }`}
 }`;
 
       const parsed = await callGeminiJson([{ text: prompt }], 0.4, { preferFast: true, timeoutMs: 20000 });
@@ -3432,10 +3437,10 @@ Return ONLY valid JSON with this exact structure:
         ok: true,
         pairing: {
           heading: String(parsed?.heading || `Drink Pairings for ${title}`),
-          wine: parsed?.wine || null,
-          beer: parsed?.beer || null,
-          cocktail: parsed?.cocktail || null,
-          mocktail: parsed?.mocktail || null
+          wine: skipWine ? null : (parsed?.wine || null),
+          beer: skipBeer ? null : (parsed?.beer || null),
+          cocktail: skipCocktail ? null : (parsed?.cocktail || null),
+          mocktail: skipMocktail ? null : (parsed?.mocktail || null)
         }
       }));
     } catch (err) {

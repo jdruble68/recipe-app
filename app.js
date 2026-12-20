@@ -917,6 +917,8 @@ function savePairedDrinkToRecipeBox(kind) {
 function renderDrinkPairingCardHtml(pairing) {
   if (!pairing) return "";
   const activeProf = getActiveProfile();
+  const cardCount = [pairing.wine, pairing.beer, pairing.cocktail, pairing.mocktail].filter(Boolean).length;
+  const gridColsClass = cardCount <= 1 ? "grid-cols-1" : cardCount === 2 ? "grid-cols-1 md:grid-cols-2" : cardCount === 3 ? "grid-cols-1 md:grid-cols-3" : "grid-cols-1 md:grid-cols-2 xl:grid-cols-4";
   return `
     <div class="drink-pairing-card bg-gradient-to-br from-rose-50/90 via-white to-amber-50/60 rounded-2xl border-2 border-rose-300/80 p-4 mb-4 shadow-sm">
       <div class="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-rose-200/70">
@@ -930,7 +932,7 @@ function renderDrinkPairingCardHtml(pairing) {
           <button type="button" onclick="clearDrinkPairing()" class="text-xs font-bold text-stone-400 hover:text-red-600 px-1.5 py-0.5">✕ Close</button>
         </div>
       </div>
-      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 mt-3 text-xs">
+      <div class="grid ${gridColsClass} gap-3 mt-3 text-xs">
         ${pairing.wine ? `
           <div class="bg-white rounded-xl border border-rose-200/70 p-3">
             <div class="font-extrabold text-rose-900 mb-1">🍷 Wine Pairing</div>
