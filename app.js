@@ -6696,6 +6696,11 @@ function renderOnlineSearchView() {
             <button type="button" onclick="handleAskGeminiForRecipes('')" ${state.isAskingGemini ? "disabled" : ""} class="text-[11px] bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/40 px-2.5 py-1 rounded-full font-extrabold transition">
               ✨ Suggest Based on Current Plan
             </button>
+            ${isBarEnabled() ? `
+              <button type="button" onclick="const bp=(getActiveProfile().barPrefs||''); const q=/no\s+mocktails?/i.test(bp)?'crowd-pleasing craft cocktails':'crowd-pleasing cocktails and drinks'; handleAskGeminiForRecipes(q + (bp ? ' (' + bp + ')' : ''));" ${state.isAskingGemini ? "disabled" : ""} class="text-[11px] bg-rose-900 hover:bg-rose-800 text-white border border-rose-500/40 px-2.5 py-1 rounded-full font-extrabold transition">
+                ✨🍸 Gemini Cocktail Ideas
+              </button>
+            ` : ""}
             <span class="text-[11px] text-stone-400">•</span>
             ${getActiveQuickSearches().map((tag, idx) => `
               <button type="button" onclick="runQuickSearchByIndex(${idx})" class="text-[11px] bg-slate-50 hover:bg-[#fdf4f0] border border-slate-200 text-stone-700 px-2 py-0.5 rounded-full font-semibold transition">${escapeHtml(tag)}</button>
@@ -6959,7 +6964,6 @@ function renderConverterAndLibraryView() {
             return `<button onclick="state.recipeFilter='${pKey}'; state.sourceFilter='all'; state.categoryFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${isActive ? 'bg-[#33415C] text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${escapeHtml(pill)}</button>`;
           }).join("")}
           ${holidayCount > 0 ? `<button type="button" onclick="switchPlanBoard('christmas'); switchTab('planner');" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 transition">📋 Open Christmas Plan →</button>` : ""}
-          ${isBarEnabled() ? `<button type="button" onclick="switchTab('search'); setTimeout(() => handleAskGeminiForRecipes('crowd-pleasing cocktails and mocktails' + (getActiveProfile().barPrefs ? ' (' + getActiveProfile().barPrefs + ')' : '')), 80);" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-rose-900 hover:bg-rose-800 text-white border border-rose-500/40 transition">✨🍸 Gemini Cocktail Ideas</button>` : ""}
         </div>
 
         <div class="w-full pt-3 border-t border-stone-100 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
