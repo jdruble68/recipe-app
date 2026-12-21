@@ -2386,7 +2386,7 @@ const server = http.createServer(async (req, res) => {
 
   // Digital Asset Links (required for Android Trusted Web Activity / Google Play Store full-screen verification)
   if (parsedUrl.pathname === "/.well-known/assetlinks.json" && req.method === "GET") {
-    const pkgName = String(process.env.ANDROID_PACKAGE_NAME || "app.railway.familytable.twa").trim();
+    const pkgName = String(process.env.ANDROID_PACKAGE_NAME || "com.jsdrapps.familytable").trim();
     const defaultPrint = "2D:4D:D8:A1:53:D9:A0:7A:07:C4:23:98:48:79:10:3D:BD:D9:D8:59:02:0A:31:C5:42:A5:AF:3D:A5:8A:92:31";
     const rawPrints = String(process.env.ANDROID_SHA256_FINGERPRINTS || defaultPrint)
       .split(",")
