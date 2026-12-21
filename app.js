@@ -67,6 +67,7 @@ function ensurePlanBoardsInitialized(targetState = state) {
   if (!targetState.dishAssignees || typeof targetState.dishAssignees !== "object") {
     targetState.dishAssignees = {};
   }
+  const cleanText = v => String(v || "").replace(/\uFFFD+/g, "").replace(/\s{2,}/g, " ").trim();
   const defaults = createDefaultPlanBoards();
   if (!targetState.planBoards || typeof targetState.planBoards !== "object") {
     targetState.planBoards = defaults;
@@ -86,6 +87,28 @@ function ensurePlanBoardsInitialized(targetState = state) {
           checkedHelpers: targetState.planBoards[k].checkedHelpers || {},
           dishAssignees: targetState.planBoards[k].dishAssignees || {}
         };
+      }
+    });
+    // Sanitize any corrupted replacement characters () in saved board names/emojis/slot keys
+    Object.values(targetState.planBoards).forEach(b => {
+      if (!b || typeof b !== "object") return;
+      if (b.name && /\uFFFD/.test(b.name)) b.name = cleanText(b.name);
+      if (b.emoji && /\uFFFD/.test(b.emoji)) b.emoji = cleanText(b.emoji) || "🎉";
+      if (Array.isArray(b.slots)) {
+        b.slots.forEach(slot => {
+          if (!slot || !slot.key || !/\uFFFD/.test(slot.key)) return;
+          const oldKey = slot.key;
+          const newKey = cleanText(oldKey) || "Dinner";
+          slot.key = newKey;
+          if (b.plan && Object.prototype.hasOwnProperty.call(b.plan, oldKey)) {
+            b.plan[newKey] = b.plan[oldKey];
+            delete b.plan[oldKey];
+          }
+          if (b.dishAssignees && Object.prototype.hasOwnProperty.call(b.dishAssignees, oldKey)) {
+            b.dishAssignees[newKey] = b.dishAssignees[oldKey];
+            delete b.dishAssignees[oldKey];
+          }
+        });
       }
     });
   }
