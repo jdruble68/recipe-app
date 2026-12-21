@@ -785,20 +785,51 @@ function getActiveProfile() {
 
 function getActiveDietary() {
   const base = (getActiveProfile() && getActiveProfile().dietary) || DEFAULT_DAWN_PROFILE.dietary;
-  const overrides = (state && state.familyPrefs && state.familyPrefs.dietaryOverrides) || {};
-  return { ...base, ...overrides };
+  return { ...base };
+}
+
+function getDisplayAisleName(aisleName) {
+  if (aisleName === "Dairy & Plant Alternatives" && !getActiveDietary().dairyFree) {
+    return "Dairy & Eggs";
+  }
+  return aisleName;
+}
+
+function getActiveDietaryBadgeText() {
+  const d = getActiveDietary();
+  const parts = [];
+  if (d.glutenFree && d.dairyFree) parts.push("GF/DF");
+  else {
+    if (d.glutenFree) parts.push("GF");
+    if (d.dairyFree) parts.push("DF");
+  }
+  if (d.noSourCream) parts.push("No Sour Cream");
+  if (d.vegetarian) parts.push("Vegetarian");
+  if (d.nutFree) parts.push("Nut-Free");
+  if (d.lowCarb) parts.push("Low-Carb");
+  return parts.join(" • ");
 }
 
 function toggleDietaryRule(ruleKey) {
   const current = getActiveDietary();
   const nextVal = !current[ruleKey];
-  if (!state.familyPrefs) state.familyPrefs = {};
-  if (!state.familyPrefs.dietaryOverrides) state.familyPrefs.dietaryOverrides = {};
-  state.familyPrefs.dietaryOverrides[ruleKey] = nextVal;
 
   const profile = getActiveProfile();
-  if (profile && profile.dietary) {
+  if (profile) {
+    if (!profile.dietary) profile.dietary = {};
     profile.dietary[ruleKey] = nextVal;
+    // Persist the updated dietary rule to the profile on the server
+    fetch(`${API_BASE}/api/profiles`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Pin": profileStore.adminPin || ""
+      },
+      body: JSON.stringify({ adminPin: profileStore.adminPin || "", profile })
+    }).catch(() => {});
+  }
+  if (state.familyPrefs && state.familyPrefs.dietaryOverrides) {
+    state.familyPrefs.dietaryOverrides = {};
   }
 
   reEvaluateAllRecipeSwaps();
@@ -2727,6 +2758,12 @@ function unswapLegacyIngredientText(itemStr, amountStr) {
     .replace(/Plant-based butter \(Country Crock Plant Butter( sticks)?\)/gi, "Butter")
     .replace(/Country Crock Plant Butter \(or Olive Oil\)/gi, "Butter")
     .replace(/Country Crock Plant Butter(?:\s*\([^)]*\))?/gi, "Butter")
+    .replace(/\bMelted dairy[- ]free butter or salted butter\b/gi, "Melted salted butter")
+    .replace(/\bDairy[- ]free unsalted butter substitute\b/gi, "Unsalted butter")
+    .replace(/\bDairy[- ]free butter substitute\b/gi, "Butter")
+    .replace(/\bDairy[- ]free (unsalted |salted )?butter\b/gi, "$1Butter")
+    .replace(/\bDairy[- ]free (whole |skim )?milk\b/gi, "$1Milk")
+    .replace(/\bDairy[- ]free heavy cream\b/gi, "Heavy cream")
     .replace(/\bPlant[- ]based butter\b/gi, "Butter")
     .replace(/\bPlant butter\b/gi, "Butter")
     .replace(/Unsweetened Plain Oat Milk \+ 1 tsp Cornstarch/gi, "Heavy Cream")
@@ -2801,10 +2838,23 @@ function applyDietarySwapsToIngredient(ingObj, recipeTitle = "") {
 
   let origItem = ingObj.originalItem;
   let origAmount = ingObj.originalAmount;
+  const d = getActiveDietary();
   if (!origItem) {
     const recovered = unswapLegacyIngredientText(ingObj.item, ingObj.amount);
     origItem = recovered.item;
     origAmount = recovered.amount;
+  } else {
+    // Also clean legacy swaps baked into originalItem during earlier imports when Dairy-Free/Gluten-Free are now OFF
+    if (!d.dairyFree && /dairy[- ]free|plant[- ]based butter|plant butter|country crock plant|violife|miyoko|unsweetened plain oat milk/i.test(origItem)) {
+      const cleaned = unswapLegacyIngredientText(origItem, origAmount);
+      origItem = cleaned.item;
+      origAmount = cleaned.amount;
+    }
+    if (!d.glutenFree && /gluten[- ]free|bob's red mill|barilla gf|jovial gf|san-j|snyder's gluten/i.test(origItem)) {
+      const cleaned = unswapLegacyIngredientText(origItem, origAmount);
+      origItem = cleaned.item;
+      origAmount = cleaned.amount;
+    }
   }
 
   // Repair bare "1" amounts on summary/carousel imports so Dawn always sees real measurements
@@ -2821,7 +2871,6 @@ function applyDietarySwapsToIngredient(ingObj, recipeTitle = "") {
   let line = origItem;
   let appliedNotes = [];
   let wasSwapped = false;
-  const d = getActiveDietary();
 
   const swapRules = [];
   if (d.dairyFree) {
@@ -5053,7 +5102,7 @@ function printGroceryList() {
     });
     if (nonPantryItems.length > 0) {
       totalItems += nonPantryItems.length;
-      sections.push({ title: groupName, items: nonPantryItems });
+      sections.push({ title: viewMode === "store" ? groupName : getDisplayAisleName(groupName), items: nonPantryItems });
     }
   });
 
@@ -5293,7 +5342,11 @@ function buildGroceryGroups() {
     });
   });
 
+  const activeDietary = getActiveDietary();
   state.customGroceries.forEach(cg => {
+    if (!activeDietary.dairyFree && cg.id === "c1" && /country crock plant|df\/gf staple/i.test(`${cg.item || ""} ${cg.note || ""}`)) {
+      return;
+    }
     const aisle = cg.aisle || "Pantry & Baking";
     findOrAddItem(
       aisle,
@@ -5978,7 +6031,7 @@ function renderPlannerView() {
         <div class="flex flex-wrap items-center gap-3 text-xs text-stone-500 mt-1 mb-2.5">
           <span>🔪 Prep: <strong class="text-stone-700">${recipe.prepTime}</strong></span>
           <span>🔥 Cook: <strong class="text-stone-700">${recipe.cookTime}</strong></span>
-          <span class="text-emerald-700 font-semibold">✓ GF/DF • No Sour Cream</span>
+          ${getActiveDietaryBadgeText() ? `<span class="text-emerald-700 font-semibold">✓ ${escapeHtml(getActiveDietaryBadgeText())}</span>` : ""}
         </div>
 
         <div class="space-y-2 mt-1.5">
@@ -6345,7 +6398,7 @@ function renderGroceryView() {
         <div class="print-grocery-card-header flex items-center justify-between gap-2 bg-slate-50/90 -mx-5 -mt-5 px-5 py-3 mb-3 rounded-t-xl border-b border-slate-200">
           <h3 class="font-bold text-[#33415C] text-base flex items-center gap-2">
             <span class="no-print w-2.5 h-2.5 rounded-full bg-[#B85028]"></span>
-            ${viewMode === "store" ? `🏪 ${groupName}` : groupName}
+            ${viewMode === "store" ? `🏪 ${groupName}` : getDisplayAisleName(groupName)}
           </h3>
           <div class="no-print flex items-center gap-1.5">
             ${viewMode === "store" ? `<button onclick="copyStoreListToClipboard('${groupName.replace(/'/g, "\\'")}')" class="text-[11px] font-bold bg-[#fdf4f0] border border-[#B85028]/30 hover:bg-slate-200 text-[#33415C] px-2 py-0.5 rounded-full">📋 Copy</button>` : ""}
@@ -6490,7 +6543,7 @@ function renderGroceryView() {
                 <option value="Produce">Produce</option>
                 <option value="Meat & Poultry">Meat & Poultry</option>
                 <option value="Seafood">Seafood</option>
-                <option value="Dairy & Plant Alternatives">Dairy & Plant Alts</option>
+                <option value="Dairy & Plant Alternatives">${getDisplayAisleName("Dairy & Plant Alternatives")}</option>
                 <option value="Pantry & Baking">Pantry & Baking</option>
                 <option value="Grains & Pasta">Grains & Pasta</option>
                 <option value="Canned Goods">Canned Goods</option>
@@ -9497,7 +9550,7 @@ function renderModal() {
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-5">
           <div>
-            <h3 class="font-bold text-stone-900 text-sm uppercase tracking-wider mb-2.5">🥕 Ingredients (100% GF/DF)</h3>
+            <h3 class="font-bold text-stone-900 text-sm uppercase tracking-wider mb-2.5">🥕 Ingredients${getActiveDietary().glutenFree || getActiveDietary().dairyFree ? ` (${[getActiveDietary().glutenFree ? "GF" : "", getActiveDietary().dairyFree ? "DF" : ""].filter(Boolean).join("/")})` : ""}</h3>
             <ul class="space-y-2 text-sm">
               ${r.ingredients.map(i => {
                 if (i.isGraceSwap) {
