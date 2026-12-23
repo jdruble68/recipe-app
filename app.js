@@ -579,10 +579,19 @@ function createNewPlanBoard() {
   ensurePlanBoardsInitialized();
   const rawName = prompt(
     "Name your new Menu Board (e.g., New Year's Hosting, Easter Dinner, Beach Vacation, Thanksgiving):",
-    "New Year's Hosting"
+    ""
   );
   if (!rawName || !rawName.trim()) return;
   const name = rawName.trim();
+  const existing = Object.values(state.planBoards || {}).find(
+    b => b && String(b.name || "").trim().toLowerCase() === name.toLowerCase()
+  );
+  if (existing) {
+    state.activePlanBoardId = existing.id;
+    renderApp();
+    showToast(`📋 "${existing.name}" already exists — switched to it instead of duplicating!`);
+    return;
+  }
   const id = "board-" + Date.now().toString(36);
   const useHolidaySlots = confirm(
     `How should "${name}" be organized?\n\nClick OK for Holiday / Multi-Day Event Slots (Make-Ahead, Eve, Main Dinner, Sides, Desserts)\nClick Cancel for Standard 7-Day Week (Sunday–Saturday)`
