@@ -9692,26 +9692,33 @@ function renderHeaderForProfile() {
 
   const controlsEl = document.getElementById("header-profile-controls");
   if (controlsEl) {
+    const userInitials = (() => {
+      const raw = String(authStore.user?.name || "").trim();
+      if (!raw) return "ME";
+      const parts = raw.split(/\s+/).filter(Boolean);
+      if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+      return raw.slice(0, 2).toUpperCase();
+    })();
     const authBtn = authStore.user
-      ? `<button onclick="openAuthModal()" title="Account & Household Invites" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 transition">👤 ${authStore.user.name}</button>`
-      : `<button onclick="openAuthModal('login')" title="Sign In or Join with Invite Code" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 transition">👤 Sign In</button>`;
+      ? `<button onclick="openAuthModal()" title="Account & Household Invites (${escapeHtml(authStore.user.name)})" class="text-[11px] font-bold px-2 sm:px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 transition whitespace-nowrap">👤 <span class="sm:hidden">${escapeHtml(userInitials)}</span><span class="hidden sm:inline">${escapeHtml(authStore.user.name)}</span></button>`
+      : `<button onclick="openAuthModal('login')" title="Sign In or Join with Invite Code" class="text-[11px] font-bold px-2 sm:px-2.5 py-1 rounded-full bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 transition whitespace-nowrap">👤 <span class="hidden sm:inline">Sign In</span></button>`;
 
-    const darkBtn = `<button type="button" onclick="toggleDarkMode()" title="${isDarkMode() ? "Switch to Light Mode" : "Switch to Dark Mode"}" class="text-[11px] font-bold px-2.5 py-1 rounded-full border transition ${isDarkMode() ? "bg-amber-400/20 border-amber-400/50 text-amber-200 hover:bg-amber-400/30" : "bg-stone-100 hover:bg-stone-200 text-stone-700 border-stone-300"}">${isDarkMode() ? "☀️ Light" : "🌙 Dark"}</button>`;
+    const darkBtn = `<button type="button" onclick="toggleDarkMode()" title="${isDarkMode() ? "Switch to Light Mode" : "Switch to Dark Mode"}" class="text-[11px] font-bold px-2 sm:px-2.5 py-1 rounded-full border transition whitespace-nowrap ${isDarkMode() ? "bg-amber-400/20 border-amber-400/50 text-amber-200 hover:bg-amber-400/30" : "bg-stone-100 hover:bg-stone-200 text-stone-700 border-stone-300"}">${isDarkMode() ? `☀️<span class="hidden sm:inline"> Light</span>` : `🌙<span class="hidden sm:inline"> Dark</span>`}</button>`;
 
     if (profileStore.hasPin && !profileStore.isAdminUnlocked) {
       const hasMultiHouseholds = profileStore.profiles.length > 1;
       const switcherHtml = hasMultiHouseholds
-        ? `<select onchange="switchProfile(this.value)" title="Switch Household" class="text-xs font-bold rounded-full border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-stone-700 cursor-pointer">${profileStore.profiles.map(p => `<option value="${p.id}" ${p.id === profile.id ? "selected" : ""}>${isImageAvatar(p.emoji) || p.id === "dawn" ? "👩🏻‍🦱" : (p.emoji || "🍽️")} ${p.name}</option>`).join("")}</select>`
+        ? `<select onchange="switchProfile(this.value)" title="Switch Household" class="text-xs font-bold rounded-full border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2 sm:px-2.5 py-1 text-stone-700 cursor-pointer max-w-[110px] sm:max-w-none">${profileStore.profiles.map(p => `<option value="${p.id}" ${p.id === profile.id ? "selected" : ""}>${isImageAvatar(p.emoji) || p.id === "dawn" ? "👩🏻‍🦱" : (p.emoji || "🍽️")} ${p.name}</option>`).join("")}</select>`
         : "";
       controlsEl.innerHTML = `
         ${switcherHtml}
         ${authBtn}
         ${darkBtn}
-        <button onclick="openOnboardingTour(0)" title="Quick App Tour & Feature Guide" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 transition">
-          ❓ Guide
+        <button onclick="openOnboardingTour(0)" title="Quick App Tour & Feature Guide" class="text-[11px] font-bold px-2 sm:px-2.5 py-1 rounded-full bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 transition whitespace-nowrap">
+          ❓<span class="hidden sm:inline"> Guide</span>
         </button>
-        <button onclick="openProfileManager(${authStore.user ? `'${profile.id}'` : ""})" title="${authStore.user ? "Household Settings & Dietary Rules" : "Admin Login"}" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-[#33415C] border border-slate-300 transition">
-          ${authStore.user ? "⚙️ My Household" : "🔒 Admin"}
+        <button onclick="openProfileManager(${authStore.user ? `'${profile.id}'` : ""})" title="${authStore.user ? "Household Settings & Dietary Rules" : "Admin Login"}" class="text-[11px] font-bold px-2 sm:px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-[#33415C] border border-slate-300 transition whitespace-nowrap">
+          ${authStore.user ? `⚙️<span class="hidden sm:inline"> My Household</span>` : `🔒<span class="hidden sm:inline"> Admin</span>`}
         </button>
       `;
     } else {
@@ -9719,16 +9726,16 @@ function renderHeaderForProfile() {
         `<option value="${p.id}" ${p.id === profile.id ? "selected" : ""}>${isImageAvatar(p.emoji) || p.id === "dawn" ? "👩🏻‍🦱" : (p.emoji || "🍽️")} ${p.name}</option>`
       ).join("");
       controlsEl.innerHTML = `
-        <select onchange="switchProfile(this.value)" title="Switch Household Profile" class="text-xs font-bold rounded-full border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2.5 py-1 text-stone-700 cursor-pointer">
+        <select onchange="switchProfile(this.value)" title="Switch Household Profile" class="text-xs font-bold rounded-full border border-stone-300 bg-stone-50 hover:bg-stone-100 px-2 sm:px-2.5 py-1 text-stone-700 cursor-pointer max-w-[110px] sm:max-w-none">
           ${optionsHtml}
         </select>
         ${authBtn}
         ${darkBtn}
-        <button onclick="openOnboardingTour(0)" title="Quick App Tour & Feature Guide" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 transition">
-          ❓ Guide
+        <button onclick="openOnboardingTour(0)" title="Quick App Tour & Feature Guide" class="text-[11px] font-bold px-2 sm:px-2.5 py-1 rounded-full bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 transition whitespace-nowrap">
+          ❓<span class="hidden sm:inline"> Guide</span>
         </button>
-        <button onclick="openProfileManager()" title="Manage Profiles & Dietary Rules" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#33415C] hover:bg-[#B85028] text-white transition">
-          ⚙️ Profiles
+        <button onclick="openProfileManager()" title="Manage Profiles & Dietary Rules" class="text-[11px] font-bold px-2 sm:px-2.5 py-1 rounded-full bg-[#33415C] hover:bg-[#B85028] text-white transition whitespace-nowrap">
+          ⚙️<span class="hidden sm:inline"> Profiles</span>
         </button>
       `;
     }
