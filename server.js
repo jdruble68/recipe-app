@@ -2387,7 +2387,7 @@ const server = http.createServer(async (req, res) => {
   // Digital Asset Links (required for Android Trusted Web Activity / Google Play Store full-screen verification)
   if (parsedUrl.pathname === "/.well-known/assetlinks.json" && req.method === "GET") {
     const pkgName = String(process.env.ANDROID_PACKAGE_NAME || "com.jsdrapps.familytable").trim();
-    const defaultPrint = "B2:BD:70:BB:17:F4:2D:13:9E:2C:0C:92:1A:39:1E:81:4D:FD:3C:52:3B:4C:89:78:AE:8E:E4:BA:2D:78:EE:61,2D:4D:D8:A1:53:D9:A0:7A:07:C4:23:98:48:79:10:3D:BD:D9:D8:59:02:0A:31:C5:42:A5:AF:3D:A5:8A:92:31";
+    const defaultPrint = "B2:BD:70:BB:17:F4:2D:13:9E:2C:0C:92:1A:39:1E:81:4D:FD:3C:52:3B:4C:89:78:AE:8E:E4:BA:2D:78:EE:61,2D:4D:D8:A1:53:D9:A0:7A:07:C4:23:98:48:79:10:3D:BD:D9:D8:59:02:0A:31:C5:42:A5:AF:3D:A5:8A:92:31,5E:B8:51:50:0E:65:73:A3:A0:09:BE:7F:41:81:E4:77:53:84:6B:8B:FB:1B:40:8F:87:DC:D8:93:C2:04:14:2F";
     const rawPrints = String(process.env.ANDROID_SHA256_FINGERPRINTS || defaultPrint)
       .split(",")
       .map(s => s.trim())
