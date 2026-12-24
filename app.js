@@ -421,7 +421,16 @@ function shopCalendarDateRange(fromIso, toIso, openGrocery = true) {
   showToast(`🛒 Grocery List updated for ${formatShortDateLabel(f)} – ${formatShortDateLabel(t)}!`);
 }
 
-function getAllPlanBoardsList() {
+function getHiddenPlanBoardIds(profile = getActiveProfile()) {
+  return (profile && Array.isArray(profile.hiddenPlanBoards)) ? profile.hiddenPlanBoards : [];
+}
+
+function isPlanBoardHidden(boardId, profile = getActiveProfile()) {
+  if (!boardId || boardId === "weekly" || boardId === "next-week" || boardId === "calendar-range") return false;
+  return getHiddenPlanBoardIds(profile).includes(boardId);
+}
+
+function getAllPlanBoardsList(includeHidden = false) {
   ensurePlanBoardsInitialized();
   const weeklyBoard = {
     id: "weekly",
@@ -430,7 +439,8 @@ function getAllPlanBoardsList() {
     isHolidayBoard: false,
     slots: DAYS_OF_WEEK
   };
-  const others = Object.values(state.planBoards || {});
+  const hiddenSet = new Set(includeHidden ? [] : getHiddenPlanBoardIds());
+  const others = Object.values(state.planBoards || {}).filter(b => b && !hiddenSet.has(b.id));
   const list = [weeklyBoard, ...others];
   if (state.calendarShopRange && state.calendarShopRange.from && state.calendarShopRange.to) {
     list.push({
@@ -446,6 +456,9 @@ function getAllPlanBoardsList() {
 
 function getActivePlanBoard() {
   ensurePlanBoardsInitialized();
+  if (isPlanBoardHidden(state.activePlanBoardId)) {
+    state.activePlanBoardId = "weekly";
+  }
   if (state.activePlanBoardId === "calendar-range") {
     const r = state.calendarShopRange || getWeekRangeForIsoDate(state.calendarSelectedDate || toIsoDateStr(new Date()));
     return {
@@ -2559,6 +2572,16 @@ async function saveProfileFromForm(e) {
         .filter(Boolean),
       enableGraceSwap: form.profileEnableGraceSwap ? Boolean(form.profileEnableGraceSwap.checked) : true,
       enableFamilyHelperPrep: Boolean(form.profileEnableFamilyHelperPrep && form.profileEnableFamilyHelperPrep.checked),
+      hiddenPlanBoards: (() => {
+        const boxes = form.querySelectorAll('input[name="profileSeasonalBoard"]');
+        if (!boxes || !boxes.length) {
+          const curProf = profileStore.profiles.find(p => p.id === (form.profileId.value.trim() || name));
+          return Array.isArray(curProf?.hiddenPlanBoards) ? curProf.hiddenPlanBoards : [];
+        }
+        const hidden = [];
+        boxes.forEach(cb => { if (!cb.checked && cb.value) hidden.push(cb.value); });
+        return hidden;
+      })(),
       enableBar: Boolean(form.profileEnableBar && form.profileEnableBar.checked),
       barPrefs: form.profileBarPrefs ? form.profileBarPrefs.value.trim() : "",
       dietary: {
@@ -6166,8 +6189,8 @@ function renderPlannerView() {
     `;
   }).join("");
 
-  // Collapsible Holiday Shortlist / Contenders Tray (shown on Holiday Boards or when recipes are tagged 🎄 Holiday)
-  const showShortlistTray = isHolidayBoard || holidayRecipes.length > 0;
+  // Collapsible Holiday Shortlist / Contenders Tray (shown on Holiday Boards or when Christmas Plan is active & recipes are tagged 🎄 Holiday)
+  const showShortlistTray = isHolidayBoard || (!isPlanBoardHidden("christmas") && holidayRecipes.length > 0);
   const shortlistTrayHtml = showShortlistTray ? `
     <div class="bg-gradient-to-r from-emerald-950 via-emerald-900 to-[#33415C] text-white rounded-2xl p-4 mb-4 shadow-sm border border-emerald-700/60">
       <div class="flex flex-wrap items-center justify-between gap-2">
@@ -7097,7 +7120,7 @@ function renderConverterAndLibraryView() {
             const isActive = state.recipeFilter === pKey;
             return `<button onclick="state.recipeFilter='${pKey}'; state.sourceFilter='all'; state.categoryFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${isActive ? 'bg-[#33415C] text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${escapeHtml(pill)}</button>`;
           }).join("")}
-          ${holidayCount > 0 ? `<button type="button" onclick="switchPlanBoard('christmas'); switchTab('planner');" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 transition">📋 Open Christmas Plan →</button>` : ""}
+          ${!isPlanBoardHidden("christmas") && holidayCount > 0 ? `<button type="button" onclick="switchPlanBoard('christmas'); switchTab('planner');" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 transition">📋 Open Christmas Plan →</button>` : ""}
         </div>
 
         <div class="w-full pt-3 border-t border-stone-100 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
@@ -8372,6 +8395,26 @@ function renderProfileManagerModal() {
         </div>
         <input name="profileGraceSwapItems" value="${(getProfileGraceSwapList(editing.id ? editing : { id: "new", graceSwapItems: editing.graceSwapItems }).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🍗 Chicken Breast Tenders (1/2 lb), 🥩 Sirloin Steak Bites (1/2 lb), 🍗 Rotisserie Chicken (2 cups), 🥡 Makes Own / Leftovers" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white transition ${editing.enableGraceSwap === false ? "opacity-50" : ""}" />
       </div>
+      ${(() => {
+        const seasonalBoards = (!isNew && editing.id === active.id)
+          ? Object.values(state.planBoards || {}).filter(b => b && b.id !== "next-week")
+          : [{ id: "christmas", name: "Christmas Plan", emoji: "🎄" }];
+        const hiddenIds = new Set(Array.isArray(editing.hiddenPlanBoards) ? editing.hiddenPlanBoards : []);
+        if (!seasonalBoards.length) return "";
+        return `
+          <div>
+            <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1.5">📋 Active Seasonal &amp; Event Menu Boards <span class="font-normal normal-case text-stone-500">(Uncheck to hide off-season boards without deleting saved dishes)</span></label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-semibold text-stone-800">
+              ${seasonalBoards.map(b => `
+                <label class="flex items-center gap-2 bg-white p-2.5 rounded-xl border border-stone-200 cursor-pointer">
+                  <input type="checkbox" name="profileSeasonalBoard" value="${escapeHtml(b.id)}" ${!hiddenIds.has(b.id) ? "checked" : ""} />
+                  <span class="truncate">${escapeHtml(b.emoji || "🎉")} ${escapeHtml(b.name)}</span>
+                </label>
+              `).join("")}
+            </div>
+          </div>
+        `;
+      })()}
       ${profileStore.hasPin && !authStore.user && !profileStore.isAdminUnlocked ? `
         <div>
           <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Admin PIN (required to save)</label>

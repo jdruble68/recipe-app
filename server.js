@@ -2971,6 +2971,9 @@ document.getElementById("delForm").addEventListener("submit", async e => {
           enableRecipeFilterPills: incoming.enableRecipeFilterPills !== undefined ? Boolean(incoming.enableRecipeFilterPills) : (existingProfile?.enableRecipeFilterPills !== false),
           enableGraceSwap: incoming.enableGraceSwap !== undefined ? Boolean(incoming.enableGraceSwap) : (existingProfile?.enableGraceSwap !== false),
           enableFamilyHelperPrep: incoming.enableFamilyHelperPrep !== undefined ? Boolean(incoming.enableFamilyHelperPrep) : Boolean(existingProfile?.enableFamilyHelperPrep),
+          hiddenPlanBoards: Array.isArray(incoming.hiddenPlanBoards)
+            ? incoming.hiddenPlanBoards.map(s => String(s).trim()).filter(Boolean)
+            : (Array.isArray(existingProfile?.hiddenPlanBoards) ? existingProfile.hiddenPlanBoards : []),
           enableBar: Boolean(incoming.enableBar !== undefined ? incoming.enableBar : existingProfile?.enableBar),
           barPrefs: String(incoming.barPrefs !== undefined ? incoming.barPrefs : (existingProfile?.barPrefs || "")).trim(),
           isDefault: id === "dawn"
