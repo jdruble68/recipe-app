@@ -682,6 +682,14 @@ function addCustomSlotToActiveBoard() {
 function deleteCustomBoardById(boardId) {
   ensurePlanBoardsInitialized();
   if (!boardId || boardId === "weekly" || boardId === "christmas" || boardId === "next-week") return;
+  if (boardId === "calendar-range") {
+    state.calendarShopRange = null;
+    if (state.activePlanBoardId === "calendar-range") state.activePlanBoardId = "weekly";
+    saveState();
+    renderApp();
+    showToast("📆 Closed Calendar date-range view.");
+    return;
+  }
   const b = state.planBoards && state.planBoards[boardId];
   if (!b) return;
   if (!confirm(`Delete custom board "${b.name}"? (Your saved recipes in the Recipe Box will not be deleted.)`)) return;
