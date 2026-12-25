@@ -6966,11 +6966,15 @@ function renderOnlineSearchView() {
               ` : ""}
 
               <div class="flex flex-wrap items-center gap-2">
-                <label class="cursor-pointer bg-[#fdf4f0] hover:bg-amber-100 border border-[#B85028]/40 text-[#B85028] text-xs font-extrabold px-3 py-2 rounded-xl transition shrink-0">
-                  📸 Screenshot
+                <label class="cursor-pointer bg-[#fdf4f0] hover:bg-amber-100 border border-[#B85028]/40 text-[#B85028] text-xs font-extrabold px-3 py-2 rounded-xl transition shrink-0" title="Snap a photo of a plated dish or recipe card with your camera">
+                  📷 Take Photo
+                  <input type="file" accept="image/*" capture="environment" onchange="handleSocialScreenshotSelected(this)" class="hidden" />
+                </label>
+                <label class="cursor-pointer bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[#33415C] text-xs font-extrabold px-3 py-2 rounded-xl transition shrink-0" title="Choose a screenshot or saved photo from your gallery">
+                  🖼️ Screenshot / Gallery
                   <input type="file" accept="image/*" onchange="handleSocialScreenshotSelected(this)" class="hidden" />
                 </label>
-                <select id="import-url-day" onchange="socialImportState.targetDay = this.value" class="flex-1 min-w-[160px] rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-stone-800">
+                <select id="import-url-day" onchange="socialImportState.targetDay = this.value" class="flex-1 min-w-[150px] rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-stone-800">
                   <option value="none" ${socialImportState.targetDay === "none" ? "selected" : ""}>📚 Recipe Box Only (No Day)</option>
                   ${dayOptionsHtml}
                 </select>

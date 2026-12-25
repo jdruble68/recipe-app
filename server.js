@@ -1328,7 +1328,7 @@ async function parseUnstructuredRecipeWithGemini({
   defaultChef = "Social Recipe"
 }) {
   const parts = [];
-  const prompt = `You are extracting structured cooking recipes from an Instagram post/carousel, Reel, TikTok, social media caption, screenshot, or a photo of a handwritten / printed family recipe card.
+  const prompt = `You are extracting structured cooking recipes from an Instagram post/carousel, Reel, TikTok, social media caption, screenshot, a photo of a handwritten / printed family recipe card, OR a photo of a cooked/plated dish (reverse-engineering the complete recipe using the photo and any user notes).
 ${sourceUrl ? `Source URL: ${sourceUrl}\n` : ""}${slideHint ? `${slideHint}\n` : ""}${rawText ? `\nPost Caption / Extracted Text:\n${rawText.slice(0, 12000)}\n` : ""}
 Task:
 1. Read BOTH the text caption AND all attached photos/screenshots carefully (including handwritten index cards, cookbook pages, text message screenshots, or multi-part recipes like a cake + frosting shown on two cards in one photo!).
