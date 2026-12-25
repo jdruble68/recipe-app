@@ -1955,9 +1955,13 @@ async function loadState() {
   renderApp();
 }
 
+let lastLocalSaveAt = 0;
+let inFlightSaves = 0;
+
 function saveState() {
   const activeProfile = getActiveProfile();
   const storageKey = getProfileStorageKey(activeProfile.id);
+  lastLocalSaveAt = Date.now();
   try {
     localStorage.setItem(storageKey, JSON.stringify(state));
   } catch (e) {
@@ -1965,34 +1969,46 @@ function saveState() {
   }
   // Sync to Railway / server per profile!
   try {
+    const payloadObj = {
+      recipes: state.recipes,
+      familyPrefs: state.familyPrefs,
+      weeklyPlan: state.weeklyPlan,
+      checkedGroceries: state.checkedGroceries,
+      pantryStaples: state.pantryStaples || {},
+      customGroceries: state.customGroceries,
+      storeOverrides: state.storeOverrides,
+      groceryListMode: state.groceryListMode || "plan",
+      checkedHelpers: state.checkedHelpers,
+      activePlanBoardId: state.activePlanBoardId || "weekly",
+      planBoards: state.planBoards || {},
+      plannerViewMode: state.plannerViewMode || "board",
+      calendarPlan: state.calendarPlan || {},
+      weeklyPlanStartDate: state.weeklyPlanStartDate || null,
+      calendarCheckedGroceries: state.calendarCheckedGroceries || {},
+      calendarCheckedHelpers: state.calendarCheckedHelpers || {},
+      calendarShopRange: state.calendarShopRange || null,
+      dishAssignees: state.dishAssignees || {},
+      customCollections: Array.isArray(state.customCollections) ? state.customCollections : [],
+      deletedRecipeIds: state.deletedRecipeIds,
+      removedRecipesTrash: state.removedRecipesTrash || [],
+      editedRecipes: state.editedRecipes
+    };
+    const payloadJson = JSON.stringify(payloadObj);
+    lastSyncSnapshot = payloadJson;
+    inFlightSaves++;
     fetch(`${API_BASE}/api/state?profile=${encodeURIComponent(activeProfile.id)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        recipes: state.recipes,
-        familyPrefs: state.familyPrefs,
-        weeklyPlan: state.weeklyPlan,
-        checkedGroceries: state.checkedGroceries,
-        pantryStaples: state.pantryStaples || {},
-        customGroceries: state.customGroceries,
-        storeOverrides: state.storeOverrides,
-        groceryListMode: state.groceryListMode || "plan",
-        checkedHelpers: state.checkedHelpers,
-        activePlanBoardId: state.activePlanBoardId || "weekly",
-        planBoards: state.planBoards || {},
-        plannerViewMode: state.plannerViewMode || "board",
-        calendarPlan: state.calendarPlan || {},
-        weeklyPlanStartDate: state.weeklyPlanStartDate || null,
-        calendarCheckedGroceries: state.calendarCheckedGroceries || {},
-        calendarCheckedHelpers: state.calendarCheckedHelpers || {},
-        calendarShopRange: state.calendarShopRange || null,
-        dishAssignees: state.dishAssignees || {},
-        customCollections: Array.isArray(state.customCollections) ? state.customCollections : [],
-        deletedRecipeIds: state.deletedRecipeIds,
-        removedRecipesTrash: state.removedRecipesTrash || [],
-        editedRecipes: state.editedRecipes
+      body: payloadJson
+    })
+      .then(res => {
+        if (!res.ok) console.warn("Server state save returned HTTP", res.status);
       })
-    }).catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        inFlightSaves = Math.max(0, inFlightSaves - 1);
+        lastLocalSaveAt = Date.now();
+      });
   } catch (_) {}
 }
 
@@ -2037,15 +2053,19 @@ async function toggleWakeLock() {
 let lastSyncSnapshot = "";
 async function syncFromServerSilently() {
   if (document.hidden) return;
+  if (inFlightSaves > 0 || (Date.now() - lastLocalSaveAt) < 8000) return;
   const activeTag = document.activeElement?.tagName?.toLowerCase();
   if (activeTag === "input" || activeTag === "textarea" || activeTag === "select") return;
   if (authStore.showModal || profileStore.showModal || state.editingRecipeId || state.showDropdownManager || cookModeStore.recipeId || state.isAskingGemini || state.isSearchingOnline) return;
 
+  const startedAt = Date.now();
   const activeProfile = getActiveProfile();
   try {
     const res = await fetch(`${API_BASE}/api/state?profile=${encodeURIComponent(activeProfile.id)}`);
     if (!res.ok) return;
     const data = await res.json();
+    // Abort applying if the user made a local edit while this GET was in flight!
+    if (inFlightSaves > 0 || lastLocalSaveAt >= startedAt || (Date.now() - lastLocalSaveAt) < 8000) return;
     if (data && data.ok && data.state) {
       const incomingJson = JSON.stringify(data.state);
       if (incomingJson !== lastSyncSnapshot) {

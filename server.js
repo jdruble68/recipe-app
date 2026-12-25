@@ -3090,7 +3090,7 @@ document.getElementById("delForm").addEventListener("submit", async e => {
     }
     if (req.method === "POST") {
       try {
-        const parsed = await readJsonBody(req);
+        const parsed = await readJsonBody(req, 15 * 1024 * 1024);
         await saveProfileState(profileId, parsed);
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true }));
