@@ -1213,6 +1213,7 @@ function getFreshStateForProfile(profile) {
       { id: "c1", item: "Country Crock Plant Butter (Sticks with Olive/Avocado Oil)", amount: "2 packs", aisle: "Dairy & Plant Alternatives", note: "100% DF/GF staple for Dawn's recipes" }
     ] : [],
     groceryViewMode: "aisle",
+    groceryListMode: "plan",
     storeOverrides: {},
     checkedHelpers: {},
     activePlanBoardId: "weekly",
@@ -1952,6 +1953,7 @@ function saveState() {
         pantryStaples: state.pantryStaples || {},
         customGroceries: state.customGroceries,
         storeOverrides: state.storeOverrides,
+        groceryListMode: state.groceryListMode || "plan",
         checkedHelpers: state.checkedHelpers,
         activePlanBoardId: state.activePlanBoardId || "weekly",
         planBoards: state.planBoards || {},
@@ -5410,11 +5412,18 @@ function formatCompactPrintAmounts(amounts) {
   ).join(" + ");
 }
 
+function setGroceryListMode(mode) {
+  state.groceryListMode = mode === "custom" ? "custom" : "plan";
+  saveState();
+  renderApp();
+}
+
 function buildGroceryGroups() {
   const groups = {};
   const byNormKey = {};
   const graceSwap = getGraceSwapConfig();
   const activeSlots = getActivePlanSlots();
+  const isCustomOnly = state.groceryListMode === "custom";
 
   const findOrAddItem = (aisle, rawItem, amountStr, dayKey, note, isCustom = false, customId = null) => {
     const normKey = normalizeGroceryItemKey(rawItem);
@@ -5441,35 +5450,37 @@ function buildGroceryGroups() {
     byNormKey[normKey] = entry;
   };
 
-  activeSlots.forEach(d => {
-    const dayRecipes = getDayRecipes(d.key);
-    const shortDayLabel = d.displayLabel || d.key.replace(/^[^\w]+/, "").trim().slice(0, 12) || d.key.slice(0, 3);
-    dayRecipes.forEach(recipe => {
-      recipe.ingredients.forEach(ing => {
-        if (ing.isGraceSwap) {
-          if (!graceSwap.groceryItem) return;
-          const aisle = graceSwap.aisle || "Meat & Poultry";
+  if (!isCustomOnly) {
+    activeSlots.forEach(d => {
+      const dayRecipes = getDayRecipes(d.key);
+      const shortDayLabel = d.displayLabel || d.key.replace(/^[^\w]+/, "").trim().slice(0, 12) || d.key.slice(0, 3);
+      dayRecipes.forEach(recipe => {
+        recipe.ingredients.forEach(ing => {
+          if (ing.isGraceSwap) {
+            if (!graceSwap.groceryItem) return;
+            const aisle = graceSwap.aisle || "Meat & Poultry";
+            findOrAddItem(
+              aisle,
+              graceSwap.groceryItem,
+              `${graceSwap.groceryAmount} (${shortDayLabel})`,
+              d.key,
+              "Configured for Grace on Salmon/Shrimp nights"
+            );
+            return;
+          }
+
+          const aisle = ing.aisle || classifyGroceryAisle(ing.item);
           findOrAddItem(
             aisle,
-            graceSwap.groceryItem,
-            `${graceSwap.groceryAmount} (${shortDayLabel})`,
+            ing.item,
+            `${ing.amount} (${shortDayLabel})`,
             d.key,
-            "Configured for Grace on Salmon/Shrimp nights"
+            ing.note || ""
           );
-          return;
-        }
-
-        const aisle = ing.aisle || classifyGroceryAisle(ing.item);
-        findOrAddItem(
-          aisle,
-          ing.item,
-          `${ing.amount} (${shortDayLabel})`,
-          d.key,
-          ing.note || ""
-        );
+        });
       });
     });
-  });
+  }
 
   const activeDietary = getActiveDietary();
   state.customGroceries.forEach(cg => {
@@ -6086,30 +6097,15 @@ function renderPlannerView() {
     const escapedKey = d.key.replace(/'/g, "\\'");
 
     if (isLeftovers) {
-      const sortedPool = isHolidayBoard
-        ? [...state.recipes].sort((a, b) => (b.isHoliday ? 1 : 0) - (a.isHoliday ? 1 : 0))
-        : state.recipes;
-      const emptyOptionsHtml = [
-        `<option value="leftovers" selected>${isHolidayBoard ? "🎄 No Dish Assigned Yet — Pick a Recipe Below..." : "🥡 Leftovers / Take-a-Break Night (Zero Cooking!)"}</option>`,
-        ...sortedPool.map(r => `<option value="${r.id}">${r.isHoliday ? "🎄 " : ""}${r.title} (${r.energyLabel})</option>`)
-      ].join("");
       return `
-        <div class="meal-day-card bg-white rounded-2xl border-2 border-dashed ${isHolidayBoard ? "border-emerald-300/80" : "border-stone-300"} p-5 shadow-sm flex flex-col justify-between">
-          <div>
-            <div class="meal-day-header flex items-center justify-between gap-2 mb-2">
-              <span class="meal-day-pill px-3 py-1 rounded-full ${isHolidayBoard ? "bg-emerald-900 text-white" : "bg-stone-100 text-stone-800"} font-bold text-sm">${d.key}</span>
-              <span class="text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">${isHolidayBoard ? (d.note || "Holiday Menu Slot") : "🧘‍♀️ Dawn's Night Off Cooking"}</span>
-            </div>
-            <h3 class="text-lg font-bold text-stone-800 mt-2">${isHolidayBoard ? "🍽️ Ready for Holiday Dishes" : "🥡 Family Leftover Buffet or Takeout Night"}</h3>
-            <p class="text-sm text-stone-600 mt-1">${isHolidayBoard ? "Pick a dish from your Holiday Shortlist above or choose any recipe from the dropdown below. You can stack multiple mains, sides & desserts on this slot!" : "Zero prep, zero dishes! Warm up earlier portions so Dawn can focus on schoolwork or relax."}</p>
+        <div class="meal-day-card self-start bg-white rounded-2xl border border-dashed ${isHolidayBoard ? "border-emerald-300/80" : "border-stone-300"} px-4 py-3 shadow-2xs flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="meal-day-pill px-3 py-1 rounded-full ${isHolidayBoard ? "bg-emerald-900 text-white" : "bg-stone-100 text-stone-800"} font-bold text-xs sm:text-sm shrink-0">${d.key}</span>
+            <span class="text-xs text-stone-500 truncate">${isHolidayBoard ? (d.note || "No dishes yet") : "🥡 No meal planned"}</span>
           </div>
-          <div class="mt-4 pt-3 border-t border-stone-100">
-            <label class="block text-xs font-semibold text-stone-500 uppercase tracking-wider mb-1">Add Dish to ${d.key}:</label>
-            <button type="button" onclick="openRecipePicker('add', '${escapedKey}', '${escapedKey}')" class="w-full text-left text-sm font-semibold rounded-xl border border-stone-300 bg-stone-50 hover:border-[#B85028] px-3 py-2.5 text-stone-800 flex items-center justify-between gap-2 transition">
-              <span class="truncate">🔍 Search &amp; pick a recipe for ${escapeHtml(d.key)}...</span>
-              <span class="text-xs opacity-60 shrink-0">▾</span>
-            </button>
-          </div>
+          <button type="button" onclick="openRecipePicker('add', '${escapedKey}', '${escapedKey}')" class="shrink-0 text-xs font-extrabold bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 px-3 py-1.5 rounded-xl transition">
+            ➕ Add Dish
+          </button>
         </div>
       `;
     }
@@ -6622,6 +6618,10 @@ function renderGroceryView() {
           <span class="bg-white/10 px-2.5 py-0.5 rounded-full text-[11px] font-semibold text-slate-200">🏪 ${stores.join(", ")}</span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div class="inline-flex rounded-xl bg-white/10 p-0.5 border border-white/15" title="Switch between Full Meal Plan groceries and Quick Custom List only">
+            <button type="button" onclick="setGroceryListMode('plan')" class="text-xs font-bold px-2.5 py-1 rounded-lg transition ${state.groceryListMode !== 'custom' ? 'bg-white text-[#33415C] shadow-xs' : 'text-slate-200 hover:text-white'}">📋 Plan + Custom</button>
+            <button type="button" onclick="setGroceryListMode('custom')" class="text-xs font-bold px-2.5 py-1 rounded-lg transition ${state.groceryListMode === 'custom' ? 'bg-white text-[#33415C] shadow-xs' : 'text-slate-200 hover:text-white'}">📝 Quick List Only</button>
+          </div>
           <div class="inline-flex rounded-xl bg-white/10 p-0.5 border border-white/15">
             <button onclick="setGroceryViewMode('aisle')" class="text-xs font-bold px-2.5 py-1 rounded-lg transition ${viewMode === 'aisle' ? 'bg-white text-[#33415C] shadow-xs' : 'text-slate-200 hover:text-white'}">📍 By Aisle</button>
             <button onclick="setGroceryViewMode('store')" class="text-xs font-bold px-2.5 py-1 rounded-lg transition ${viewMode === 'store' ? 'bg-white text-[#33415C] shadow-xs' : 'text-slate-200 hover:text-white'}">🏪 By Store</button>
@@ -6645,8 +6645,9 @@ function renderGroceryView() {
       </div>
     </div>
 
-    ${state.showGroceryTools ? `
+    ${state.showGroceryTools || state.groceryListMode === "custom" ? `
       <div class="no-print bg-white rounded-2xl border border-slate-300 border-l-4 border-l-[#33415C] px-4 py-3.5 mb-4 shadow-sm space-y-3">
+          ${state.groceryListMode !== "custom" ? `
           <!-- Quick Allergy & Swap Toggle Bar on Grocery List -->
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs font-bold text-stone-600">🔄 Dietary Swaps (click to switch between Swaps & Original Ingredients):</span>
@@ -6662,6 +6663,11 @@ function renderGroceryView() {
               </button>
             </div>
           </div>
+          ` : `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-[#33415C]">📝 Quick Custom Grocery List <span class="font-normal text-stone-500">— Showing only your custom items (automated meal-plan groceries are hidden)</span></span>
+          </div>
+          `}
 
           <!-- Add Extra Item Form -->
           <form onsubmit="addCustomGroceryItem(event)" class="grid grid-cols-1 sm:grid-cols-4 gap-2">
@@ -6686,7 +6692,7 @@ function renderGroceryView() {
       ` : ""}
 
     <!-- Collapsible Label-Checking Cheat Sheet (Collapsed by default so Shopping List is immediate!) -->
-    ${safetyTips.length > 0 ? `
+    ${state.groceryListMode !== "custom" && safetyTips.length > 0 ? `
       <div class="no-print bg-[#fdf4f0] border border-[#e6bfb0] border-l-4 border-l-[#B85028] rounded-2xl px-4 py-3 mb-5 shadow-2xs">
         <div class="flex items-center justify-between gap-3 cursor-pointer" onclick="state.showLabelGuide = !state.showLabelGuide; renderApp();">
           <h3 class="font-bold text-[#33415C] text-xs sm:text-sm flex items-center gap-2">
@@ -6710,9 +6716,21 @@ function renderGroceryView() {
     ` : ""}
 
     <!-- Aisles Grid -->
-    <div class="print-grocery-grid grid grid-cols-1 min-[600px]:grid-cols-3 gap-3 md:gap-5">
-      ${aisleCardsHtml}
-    </div>
+    ${groupKeys.length === 0 ? `
+      <div class="bg-white rounded-2xl border-2 border-dashed border-stone-300 p-8 text-center">
+        <div class="text-3xl mb-2">📝</div>
+        <h3 class="text-base font-extrabold text-stone-800">${state.groceryListMode === "custom" ? "Your Quick List is Empty" : "No Grocery Items Yet"}</h3>
+        <p class="text-xs sm:text-sm text-stone-500 mt-1 max-w-md mx-auto">
+          ${state.groceryListMode === "custom"
+            ? "Add items above for a fast grocery run—your planned meals are safely tucked away under <strong>📋 Plan + Custom</strong> whenever you need them."
+            : "Add meals to your Weekly Plan or add custom items above to start your list!"}
+        </p>
+      </div>
+    ` : `
+      <div class="print-grocery-grid grid grid-cols-1 min-[600px]:grid-cols-3 gap-3 md:gap-5">
+        ${aisleCardsHtml}
+      </div>
+    `}
     ${pantrySectionHtml}
   `;
 }
