@@ -338,6 +338,58 @@ async function saveProfilesStore(store) {
   fs.writeFileSync(PROFILES_FILE, JSON.stringify(store, null, 2), "utf-8");
 }
 
+const COOKBOOKS_FILE = path.join(DATA_DIR, "family_cookbooks.json");
+
+function generateCookbookCode(existingCodes = new Set()) {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  for (let attempt = 0; attempt < 25; attempt++) {
+    let code = "";
+    for (let i = 0; i < 6; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    if (!existingCodes.has(code)) return code;
+  }
+  return "CB" + Date.now().toString(36).slice(-4).toUpperCase();
+}
+
+async function loadCookbooksStore() {
+  await initDatabase();
+  if (dbPool) {
+    try {
+      const res = await dbPool.query("SELECT value FROM app_settings WHERE key = 'family_cookbooks_store'");
+      if (res.rows.length > 0 && res.rows[0].value && Array.isArray(res.rows[0].value.cookbooks)) {
+        return { cookbooks: res.rows[0].value.cookbooks };
+      }
+    } catch (e) {
+      console.warn("Could not load family_cookbooks_store from Postgres:", e.message);
+    }
+  }
+  if (fs.existsSync(COOKBOOKS_FILE)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(COOKBOOKS_FILE, "utf-8"));
+      if (parsed && Array.isArray(parsed.cookbooks)) return parsed;
+    } catch (_) {}
+  }
+  return { cookbooks: [] };
+}
+
+async function saveCookbooksStore(store) {
+  await initDatabase();
+  if (dbPool) {
+    await dbPool.query(
+      `INSERT INTO app_settings (key, value, updated_at)
+       VALUES ('family_cookbooks_store', $1::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+      [JSON.stringify(store)]
+    );
+    return;
+  }
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  fs.writeFileSync(COOKBOOKS_FILE, JSON.stringify(store, null, 2), "utf-8");
+}
+
 async function loadProfileState(profileId) {
   const safeId = sanitizeProfileId(profileId);
   await initDatabase();
@@ -3126,6 +3178,203 @@ document.getElementById("delForm").addEventListener("submit", async e => {
         missingKey: !!err.missingKey,
         error: err.message
       }));
+    }
+    return;
+  }
+
+  // API 0c: Private Family Cookbooks (Invite-Code Recipe Sharing Across Households)
+  if (parsedUrl.pathname === "/api/cookbooks" && req.method === "GET") {
+    try {
+      const profileId = sanitizeProfileId(parsedUrl.searchParams.get("profile") || "dawn");
+      const store = await loadCookbooksStore();
+      const mine = (store.cookbooks || [])
+        .filter(cb => Array.isArray(cb.memberProfileIds) && cb.memberProfileIds.includes(profileId))
+        .map(cb => ({
+          id: cb.id,
+          name: cb.name,
+          code: cb.code,
+          createdByProfileId: cb.createdByProfileId,
+          memberCount: (cb.memberProfileIds || []).length,
+          recipes: Array.isArray(cb.recipes) ? cb.recipes : []
+        }));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, cookbooks: mine }));
+    } catch (err) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message, cookbooks: [] }));
+    }
+    return;
+  }
+
+  if (parsedUrl.pathname === "/api/cookbooks/create" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 512 * 1024);
+      const profileId = sanitizeProfileId(body?.profileId || "dawn");
+      const name = String(body?.name || "").trim().slice(0, 60);
+      if (!name) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Please enter a Family Cookbook name." }));
+        return;
+      }
+      const store = await loadCookbooksStore();
+      const existingCodes = new Set((store.cookbooks || []).map(c => String(c.code || "").toUpperCase()));
+      const newCb = {
+        id: "cb-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
+        name,
+        code: generateCookbookCode(existingCodes),
+        createdByProfileId: profileId,
+        createdAt: new Date().toISOString(),
+        memberProfileIds: [profileId],
+        recipes: []
+      };
+      store.cookbooks.push(newCb);
+      await saveCookbooksStore(store);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, cookbook: { ...newCb, memberCount: 1 } }));
+    } catch (err) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
+  }
+
+  if (parsedUrl.pathname === "/api/cookbooks/join" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 512 * 1024);
+      const profileId = sanitizeProfileId(body?.profileId || "dawn");
+      const code = String(body?.code || "").trim().toUpperCase();
+      if (!code) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Please enter a Family Cookbook invite code." }));
+        return;
+      }
+      const store = await loadCookbooksStore();
+      const cb = (store.cookbooks || []).find(c => String(c.code || "").toUpperCase() === code);
+      if (!cb) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: `No Family Cookbook found with code "${code}". Check the code and try again!` }));
+        return;
+      }
+      if (!Array.isArray(cb.memberProfileIds)) cb.memberProfileIds = [];
+      if (!cb.memberProfileIds.includes(profileId)) {
+        cb.memberProfileIds.push(profileId);
+        await saveCookbooksStore(store);
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, cookbook: { ...cb, memberCount: cb.memberProfileIds.length } }));
+    } catch (err) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
+  }
+
+  if (parsedUrl.pathname === "/api/cookbooks/leave" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 512 * 1024);
+      const profileId = sanitizeProfileId(body?.profileId || "dawn");
+      const cookbookId = String(body?.cookbookId || "").trim();
+      const store = await loadCookbooksStore();
+      const cb = (store.cookbooks || []).find(c => c.id === cookbookId);
+      if (cb && Array.isArray(cb.memberProfileIds)) {
+        cb.memberProfileIds = cb.memberProfileIds.filter(id => id !== profileId);
+        await saveCookbooksStore(store);
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    } catch (err) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
+  }
+
+  if (parsedUrl.pathname === "/api/cookbooks/share" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 2 * 1024 * 1024);
+      const profileId = sanitizeProfileId(body?.profileId || "dawn");
+      const cookbookId = String(body?.cookbookId || "").trim();
+      const sharedByName = String(body?.sharedByName || "Family Member").trim().slice(0, 80);
+      const shareNote = String(body?.shareNote || "").trim().slice(0, 240);
+      const rawRecipe = body?.recipe;
+      if (!rawRecipe || !rawRecipe.title) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Missing recipe data." }));
+        return;
+      }
+      const store = await loadCookbooksStore();
+      const cb = (store.cookbooks || []).find(c => c.id === cookbookId && Array.isArray(c.memberProfileIds) && c.memberProfileIds.includes(profileId));
+      if (!cb) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false, error: "Cookbook not found or you are not a member." }));
+        return;
+      }
+      if (!Array.isArray(cb.recipes)) cb.recipes = [];
+      const cleanRecipe = {
+        title: String(rawRecipe.title || "").trim(),
+        prepTime: String(rawRecipe.prepTime || "15 min").trim(),
+        cookTime: String(rawRecipe.cookTime || "25 min").trim(),
+        servings: Number(rawRecipe.servings) || 4,
+        category: String(rawRecipe.category || "Family Shared").trim(),
+        customType: rawRecipe.customType || "",
+        energy: rawRecipe.energy || "medium",
+        energyLabel: String(rawRecipe.energyLabel || `Shared by ${sharedByName}`).trim(),
+        sourceUrl: String(rawRecipe.sourceUrl || "").trim(),
+        storeTag: String(rawRecipe.storeTag || "").trim(),
+        macros: rawRecipe.macros || null,
+        cookbookNote: String(rawRecipe.cookbookNote || "").trim(),
+        ingredients: Array.isArray(rawRecipe.ingredients)
+          ? rawRecipe.ingredients.filter(i => i && !i.isGraceSwap).map(i => ({
+              item: String(i.originalItem || i.item || "").trim(),
+              amount: String(i.originalAmount || i.amount || "1").trim(),
+              aisle: String(i.aisle || "").trim()
+            }))
+          : [],
+        steps: Array.isArray(rawRecipe.steps) ? rawRecipe.steps.map(s => String(s || "").trim()).filter(Boolean) : []
+      };
+
+      const entry = {
+        shareId: "sh-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
+        sharedAt: new Date().toISOString(),
+        sharedByProfileId: profileId,
+        sharedByName,
+        shareNote,
+        recipe: cleanRecipe
+      };
+      // Replace if same household already shared exact same title, otherwise prepend newest first
+      const dupIdx = cb.recipes.findIndex(
+        x => x.sharedByProfileId === profileId && String(x.recipe?.title || "").toLowerCase() === cleanRecipe.title.toLowerCase()
+      );
+      if (dupIdx >= 0) cb.recipes[dupIdx] = entry;
+      else cb.recipes.unshift(entry);
+
+      await saveCookbooksStore(store);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, cookbook: { ...cb, memberCount: cb.memberProfileIds.length } }));
+    } catch (err) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
+    return;
+  }
+
+  if (parsedUrl.pathname === "/api/cookbooks/unshare" && req.method === "POST") {
+    try {
+      const body = await readJsonBody(req, 512 * 1024);
+      const profileId = sanitizeProfileId(body?.profileId || "dawn");
+      const cookbookId = String(body?.cookbookId || "").trim();
+      const shareId = String(body?.shareId || "").trim();
+      const store = await loadCookbooksStore();
+      const cb = (store.cookbooks || []).find(c => c.id === cookbookId && Array.isArray(c.memberProfileIds) && c.memberProfileIds.includes(profileId));
+      if (cb && Array.isArray(cb.recipes)) {
+        cb.recipes = cb.recipes.filter(x => !(x.shareId === shareId && (x.sharedByProfileId === profileId || cb.createdByProfileId === profileId)));
+        await saveCookbooksStore(store);
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, cookbook: cb ? { ...cb, memberCount: cb.memberProfileIds.length } : null }));
+    } catch (err) {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
     }
     return;
   }

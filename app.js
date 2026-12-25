@@ -1961,6 +1961,383 @@ async function loadState() {
     // Offline or file:// mode — localStorage is used
   }
   renderApp();
+  loadFamilyCookbooks();
+}
+
+let cookbookStore = {
+  open: false,
+  isLoading: false,
+  cookbooks: [],
+  activeCookbookId: null,
+  sharingRecipeId: null,
+  showCreateJoin: false,
+  searchQuery: ""
+};
+
+async function loadFamilyCookbooks(silent = true) {
+  const activeProfile = getActiveProfile();
+  if (!activeProfile) return;
+  if (!silent) {
+    cookbookStore.isLoading = true;
+    renderModal();
+  }
+  try {
+    const res = await fetch(`${API_BASE}/api/cookbooks?profile=${encodeURIComponent(activeProfile.id)}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.ok && Array.isArray(data.cookbooks)) {
+        cookbookStore.cookbooks = data.cookbooks;
+        if (!cookbookStore.activeCookbookId || !data.cookbooks.some(c => c.id === cookbookStore.activeCookbookId)) {
+          cookbookStore.activeCookbookId = data.cookbooks[0]?.id || null;
+        }
+      }
+    }
+  } catch (_) {}
+  cookbookStore.isLoading = false;
+  if (cookbookStore.open) renderModal();
+  else renderApp();
+}
+
+function openFamilyCookbookModal(sharingRecipeId = null) {
+  cookbookStore.open = true;
+  cookbookStore.sharingRecipeId = sharingRecipeId || null;
+  cookbookStore.showCreateJoin = false;
+  cookbookStore.searchQuery = "";
+  pushOverlayHistoryState();
+  renderModal();
+  loadFamilyCookbooks(false);
+}
+
+function closeFamilyCookbookModal() {
+  cookbookStore.open = false;
+  cookbookStore.sharingRecipeId = null;
+  cookbookStore.showCreateJoin = false;
+  renderModal();
+}
+
+async function createFamilyCookbook(e) {
+  if (e) e.preventDefault();
+  const inp = document.getElementById("cookbook-create-name");
+  const name = inp ? inp.value.trim() : "";
+  if (!name) {
+    showToast("Enter a name for your Family Cookbook first!");
+    return;
+  }
+  const profile = getActiveProfile();
+  try {
+    const res = await fetch(`${API_BASE}/api/cookbooks/create`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profileId: profile.id, name })
+    });
+    const data = await res.json();
+    if (!data || !data.ok) {
+      showToast(data?.error || "Could not create Family Cookbook.");
+      return;
+    }
+    cookbookStore.activeCookbookId = data.cookbook.id;
+    cookbookStore.showCreateJoin = false;
+    await loadFamilyCookbooks(false);
+    showToast(`📖 Created "${data.cookbook.name}"! Share code ${data.cookbook.code} with your family.`);
+  } catch (_) {
+    showToast("Network error creating Family Cookbook.");
+  }
+}
+
+async function joinFamilyCookbook(e) {
+  if (e) e.preventDefault();
+  const inp = document.getElementById("cookbook-join-code");
+  const code = inp ? inp.value.trim().toUpperCase() : "";
+  if (!code) {
+    showToast("Enter the 6-character Family Cookbook code first!");
+    return;
+  }
+  const profile = getActiveProfile();
+  try {
+    const res = await fetch(`${API_BASE}/api/cookbooks/join`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profileId: profile.id, code })
+    });
+    const data = await res.json();
+    if (!data || !data.ok) {
+      showToast(data?.error || "Could not join Family Cookbook.");
+      return;
+    }
+    cookbookStore.activeCookbookId = data.cookbook.id;
+    cookbookStore.showCreateJoin = false;
+    await loadFamilyCookbooks(false);
+    showToast(`🎉 Joined "${data.cookbook.name}"!`);
+  } catch (_) {
+    showToast("Network error joining Family Cookbook.");
+  }
+}
+
+async function leaveFamilyCookbook(cookbookId) {
+  const cb = cookbookStore.cookbooks.find(c => c.id === cookbookId);
+  if (!cb) return;
+  if (!confirm(`Leave "${cb.name}"? (Recipes you already saved to your own Recipe Box will stay.)`)) return;
+  const profile = getActiveProfile();
+  try {
+    await fetch(`${API_BASE}/api/cookbooks/leave`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profileId: profile.id, cookbookId })
+    });
+    cookbookStore.activeCookbookId = null;
+    await loadFamilyCookbooks(false);
+    showToast(`Left "${cb.name}".`);
+  } catch (_) {}
+}
+
+function copyCookbookCode(code, cbName) {
+  const text = `Join our "${cbName}" in Family Table! Open Recipes -> 📖 Family Cookbook -> Join with Code: ${code}`;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => showToast(`📋 Copied Family Cookbook invite (${code})!`)).catch(() => showToast(`Cookbook Code: ${code}`));
+  } else {
+    showToast(`Cookbook Code: ${code}`);
+  }
+}
+
+async function submitShareRecipeToCookbook(e) {
+  if (e) e.preventDefault();
+  const r = getRecipeById(cookbookStore.sharingRecipeId);
+  if (!r) return;
+  const cbSelect = document.getElementById("cookbook-share-target");
+  const noteEl = document.getElementById("cookbook-share-note");
+  const cookbookId = cbSelect ? cbSelect.value : cookbookStore.activeCookbookId;
+  const shareNote = noteEl ? noteEl.value.trim() : "";
+  if (!cookbookId) {
+    showToast("Create or join a Family Cookbook first!");
+    return;
+  }
+  const profile = getActiveProfile();
+  const sharedByName = authStore.user?.name
+    ? `${authStore.user.name} (${profile.name})`
+    : profile.name;
+  try {
+    const res = await fetch(`${API_BASE}/api/cookbooks/share`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        profileId: profile.id,
+        cookbookId,
+        sharedByName,
+        shareNote,
+        recipe: r
+      })
+    });
+    const data = await res.json();
+    if (!data || !data.ok) {
+      showToast(data?.error || "Could not share recipe.");
+      return;
+    }
+    cookbookStore.sharingRecipeId = null;
+    cookbookStore.activeCookbookId = cookbookId;
+    await loadFamilyCookbooks(false);
+    showToast(`📤 Shared "${r.title}" to ${data.cookbook.name}!`);
+  } catch (_) {
+    showToast("Network error sharing recipe.");
+  }
+}
+
+async function unshareRecipeFromCookbook(cookbookId, shareId, title) {
+  if (!confirm(`Remove "${title}" from this Family Cookbook?`)) return;
+  const profile = getActiveProfile();
+  try {
+    const res = await fetch(`${API_BASE}/api/cookbooks/unshare`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profileId: profile.id, cookbookId, shareId })
+    });
+    const data = await res.json();
+    if (data && data.ok) {
+      await loadFamilyCookbooks(false);
+      showToast(`Removed "${title}" from Family Cookbook.`);
+    }
+  } catch (_) {}
+}
+
+function saveSharedCookbookRecipe(cookbookId, shareId) {
+  const cb = cookbookStore.cookbooks.find(c => c.id === cookbookId);
+  const entry = cb && Array.isArray(cb.recipes) ? cb.recipes.find(x => x.shareId === shareId) : null;
+  if (!entry || !entry.recipe) return;
+  const src = entry.recipe;
+  const rawIngStrings = (src.ingredients || []).map(i => `${i.amount || ""} ${i.item || ""}`.trim()).filter(Boolean);
+  const built = buildImportedRecipeObject({
+    title: src.title,
+    chef: entry.sharedByName || cb.name,
+    prepTime: src.prepTime || "15 min",
+    cookTime: src.cookTime || "25 min",
+    sourceUrl: src.sourceUrl || "",
+    storeTag: src.storeTag || "",
+    macros: src.macros || null,
+    ingredients: rawIngStrings,
+    steps: src.steps || []
+  });
+  if (src.customType) built.customType = src.customType;
+  built.energyLabel = `📖 Shared by ${entry.sharedByName.split("(")[0].trim()}`;
+  if (entry.shareNote) {
+    built.cookbookNote = `📖 From ${cb.name} (${entry.sharedByName}): "${entry.shareNote}"`;
+  }
+  state.recipes.unshift(built);
+  saveState();
+  renderApp();
+  showToast(`✅ Saved "${built.title}" to your Recipe Box (with your household's rules applied)!`);
+}
+
+function renderFamilyCookbookModal() {
+  const profile = getActiveProfile();
+  const cookbooks = cookbookStore.cookbooks || [];
+  const activeCb = cookbooks.find(c => c.id === cookbookStore.activeCookbookId) || cookbooks[0] || null;
+  const sharingRecipe = cookbookStore.sharingRecipeId ? getRecipeById(cookbookStore.sharingRecipeId) : null;
+  const q = (cookbookStore.searchQuery || "").trim().toLowerCase();
+
+  const createJoinCardsHtml = `
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+      <form onsubmit="createFamilyCookbook(event)" class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+        <div>
+          <span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#B85028] text-white">Create New</span>
+          <h3 class="font-extrabold text-stone-900 text-sm mt-1.5">✨ Start a Family Cookbook</h3>
+          <p class="text-xs text-stone-500 mt-0.5">Get a private 6-character code to text to your kids, parents, or friends.</p>
+        </div>
+        <input id="cookbook-create-name" type="text" required placeholder="e.g., Ruble Family Cookbook" class="w-full text-sm rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-900" />
+        <button type="submit" class="w-full bg-[#B85028] hover:bg-[#33415C] text-white font-extrabold text-xs py-2.5 rounded-xl transition">
+          ✨ Create Cookbook &amp; Get Code
+        </button>
+      </form>
+      <form onsubmit="joinFamilyCookbook(event)" class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+        <div>
+          <span class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-700 text-white">Join Existing</span>
+          <h3 class="font-extrabold text-stone-900 text-sm mt-1.5">🎟️ Join with a Code</h3>
+          <p class="text-xs text-stone-500 mt-0.5">Enter the 6-character code someone in your family sent you.</p>
+        </div>
+        <input id="cookbook-join-code" type="text" required placeholder="e.g., K7M4P2" class="w-full text-sm font-mono uppercase tracking-widest rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-900" />
+        <button type="submit" class="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs py-2.5 rounded-xl transition">
+          🎟️ Join Family Cookbook
+        </button>
+      </form>
+    </div>
+  `;
+
+  const shareBannerHtml = sharingRecipe && cookbooks.length > 0 ? `
+    <form onsubmit="submitShareRecipeToCookbook(event)" class="mt-4 bg-[#fdf4f0] border-2 border-[#B85028]/50 rounded-2xl p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="text-xs font-extrabold text-[#B85028] uppercase tracking-wider">📤 Share Recipe to Family Cookbook</div>
+        <button type="button" onclick="cookbookStore.sharingRecipeId=null; renderModal();" class="text-xs font-bold text-stone-500 hover:text-stone-800">Cancel</button>
+      </div>
+      <div class="font-extrabold text-sm text-stone-900">${escapeHtml(sharingRecipe.title)}</div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <select id="cookbook-share-target" class="text-xs font-bold rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-800">
+          ${cookbooks.map(c => `<option value="${escapeHtml(c.id)}" ${activeCb && c.id === activeCb.id ? "selected" : ""}>📖 ${escapeHtml(c.name)} (${c.code})</option>`).join("")}
+        </select>
+        <input id="cookbook-share-note" type="text" placeholder="Optional note (e.g., Huge hit on Christmas Eve!)" class="text-xs rounded-xl border border-stone-300 bg-white px-3 py-2 text-stone-900" />
+      </div>
+      <div class="flex justify-end">
+        <button type="submit" class="bg-[#B85028] hover:bg-[#33415C] text-white font-extrabold text-xs px-4 py-2 rounded-xl transition">
+          📤 Share to Family Cookbook
+        </button>
+      </div>
+    </form>
+  ` : "";
+
+  const sharedList = activeCb && Array.isArray(activeCb.recipes)
+    ? activeCb.recipes.filter(entry => {
+        if (!q) return true;
+        const r = entry.recipe || {};
+        const hay = `${r.title || ""} ${entry.sharedByName || ""} ${entry.shareNote || ""} ${(r.ingredients || []).map(i => i.item || "").join(" ")}`.toLowerCase();
+        return hay.includes(q);
+      })
+    : [];
+
+  return `
+    <div class="fixed inset-0 z-50 bg-stone-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto" onclick="if(event.target === this) closeFamilyCookbookModal()">
+      <div class="bg-white rounded-3xl max-w-3xl w-full p-5 sm:p-7 shadow-2xl border border-stone-200 max-h-[90vh] flex flex-col">
+        <div class="flex items-start justify-between gap-3 pb-3.5 border-b border-stone-200">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fdf4f0] text-[#B85028]">📖 Private Family Recipe Sharing</span>
+            <h2 class="text-xl sm:text-2xl font-extrabold text-stone-900 mt-1.5">Family Cookbook</h2>
+            <p class="text-xs text-stone-500 mt-0.5">Share favorite recipes across households while keeping each family's meal plan, grocery list &amp; dietary rules private.</p>
+          </div>
+          <button type="button" onclick="closeFamilyCookbookModal()" class="text-stone-400 hover:text-stone-700 text-2xl font-bold leading-none px-2">✕</button>
+        </div>
+
+        <div class="overflow-y-auto flex-1 pr-1">
+          ${cookbookStore.isLoading ? `<div class="p-10 text-center text-sm font-semibold text-stone-500">⏳ Loading Family Cookbook...</div>` : ""}
+
+          ${shareBannerHtml}
+
+          ${!cookbookStore.isLoading && (cookbooks.length === 0 || cookbookStore.showCreateJoin) ? createJoinCardsHtml : ""}
+
+          ${!cookbookStore.isLoading && activeCb ? `
+            <div class="mt-4 space-y-4">
+              <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  ${cookbooks.length > 1 ? `
+                    <select onchange="cookbookStore.activeCookbookId=this.value; renderModal();" class="text-xs font-extrabold rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-[#33415C]">
+                      ${cookbooks.map(c => `<option value="${escapeHtml(c.id)}" ${c.id === activeCb.id ? "selected" : ""}>📖 ${escapeHtml(c.name)}</option>`).join("")}
+                    </select>
+                  ` : `<span class="font-extrabold text-sm text-[#33415C]">📖 ${escapeHtml(activeCb.name)}</span>`}
+                  <span class="text-[11px] font-semibold text-stone-500">${activeCb.memberCount || 1} ${(activeCb.memberCount || 1) === 1 ? "household" : "households"}</span>
+                  <span class="text-xs font-semibold text-stone-600">Code: <code class="bg-[#fdf4f0] text-[#B85028] font-extrabold px-2 py-0.5 rounded select-all">${escapeHtml(activeCb.code)}</code></span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button type="button" onclick="copyCookbookCode('${escapeHtml(activeCb.code)}', '${escapeHtml(activeCb.name).replace(/'/g, "\\'")}')" class="text-xs font-bold bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[#B85028] px-2.5 py-1.5 rounded-xl">📋 Copy Code</button>
+                  <button type="button" onclick="cookbookStore.showCreateJoin=!cookbookStore.showCreateJoin; renderModal();" class="text-xs font-bold bg-white hover:bg-stone-100 border border-stone-300 text-stone-700 px-2.5 py-1.5 rounded-xl">${cookbookStore.showCreateJoin ? "Hide Join/Create" : "+ Create / Join"}</button>
+                  <button type="button" onclick="leaveFamilyCookbook('${escapeHtml(activeCb.id)}')" class="text-xs font-bold text-stone-400 hover:text-red-600 px-2 py-1.5">Leave</button>
+                </div>
+              </div>
+
+              ${(activeCb.recipes || []).length > 0 ? `
+                <input type="text" value="${escapeHtml(cookbookStore.searchQuery)}" oninput="cookbookStore.searchQuery=this.value; renderModal();" placeholder="🔍 Search shared family recipes by title, person, or ingredient..." class="w-full text-xs sm:text-sm rounded-xl border border-stone-300 bg-stone-50 px-3.5 py-2 text-stone-900" />
+              ` : ""}
+
+              ${sharedList.length === 0 ? `
+                <div class="bg-stone-50 border-2 border-dashed border-stone-200 rounded-2xl p-8 text-center">
+                  <div class="text-3xl mb-2">📖</div>
+                  <h4 class="font-extrabold text-sm text-stone-800">${(activeCb.recipes || []).length === 0 ? "No Shared Recipes Yet!" : "No Matching Shared Recipes"}</h4>
+                  <p class="text-xs text-stone-500 mt-1 max-w-md mx-auto">
+                    ${(activeCb.recipes || []).length === 0
+                      ? `Share code <strong>${escapeHtml(activeCb.code)}</strong> with your family, then tap <strong>📤 Share</strong> on any recipe card in your Recipe Box to drop it here!`
+                      : "Try a different search word."}
+                  </p>
+                </div>
+              ` : `
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  ${sharedList.map(entry => {
+                    const sr = entry.recipe || {};
+                    const canRemove = entry.sharedByProfileId === profile.id || activeCb.createdByProfileId === profile.id;
+                    const dtLabel = entry.sharedAt ? new Date(entry.sharedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+                    return `
+                      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex flex-col justify-between gap-2.5">
+                        <div>
+                          <div class="flex items-center justify-between gap-2 text-[11px] text-stone-500">
+                            <span class="font-bold text-[#33415C] truncate">👤 ${escapeHtml(entry.sharedByName || "Family")}</span>
+                            <span class="shrink-0">${escapeHtml(dtLabel)}</span>
+                          </div>
+                          <h4 class="font-extrabold text-sm text-stone-900 mt-1">${escapeHtml(sr.title || "Shared Recipe")}</h4>
+                          <div class="text-[11px] text-stone-500 mt-0.5">🔪 ${escapeHtml(sr.prepTime || "15 min")} • 🔥 ${escapeHtml(sr.cookTime || "25 min")} • ${(sr.ingredients || []).length} ingredients</div>
+                          ${entry.shareNote ? `<p class="text-xs italic text-[#B85028] bg-[#fdf4f0] border border-[#B85028]/25 rounded-xl px-2.5 py-1.5 mt-2">"${escapeHtml(entry.shareNote)}"</p>` : ""}
+                        </div>
+                        <div class="flex items-center justify-between gap-2 pt-2 border-t border-stone-100">
+                          <button type="button" onclick="saveSharedCookbookRecipe('${escapeHtml(activeCb.id)}', '${escapeHtml(entry.shareId)}')" class="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs px-3 py-2 rounded-xl transition">
+                            ➕ Save to My Recipes
+                          </button>
+                          ${canRemove ? `
+                            <button type="button" onclick="unshareRecipeFromCookbook('${escapeHtml(activeCb.id)}', '${escapeHtml(entry.shareId)}', '${escapeHtml(sr.title || "Recipe").replace(/'/g, "\\'")}')" title="Remove from Family Cookbook" class="bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-bold px-2.5 py-2 rounded-xl">🗑️</button>
+                          ` : ""}
+                        </div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              `}
+            </div>
+          ` : ""}
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 let lastLocalSaveAt = 0;
@@ -7246,6 +7623,7 @@ function renderConverterAndLibraryView() {
         <div class="flex flex-wrap items-center gap-2">
           <button onclick="openRecipeModal('${r.id}')" class="text-xs sm:text-sm font-bold bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/35 px-3 py-1.5 rounded-xl transition">📖 View</button>
           <button onclick="openEditRecipeModal('${r.id}')" class="text-xs sm:text-sm font-bold bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-200 px-3 py-1.5 rounded-xl transition">✏️ Edit</button>
+          <button type="button" onclick="openFamilyCookbookModal('${r.id}')" title="Share to Family Cookbook" class="text-xs sm:text-sm font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-xl transition">📤 Share</button>
           <button onclick="deleteRecipeFromDropdown('${r.id}', false)" class="text-xs sm:text-sm font-bold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-3 py-1.5 rounded-xl transition">🗑️ Remove</button>
         </div>
         <div class="flex items-center gap-1.5">
@@ -7278,6 +7656,9 @@ function renderConverterAndLibraryView() {
           <span class="text-[11px] text-slate-200 hidden sm:inline">Tap <strong>+ Tonight (${todayDayKey.slice(0, 3)})</strong> to add to tonight's plan</span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button type="button" onclick="openFamilyCookbookModal()" class="bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs px-3 py-1.5 rounded-xl shadow-xs transition">
+            📖 Family Cookbook${cookbookStore.cookbooks.reduce((sum, c) => sum + ((c.recipes || []).length), 0) > 0 ? ` (${cookbookStore.cookbooks.reduce((sum, c) => sum + ((c.recipes || []).length), 0)})` : ""}
+          </button>
           <button onclick="openDropdownManager()" class="bg-white/15 hover:bg-white/25 text-white font-semibold text-xs px-3 py-1.5 rounded-xl border border-white/20 transition">
             📋 Manage List (${state.recipes.length})
           </button>
@@ -9425,6 +9806,11 @@ function renderRecipePickerModal() {
 function renderModal() {
   const modalRoot = document.getElementById("recipe-modal-root");
   if (!modalRoot) return;
+
+  if (cookbookStore.open) {
+    modalRoot.innerHTML = renderFamilyCookbookModal();
+    return;
+  }
 
   if (recipePickerStore.open) {
     modalRoot.innerHTML = renderRecipePickerModal();
