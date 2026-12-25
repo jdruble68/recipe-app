@@ -1095,6 +1095,10 @@ function isFamilyHelperPrepEnabled(profile = getActiveProfile()) {
   return Boolean(profile && profile.enableFamilyHelperPrep);
 }
 
+function isAutoPlanButtonsEnabled(profile = getActiveProfile()) {
+  return Boolean(profile && profile.enableAutoPlanButtons);
+}
+
 function getActiveQuickSearches() {
   const profile = getActiveProfile();
   if (!isQuickSearchesEnabled(profile)) return [];
@@ -2597,6 +2601,7 @@ async function saveProfileFromForm(e) {
         .filter(Boolean),
       enableGraceSwap: form.profileEnableGraceSwap ? Boolean(form.profileEnableGraceSwap.checked) : true,
       enableFamilyHelperPrep: Boolean(form.profileEnableFamilyHelperPrep && form.profileEnableFamilyHelperPrep.checked),
+      enableAutoPlanButtons: Boolean(form.profileEnableAutoPlanButtons && form.profileEnableAutoPlanButtons.checked),
       hiddenPlanBoards: (() => {
         const boxes = form.querySelectorAll('input[name="profileSeasonalBoard"]');
         if (!boxes || !boxes.length) {
@@ -4028,7 +4033,22 @@ function switchTab(tab) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+let lastAutoPlanSnapshot = null;
+
+function undoLastAutoPlan() {
+  if (!lastAutoPlanSnapshot) {
+    showToast("Nothing to undo.");
+    return;
+  }
+  state.weeklyPlan = JSON.parse(JSON.stringify(lastAutoPlanSnapshot));
+  lastAutoPlanSnapshot = null;
+  saveState();
+  renderApp();
+  showToast("↩️ Restored your previous weekly meal plan!");
+}
+
 function autoPlanWeek(mode = "balanced") {
+  lastAutoPlanSnapshot = JSON.parse(JSON.stringify(state.weeklyPlan || {}));
   const lowEnergy = state.recipes.filter(r => r.energy === "low");
   const regulars = state.recipes.filter(r => r.isFamilyRegular);
   const pioneer = state.recipes.filter(r => r.isPioneerWoman);
@@ -4059,8 +4079,8 @@ function autoPlanWeek(mode = "balanced") {
       Saturday: pickRandom(regularPool, used)
     };
     showToast(isDawn
-      ? `❤️ Planned week from ${getActiveProfile().id === "dawn" ? "Dawn's Regulars" : "your Regulars"} (${regularPool.length} favorites)!`
-      : `❤️ Planned week from your Household Regulars & Custom!`);
+      ? `❤️ Planned week from Dawn's Regulars (${regularPool.length} favorites)!`
+      : `❤️ Planned week from your Favorites (${regularPool.length})!`, "↩️ Undo", undoLastAutoPlan);
   } else if (mode === "exam-week") {
     state.weeklyPlan = {
       Monday: pickRandom(lowEnergy, used),
@@ -4071,7 +4091,7 @@ function autoPlanWeek(mode = "balanced") {
       Saturday: pickRandom(hse, used),
       Sunday: pickRandom(lowEnergy, used)
     };
-    showToast("⚡ Planned an Ultra-Low-Energy Busy Week!");
+    showToast("⚡ Planned an Ultra-Low-Energy Busy Week!", "↩️ Undo", undoLastAutoPlan);
   } else {
     state.weeklyPlan = {
       Monday: pickRandom(pioneer, used),
@@ -4082,7 +4102,7 @@ function autoPlanWeek(mode = "balanced") {
       Saturday: pickRandom(hse, used),
       Sunday: pickRandom(regulars, used)
     };
-    showToast("🤠✨ Planned a Pioneer Woman + How Sweet Eats + Seasoned Seafood Week!");
+    showToast("🤠✨ Planned a balanced week!", "↩️ Undo", undoLastAutoPlan);
   }
   state.checkedGroceries = {};
   state.checkedHelpers = {};
@@ -6442,12 +6462,19 @@ function renderPlannerView() {
               </button>
             ` : ""}
             ${activeBoard.id === "weekly" || !isHolidayBoard ? `
-              <button onclick="autoPlanWeek('family-regulars')" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
-                ❤️ ${isDawn ? "Regulars Week" : "Favorites Week"}
-              </button>
-              <button onclick="autoPlanWeek('exam-week')" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
-                ⚡ ${isDawn ? "Busy Week" : "Quick Week"}
-              </button>
+              ${isAutoPlanButtonsEnabled(profile) ? `
+                <button onclick="autoPlanWeek('family-regulars')" class="bg-[#B85028] hover:bg-[#9e4320] text-white font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
+                  ❤️ ${isDawn ? "Regulars Week" : "Favorites Week"}
+                </button>
+                <button onclick="autoPlanWeek('exam-week')" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
+                  ⚡ ${isDawn ? "Busy Week" : "Quick Week"}
+                </button>
+              ` : ""}
+              ${lastAutoPlanSnapshot ? `
+                <button type="button" onclick="undoLastAutoPlan()" class="bg-white/20 hover:bg-white/30 text-amber-200 font-extrabold text-xs px-3 py-1.5 rounded-xl border border-amber-300/50 transition flex items-center gap-1">
+                  ↩️ Undo Auto-Plan
+                </button>
+              ` : ""}
             ` : `
               <button onclick="addCustomSlotToActiveBoard()" class="bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs px-3 py-1.5 rounded-xl shadow-xs transition flex items-center gap-1">
                 ➕ Add Slot / Day
@@ -6457,11 +6484,6 @@ function renderPlannerView() {
           <button onclick="openDropdownManager()" class="bg-white/15 hover:bg-white/25 text-white font-semibold text-xs px-3 py-1.5 rounded-xl border border-white/20 transition flex items-center gap-1">
             📋 Edit List (${state.recipes.length})
           </button>
-          ${viewMode === "board" ? `
-            <button onclick="startFreshWeek()" title="Clear grocery & prep checkmarks for this board" class="bg-white/10 hover:bg-white/20 text-white font-semibold text-xs px-2.5 py-1.5 rounded-xl border border-white/15 transition flex items-center gap-1">
-              🔄 Fresh List
-            </button>
-          ` : ""}
         </div>
       </div>
 
@@ -8489,6 +8511,10 @@ function renderProfileManagerModal() {
           <label class="flex items-center gap-2.5 bg-white p-2.5 rounded-xl border border-stone-200 cursor-pointer text-xs font-bold text-stone-800">
             <input type="checkbox" name="profileEnableFamilyHelperPrep" ${editing.enableFamilyHelperPrep ? "checked" : ""} />
             <span>🤝 Show Family Helper Prep on Meal Plan Cards <span class="font-normal text-stone-500">(Keep unchecked for cleaner meal cards — tasks are always available in the Prep Tasks tab)</span></span>
+          </label>
+          <label class="flex items-center gap-2.5 bg-white p-2.5 rounded-xl border border-stone-200 cursor-pointer text-xs font-bold text-stone-800">
+            <input type="checkbox" name="profileEnableAutoPlanButtons" ${editing.enableAutoPlanButtons ? "checked" : ""} />
+            <span>🎲 Show Auto-Plan Buttons (Regulars Week &amp; Busy Week) <span class="font-normal text-stone-500">(Optional 1-tap weekly randomizer buttons on the Plan bar, with Undo)</span></span>
           </label>
           <label class="flex items-center gap-2.5 bg-rose-50/70 p-2.5 rounded-xl border border-rose-200 cursor-pointer text-xs font-bold text-rose-950">
             <input type="checkbox" name="profileEnableBar" ${editing.enableBar ? "checked" : ""} />
