@@ -3366,8 +3366,8 @@ function clearSocialScreenshot() {
 
 async function handleParseSocialCaptionOrScreenshot(e) {
   if (e) e.preventDefault();
-  const txtEl = document.getElementById("social-caption-input");
-  const dayEl = document.getElementById("social-caption-day");
+  const txtEl = document.getElementById("social-caption-input") || document.getElementById("import-url-input");
+  const dayEl = document.getElementById("social-caption-day") || document.getElementById("import-url-day");
   if (txtEl) socialImportState.captionText = txtEl.value;
   if (dayEl) socialImportState.targetDay = dayEl.value;
 
@@ -3786,8 +3786,28 @@ async function handleImportFromUrl(e) {
   const rawVal = urlInput ? urlInput.value.trim() : "";
   const targetDay = daySelect ? daySelect.value : "none";
 
-  const ok = await importFromUrlDirect(rawVal, targetDay);
-  if (ok && urlInput) urlInput.value = "";
+  // Smart auto-detect: screenshot attached OR pasted recipe text/caption -> Gemini parser
+  const isSingleUrl = /^https?:\/\/\S+$/i.test(rawVal) || (/^www\.\S+$/i.test(rawVal));
+  if (socialImportState.imageBase64 || (rawVal && !isSingleUrl)) {
+    socialImportState.captionText = rawVal;
+    socialImportState.targetDay = targetDay;
+    await handleParseSocialCaptionOrScreenshot(null);
+    return;
+  }
+
+  if (!rawVal) {
+    showToast("Paste a recipe link, copied text/caption, or attach a screenshot first!");
+    return;
+  }
+
+  const normalizedUrl = /^https?:\/\//i.test(rawVal) ? rawVal : `https://${rawVal}`;
+  const ok = await importFromUrlDirect(normalizedUrl, targetDay);
+  if (ok) {
+    socialImportState.captionText = "";
+    socialImportState.infoBanner = "";
+    socialImportState.errorMsg = "";
+    if (urlInput) urlInput.value = "";
+  }
 }
 
 function importCatalogResultByIndex(idx, targetDay = "Friday", goToGrocery = false) {
@@ -6798,34 +6818,57 @@ function renderOnlineSearchView() {
 
     <div class="bg-white rounded-3xl border border-slate-300 border-l-4 border-l-[#33415C] p-5 sm:p-6 shadow-sm">
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
-        <!-- Option 1: Paste Any Recipe or Instagram URL -->
+        <!-- Option 1: Unified Smart Importer (URL, Pasted Caption/Text, or Screenshot) -->
         <form onsubmit="handleImportFromUrl(event)" class="min-w-0 overflow-hidden bg-white rounded-2xl border border-slate-300 border-t-4 border-t-[#B85028] p-4 shadow-sm flex flex-col justify-between">
           <div>
             <div class="bg-slate-50/90 -mx-4 -mt-4 px-4 py-2.5 mb-3 rounded-t-xl border-b border-slate-200 flex items-center justify-between gap-2">
               <label class="block text-xs font-extrabold text-[#33415C] uppercase tracking-wider">
-                🔗 Option 1: Paste Website, Pinterest, IG, or TikTok Link
+                🔗 Option 1: Import from Link, Text, or Screenshot
               </label>
             </div>
-            <div class="space-y-2">
-              <input id="import-url-input" type="text" placeholder="Paste Instagram Reel, Pinterest, or recipe URL..." class="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#B85028]" />
+            <div class="space-y-2.5">
+              <textarea id="import-url-input" rows="2" oninput="socialImportState.captionText = this.value" placeholder="Paste any website, Pinterest, IG/TikTok link — OR paste copied recipe text / attach a screenshot..." class="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-50/50 focus:bg-white px-3.5 py-2 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#B85028]">${escapeHtml(socialImportState.captionText || "")}</textarea>
+
+              ${socialImportState.infoBanner ? `
+                <div class="bg-amber-50 border border-amber-300 text-amber-950 rounded-xl px-3 py-2 text-xs font-semibold flex items-start justify-between gap-2">
+                  <span>💡 ${escapeHtml(socialImportState.infoBanner)}</span>
+                  <button type="button" onclick="socialImportState.infoBanner=''; renderApp();" class="text-xs font-bold opacity-60 hover:opacity-100 shrink-0">✕</button>
+                </div>
+              ` : ""}
+
+              ${socialImportState.imagePreviewUrl ? `
+                <div class="flex items-center gap-3 bg-slate-50 rounded-xl p-2 border border-slate-200">
+                  <img src="${socialImportState.imagePreviewUrl}" alt="Recipe screenshot" class="h-12 w-12 object-cover rounded-lg border border-stone-200 shrink-0" />
+                  <div class="text-xs font-semibold text-stone-700 flex-1 min-w-0 truncate">📸 Screenshot attached &amp; ready</div>
+                  <button type="button" onclick="clearSocialScreenshot()" class="text-xs font-bold text-red-700 hover:underline px-2 shrink-0">Remove</button>
+                </div>
+              ` : ""}
+
+              ${socialImportState.errorMsg ? `
+                <div class="bg-red-50 border border-red-200 text-red-800 rounded-xl px-3 py-2 text-xs">
+                  ⚠️ ${escapeHtml(socialImportState.errorMsg)}
+                </div>
+              ` : ""}
+
               <div class="flex flex-wrap items-center gap-2">
-                <select id="import-url-day" class="flex-1 min-w-[180px] rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-stone-800">
-                  <option value="none" selected>📚 Recipe Box Only (No Day)</option>
+                <label class="cursor-pointer bg-[#fdf4f0] hover:bg-amber-100 border border-[#B85028]/40 text-[#B85028] text-xs font-extrabold px-3 py-2 rounded-xl transition shrink-0">
+                  📸 Screenshot
+                  <input type="file" accept="image/*" onchange="handleSocialScreenshotSelected(this)" class="hidden" />
+                </label>
+                <select id="import-url-day" onchange="socialImportState.targetDay = this.value" class="flex-1 min-w-[160px] rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-stone-800">
+                  <option value="none" ${socialImportState.targetDay === "none" ? "selected" : ""}>📚 Recipe Box Only (No Day)</option>
                   ${dayOptionsHtml}
                 </select>
-                <button type="submit" class="bg-[#B85028] hover:bg-[#33415C] text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow-xs shrink-0 transition">
-                  🌐 Pull Recipe
+                <button type="submit" ${socialImportState.isParsing ? "disabled" : ""} class="bg-[#B85028] hover:bg-[#33415C] disabled:opacity-60 text-white font-extrabold text-xs px-4 py-2 rounded-xl shadow-xs shrink-0 transition">
+                  ${socialImportState.isParsing ? "⏳ Extracting..." : "🌐 Pull Recipe"}
                 </button>
               </div>
             </div>
           </div>
-          <div class="flex flex-wrap items-center justify-between gap-2.5 mt-3 pt-2.5 border-t border-slate-200/80">
+          <div class="mt-3 pt-2.5 border-t border-slate-200/80">
             <p class="text-[11px] text-[#33415C]/75">
-              Extracts ingredients & applies ${profile.name} swaps automatically.
+              Auto-detects links, pasted captions, or screenshots (even Ctrl+V!) &amp; applies ${profile.name} rules automatically.
             </p>
-            <button type="button" onclick="toggleSocialCaptionBox()" class="text-xs sm:text-sm font-extrabold bg-[#fdf4f0] hover:bg-[#B85028] text-[#B85028] hover:text-white border border-[#B85028]/40 px-3.5 py-2 rounded-xl shadow-2xs transition flex items-center gap-1.5">
-              ${socialImportState.open ? "▲ Hide Caption / Screenshot Box" : "📱 IG Blocked? Paste Caption / Screenshot"}
-            </button>
           </div>
         </form>
 
@@ -6866,52 +6909,6 @@ function renderOnlineSearchView() {
           </div>
         </form>
       </div>
-
-        ${socialImportState.open ? `
-          <form onsubmit="handleParseSocialCaptionOrScreenshot(event)" class="social-caption-card mb-5 bg-gradient-to-r from-[#fdf4f0] to-amber-50/70 border border-[#B85028]/40 rounded-2xl p-4 space-y-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#B85028] text-white">📱 Instagram / TikTok Caption & Screenshot Importer</span>
-                <p class="text-xs text-stone-700 mt-1">
-                  ${socialImportState.infoBanner ? escapeHtml(socialImportState.infoBanner) : "When an Instagram Reel hides its caption behind login or puts ingredients on screen, paste the copied caption OR upload a screenshot and Gemini will build the full GF/DF recipe!"}
-                </p>
-              </div>
-              <button type="button" onclick="toggleSocialCaptionBox(false)" class="text-xs font-bold text-stone-500 hover:text-stone-800">✕ Close</button>
-            </div>
-
-            <textarea id="social-caption-input" rows="4" oninput="socialImportState.captionText = this.value" placeholder="Paste the copied Instagram/TikTok caption text here (optional if uploading a screenshot)..." class="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs sm:text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#B85028]">${escapeHtml(socialImportState.captionText)}</textarea>
-
-            ${socialImportState.imagePreviewUrl ? `
-              <div class="flex items-center gap-3 bg-white rounded-xl p-2 border border-stone-200">
-                <img src="${socialImportState.imagePreviewUrl}" alt="Reel screenshot" class="h-16 w-16 object-cover rounded-lg border border-stone-200" />
-                <div class="text-xs text-stone-700 flex-1">Screenshot attached & ready for Gemini</div>
-                <button type="button" onclick="clearSocialScreenshot()" class="text-xs font-bold text-red-700 hover:underline px-2">Remove</button>
-              </div>
-            ` : ""}
-
-            ${socialImportState.errorMsg ? `
-              <div class="bg-red-50 border border-red-200 text-red-800 rounded-xl p-2.5 text-xs">
-                ⚠️ ${escapeHtml(socialImportState.errorMsg)}
-              </div>
-            ` : ""}
-
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <label class="cursor-pointer bg-white hover:bg-stone-100 border border-stone-300 text-stone-800 text-xs font-bold px-3.5 py-2 rounded-xl transition">
-                📸 Attach Reel/Caption Screenshot
-                <input type="file" accept="image/*" onchange="handleSocialScreenshotSelected(this)" class="hidden" />
-              </label>
-              <div class="flex flex-wrap items-center gap-2">
-                <select id="social-caption-day" onchange="socialImportState.targetDay = this.value" class="rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-bold text-stone-800">
-                  <option value="none" ${socialImportState.targetDay === "none" ? "selected" : ""}>📚 Recipe Box Only</option>
-                  ${dayOptionsHtml}
-                </select>
-                <button type="submit" ${socialImportState.isParsing ? "disabled" : ""} class="bg-[#33415C] hover:bg-[#B85028] disabled:opacity-60 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-xs transition">
-                  ${socialImportState.isParsing ? "⏳ Extracting with Gemini..." : "✨ Extract Recipe with Gemini"}
-                </button>
-              </div>
-            </div>
-          </form>
-        ` : ""}
 
         ${state.onlineSearchResults && state.onlineSearchResults.length > 0 ? `
           <div class="bg-stone-100/80 border border-stone-200/90 rounded-2xl p-4 space-y-3 mt-2">
