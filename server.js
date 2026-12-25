@@ -2247,7 +2247,13 @@ async function discoverRecipesWithGemini({
   const rules = [];
   if (dietary.glutenFree) rules.push("100% Gluten-Free (use GF pasta, GF 1-to-1 flour, 4C GF breadcrumbs, GF Tamari instead of soy sauce)");
   if (dietary.dairyFree) rules.push("100% Dairy-Free (use plant-based butter, unsweetened plain oat milk or coconut milk, dairy-free shreds)");
-  if (dietary.noSourCream) rules.push("STRICTLY NO sour cream, NO cream cheese, and NO heavy mayo sauces (use savory broth + plant butter + splash of oat milk for creamy sauces)");
+  if (dietary.noSourCream) {
+    rules.push(dietary.dairyFree
+      ? "STRICTLY NO sour cream, NO cream cheese, and NO heavy mayo sauces (use savory broth + plant butter + splash of oat milk for creamy sauces)"
+      : "STRICTLY NO sour cream and NO cream cheese (use regular butter, broth, or milk/cream for creamy sauces)");
+  }
+  if (!dietary.glutenFree) rules.push("Gluten is ALLOWED — use standard regular ingredients (do NOT add 'gluten-free' notes or substitutions)");
+  if (!dietary.dairyFree) rules.push("Dairy is ALLOWED — use standard real butter, milk, cheese, and cream (do NOT substitute plant butter or oat milk)");
   if (dietary.noSeafood) rules.push("No fish or seafood");
   if (dietary.vegetarian) rules.push("Vegetarian");
   if (dietary.nutFree) rules.push("Nut-Free");

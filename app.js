@@ -3855,13 +3855,16 @@ function getRecipeCreatorSource(r) {
 }
 
 function buildImportedRecipeObject(rawRecipe) {
+  const profile = getActiveProfile();
+  const d = getActiveDietary();
+  const graceEnabled = isGraceSwapEnabled(profile) && (d.seafoodSwapBar || profile.id === "dawn");
   const rawIngList = rawRecipe.ingredients || [];
   const hasSeafood = detectSeafoodInIngredients(rawIngList);
   const hasPotato = detectPotatoInIngredients(rawIngList);
 
   const parsedIngredients = rawIngList.map(line => parseAndConvertIngredientLine(line));
 
-  if (hasSeafood) {
+  if (hasSeafood && graceEnabled) {
     parsedIngredients.splice(1, 0, {
       item: "Grace's Swap Protein (Chicken Tenders)",
       amount: "1/2 lb",
@@ -3871,7 +3874,7 @@ function buildImportedRecipeObject(rawRecipe) {
     });
   }
 
-  if (hasPotato) {
+  if (hasPotato && profile.id === "dawn" && state.familyPrefs?.enablePotatoSplit) {
     parsedIngredients.push({
       item: "Sweet Potatoes (for Dawn & Mom's Potato Split)",
       amount: "2 medium",
@@ -3884,37 +3887,41 @@ function buildImportedRecipeObject(rawRecipe) {
   const isHSE = /how sweet|jessica merchant/i.test(rawRecipe.title + " " + rawRecipe.chef);
   const cleanChef = String(rawRecipe.chef || "Chef Recipe").replace(/\s*\((?:Instagram|TikTok)\)\s*$/i, "").trim();
   const detectedStore = rawRecipe.storeTag || detectStoreTagFromText(`${rawRecipe.title || ""} ${rawRecipe.chef || ""} ${(rawRecipe.ingredients || []).join(" ")}`);
+  const gfDfSuffix = d.glutenFree && d.dairyFree ? " (GF/DF)" : d.glutenFree ? " (GF)" : d.dairyFree ? " (DF)" : "";
+  const cleanBaseTitle = String(rawRecipe.title || "Imported Recipe").replace(/\s*\((?:GF\/DF|GF|DF)\)\s*$/i, "").trim();
+  const activeBadge = getActiveDietaryBadgeText();
+  const noteSuffix = activeBadge ? ` — Tailored for ${profile.name} (${activeBadge}).` : ` — Saved to ${profile.name}.`;
 
   return {
     id: `imported-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    title: `${isPW ? "🤠 " : isHSE ? "✨ " : "👩‍🍳 "}${rawRecipe.title} (GF/DF)`,
+    title: `${isPW ? "🤠 " : isHSE ? "✨ " : "👩‍🍳 "}${cleanBaseTitle}${gfDfSuffix}`,
     sourceUrl: rawRecipe.sourceUrl && /^https?:\/\//i.test(rawRecipe.sourceUrl) ? rawRecipe.sourceUrl : "",
     storeTag: detectedStore || "",
     category: isPW ? "Pioneer Woman" : isHSE ? "How Sweet Eats" : "Imported Recipe",
     isFamilyRegular: false,
     isPioneerWoman: isPW,
     isHowSweetEats: isHSE,
-    cookbookNote: `Pulled from ${cleanChef} (${rawRecipe.sourceUrl || "Custom"}) — Automatically converted to 100% GF/DF for Dawn & No-Sour-Cream for Husband!`,
+    cookbookNote: `Pulled from ${cleanChef} (${rawRecipe.sourceUrl || "Custom"})${noteSuffix}`,
     energy: "medium",
     energyLabel: `🌐 Imported (${cleanChef})`,
     prepTime: rawRecipe.prepTime || "15 min",
     cookTime: rawRecipe.cookTime || "25 min",
     servings: 4,
     macros: rawRecipe.macros || null,
-    hasPotatoSplit: hasPotato,
-    hasFishSwap: hasSeafood,
+    hasPotatoSplit: hasPotato && profile.id === "dawn" && Boolean(state.familyPrefs?.enablePotatoSplit),
+    hasFishSwap: hasSeafood && graceEnabled,
     potatoSwapNote: hasPotato ? "Prepare Sweet Potatoes for Dawn & Mom, and regular potatoes for Husband & Grace." : null,
-    fishSwapNote: hasSeafood ? "Cook Grace's swap protein in a separate pan with the same seasoning so it never touches seafood!" : null,
-    optionalSideNote: "Automatically converted to 100% GF/DF and sorted by aisle for the Grocery List.",
+    fishSwapNote: hasSeafood && graceEnabled ? "Cook Grace's swap protein in a separate pan with the same seasoning so it never touches seafood!" : null,
+    optionalSideNote: activeBadge ? `Tailored for ${activeBadge} and sorted by aisle for the Grocery List.` : "Sorted by aisle for the Grocery List.",
     momShoppingTip: "All ingredients from this imported recipe have been sorted by grocery aisle on the Grocery List!",
     helperTasks: [
-      { assignee: "Mom", task: "Pick up the aisle-sorted GF/DF ingredients on the Grocery List tab." },
-      { assignee: "Husband or Grace", task: "Help chop produce and prep side dishes before Dawn starts cooking." }
+      { assignee: "Shopper", task: "Pick up the aisle-sorted ingredients on the Grocery List tab." },
+      { assignee: "Kitchen Helper", task: "Help chop produce and prep side dishes before cooking starts." }
     ],
     ingredients: parsedIngredients,
     steps: rawRecipe.steps && rawRecipe.steps.length
       ? rawRecipe.steps
-      : ["Prepare and cook using Dawn's 100% GF/DF converted ingredients listed above."]
+      : ["Prepare and cook using the ingredients listed above."]
   };
 }
 
