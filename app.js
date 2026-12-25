@@ -1227,6 +1227,7 @@ function getFreshStateForProfile(profile) {
     calendarViewYear: new Date().getFullYear(),
     calendarViewMonth: new Date().getMonth(),
     dishAssignees: {},
+    customCollections: [],
     showHolidayShortlist: true,
     isBuildingHolidayTimeline: false,
     recipeFilter: "all",
@@ -1424,6 +1425,7 @@ let state = {
   calendarViewYear: new Date().getFullYear(),
   calendarViewMonth: new Date().getMonth(),
   dishAssignees: {},
+  customCollections: [],
   showHolidayShortlist: true,
   isBuildingHolidayTimeline: false,
   recipeFilter: "all", // all | regulars | holiday | pioneer | hse | fish | low | potato
@@ -1465,6 +1467,7 @@ function applyLoadedData(parsed) {
     calendarCheckedHelpers: parsed.calendarCheckedHelpers || state.calendarCheckedHelpers || {},
     calendarShopRange: parsed.calendarShopRange || state.calendarShopRange || null,
     dishAssignees: parsed.dishAssignees || state.dishAssignees || {},
+    customCollections: Array.isArray(parsed.customCollections) ? parsed.customCollections : (Array.isArray(state.customCollections) ? state.customCollections : []),
     onlineSearchResults: state.onlineSearchResults,
     isSearchingOnline: false,
     isAskingGemini: false,
@@ -1959,6 +1962,7 @@ function saveState() {
         calendarCheckedHelpers: state.calendarCheckedHelpers || {},
         calendarShopRange: state.calendarShopRange || null,
         dishAssignees: state.dishAssignees || {},
+        customCollections: Array.isArray(state.customCollections) ? state.customCollections : [],
         deletedRecipeIds: state.deletedRecipeIds,
         removedRecipesTrash: state.removedRecipesTrash || [],
         editedRecipes: state.editedRecipes
@@ -4380,6 +4384,72 @@ function toggleHolidayTag(recipeId) {
   showToast(nextVal
     ? `🎄 Tagged "${r.title}" as Holiday! Ready in your Christmas Shortlist & Holiday Filter.`
     : `Removed 🎄 Holiday tag from "${r.title}".`);
+}
+
+function getCustomCollections() {
+  return Array.isArray(state.customCollections) ? state.customCollections : [];
+}
+
+function createCustomCollection() {
+  const raw = prompt(
+    "Name your new Favorite List (e.g., 🥃 Jon's Drinks, 🔥 Grill Favorites, 👧 Grace's Picks):",
+    ""
+  );
+  if (!raw || !raw.trim()) return;
+  const name = raw.trim();
+  const list = getCustomCollections();
+  const existing = list.find(c => String(c.name || "").trim().toLowerCase() === name.toLowerCase());
+  if (existing) {
+    state.recipeFilter = `col:${existing.id}`;
+    state.sourceFilter = "all";
+    state.categoryFilter = "all";
+    renderApp();
+    showToast(`🏷️ "${existing.name}" already exists — switched to it!`);
+    return;
+  }
+  const newCol = { id: "col-" + Date.now().toString(36), name };
+  state.customCollections = [...list, newCol];
+  saveState();
+  renderApp();
+  showToast(`✨ Created "${name}" list! Tap "+ ${name}" on any recipe card to add it.`);
+}
+
+function deleteCustomCollection(colId) {
+  const list = getCustomCollections();
+  const col = list.find(c => c.id === colId);
+  if (!col) return;
+  if (!confirm(`Delete the "${col.name}" list?\n\n(Your recipes will NOT be deleted—only the list tag is removed.)`)) return;
+  state.customCollections = list.filter(c => c.id !== colId);
+  state.recipes = state.recipes.map(r => {
+    if (!Array.isArray(r.collections) || !r.collections.includes(colId)) return r;
+    const updated = { ...r, collections: r.collections.filter(id => id !== colId) };
+    if (!state.editedRecipes) state.editedRecipes = {};
+    state.editedRecipes[r.id] = updated;
+    return updated;
+  });
+  if (state.recipeFilter === `col:${colId}`) state.recipeFilter = "all";
+  saveState();
+  renderApp();
+  showToast(`Deleted "${col.name}" list (all recipes kept).`);
+}
+
+function toggleRecipeCollection(recipeId, colId) {
+  const r = getRecipeById(recipeId);
+  const col = getCustomCollections().find(c => c.id === colId);
+  if (!r || !col) return;
+  const cur = Array.isArray(r.collections) ? r.collections : [];
+  const hasIt = cur.includes(colId);
+  const nextCols = hasIt ? cur.filter(id => id !== colId) : [...cur, colId];
+  const updatedRecipe = { ...r, collections: nextCols };
+  state.recipes = state.recipes.map(item => item.id === r.id ? updatedRecipe : item);
+  if (!state.editedRecipes) state.editedRecipes = {};
+  state.editedRecipes[r.id] = updatedRecipe;
+  saveState();
+  renderApp();
+  if (state.showDropdownManager || state.activeRecipeModal || state.editingRecipeId) renderModal();
+  showToast(hasIt
+    ? `Removed "${r.title}" from ${col.name}.`
+    : `🏷️ Added "${r.title}" to ${col.name}!`);
 }
 
 let isRepullingRecipeId = null;
@@ -6989,13 +7059,24 @@ function renderConverterAndLibraryView() {
   const sortedCreators = Object.entries(creatorCounts).sort((a, b) => b[1] - a[1]);
 
   const configuredPills = getActiveRecipeFilterPills();
-  if (state.recipeFilter !== "all" && state.recipeFilter !== "regulars" && state.recipeFilter !== "holiday" && !String(state.recipeFilter || "").startsWith("pill:")) {
+  const customCollections = getCustomCollections();
+  if (
+    state.recipeFilter !== "all" &&
+    state.recipeFilter !== "regulars" &&
+    state.recipeFilter !== "holiday" &&
+    !String(state.recipeFilter || "").startsWith("pill:") &&
+    !String(state.recipeFilter || "").startsWith("col:")
+  ) {
     state.recipeFilter = "all";
   }
 
   const filtered = state.recipes.filter(r => {
     if (state.recipeFilter === "regulars" && !r.isFamilyRegular) return false;
     if (state.recipeFilter === "holiday" && !r.isHoliday) return false;
+    if (state.recipeFilter && state.recipeFilter.startsWith("col:")) {
+      const colId = state.recipeFilter.slice(4);
+      if (!Array.isArray(r.collections) || !r.collections.includes(colId)) return false;
+    }
     if (state.recipeFilter && state.recipeFilter.startsWith("pill:")) {
       const idx = parseInt(state.recipeFilter.slice(5), 10);
       const pillLabel = configuredPills[idx];
@@ -7048,6 +7129,14 @@ function renderConverterAndLibraryView() {
             <button type="button" onclick="toggleHolidayTag('${r.id}')" title="${r.isHoliday ? "Tagged for Holiday / Christmas Shortlist (Click to remove)" : "Tag for Christmas / Holiday Shortlist"}" class="text-[11px] font-bold px-2 py-0.5 rounded-full border transition ${r.isHoliday ? "bg-emerald-700 border-emerald-800 text-white hover:bg-emerald-800" : "bg-white border-slate-200 text-emerald-800 hover:bg-emerald-50"}">
               ${r.isHoliday ? "🎄 Holiday" : "🎄 + Holiday"}
             </button>
+            ${customCollections.map(col => {
+              const inCol = Array.isArray(r.collections) && r.collections.includes(col.id);
+              return `
+                <button type="button" onclick="toggleRecipeCollection('${r.id}', '${col.id}')" title="${inCol ? `Remove from ${escapeHtml(col.name)}` : `Add to ${escapeHtml(col.name)}`}" class="text-[11px] font-bold px-2 py-0.5 rounded-full border transition ${inCol ? "bg-amber-600 border-amber-700 text-white hover:bg-amber-700" : "bg-white border-slate-200 text-[#33415C] hover:bg-amber-50"}">
+                  ${inCol ? `${escapeHtml(col.name)} ✓` : `+ ${escapeHtml(col.name)}`}
+                </button>
+              `;
+            }).join("")}
             <span class="text-xs font-medium text-stone-500">⏱️ ${r.prepTime}</span>
           </div>
         </div>
@@ -7119,6 +7208,18 @@ function renderConverterAndLibraryView() {
           <button onclick="state.recipeFilter='all'; state.sourceFilter='all'; state.categoryFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'all' && currentSourceFilter === 'all' ? 'bg-[#33415C] text-white' : 'bg-stone-100 text-stone-700 hover:bg-stone-200'}">All (${state.recipes.length})</button>
           <button onclick="state.recipeFilter='regulars'; state.sourceFilter='all'; state.categoryFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full ${state.recipeFilter === 'regulars' ? 'bg-red-800 text-white' : 'bg-red-100 text-red-900 hover:bg-red-200'}">❤️ ${isDawn ? "Dawn's Regular" : "Regular"} (${state.recipes.filter(r => r.isFamilyRegular).length})</button>
           <button onclick="state.recipeFilter='holiday'; state.sourceFilter='all'; state.categoryFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${state.recipeFilter === 'holiday' ? 'bg-emerald-800 text-white shadow-xs' : 'bg-emerald-100 text-emerald-950 hover:bg-emerald-200'}">🎄 Holiday (${holidayCount})</button>
+          ${customCollections.map(col => {
+            const colKey = `col:${col.id}`;
+            const isActive = state.recipeFilter === colKey;
+            const colCount = state.recipes.filter(r => Array.isArray(r.collections) && r.collections.includes(col.id)).length;
+            return `
+              <div class="inline-flex items-center rounded-full border transition ${isActive ? 'bg-amber-600 border-amber-700 text-white shadow-xs' : 'bg-amber-50 border-amber-200 text-amber-950 hover:bg-amber-100'}">
+                <button type="button" onclick="state.recipeFilter='${colKey}'; state.sourceFilter='all'; state.categoryFilter='all'; renderApp();" class="text-xs font-bold pl-2.5 pr-1.5 py-1">${escapeHtml(col.name)} (${colCount})</button>
+                <button type="button" onclick="event.stopPropagation(); deleteCustomCollection('${col.id}')" title="Delete '${escapeHtml(col.name)}' list (keeps all recipes)" class="text-[11px] font-bold pr-2 pl-0.5 py-1 opacity-65 hover:opacity-100">✕</button>
+              </div>
+            `;
+          }).join("")}
+          <button type="button" onclick="createCustomCollection()" title="Create a custom favorite list (e.g., Jon's Drinks, Grill Favorites)" class="text-xs font-bold px-2.5 py-1 rounded-full border border-dashed border-stone-300 bg-stone-50 hover:bg-stone-200 text-stone-700 transition">+ New List</button>
           ${configuredPills.map((pill, idx) => {
             const pKey = `pill:${idx}`;
             const isActive = state.recipeFilter === pKey;
@@ -9086,6 +9187,10 @@ function getFilteredPickerRecipes() {
   let list = [...state.recipes];
   if (f === "regulars") list = list.filter(r => r.isFamilyRegular);
   else if (f === "holiday") list = list.filter(r => r.isHoliday);
+  else if (f.startsWith("col:")) {
+    const colId = f.slice(4);
+    list = list.filter(r => Array.isArray(r.collections) && r.collections.includes(colId));
+  }
   else if (f !== "all") list = list.filter(r => matchesCategoryFilter(r, f));
 
   if (q) {
@@ -9170,6 +9275,9 @@ function renderRecipePickerModal() {
     { id: "dessert", label: "🍰 Dessert" }
   ];
   if (isBarEnabled()) pills.push({ id: "drinks", label: "🍸 Drinks" });
+  getCustomCollections().forEach(col => {
+    pills.push({ id: `col:${col.id}`, label: col.name });
+  });
 
   return `
     <div class="fixed inset-0 z-50 bg-stone-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4" onclick="if(event.target === this) closeRecipePicker()">
