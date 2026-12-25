@@ -565,9 +565,28 @@ function getActiveDishAssigneesMap(boardId = state.activePlanBoardId) {
   return b.dishAssignees;
 }
 
+function getHouseholdChefChoices(profile = getActiveProfile()) {
+  if (!profile || profile.id === "dawn") return HOUSEHOLD_CHEF_CHOICES;
+  const membersRaw = String(profile.members || "").trim();
+  const parsed = membersRaw
+    ? membersRaw.split(/[,&•]+|\band\b/i).map(s => s.trim()).filter(Boolean)
+    : [];
+  const choices = [];
+  if (parsed.length > 0) {
+    parsed.forEach((m, idx) => choices.push(`${idx === 0 ? "👩‍🍳" : "👤"} ${m}`));
+  } else {
+    const fallbackName = String(authStore?.user?.name || profile.name || "Chef").split(/\s+/)[0];
+    choices.push(`👩‍🍳 ${fallbackName}`);
+    choices.push("🤝 Helper");
+  }
+  choices.push("👨‍👩‍👧‍👦 Family / Potluck");
+  return [...new Set(choices)];
+}
+
 function getDishAssignee(dayKey, recipeId, boardId = state.activePlanBoardId) {
   const map = getActiveDishAssigneesMap(boardId);
-  return map[`${dayKey}::${recipeId}`] || "👩‍🍳 Dawn";
+  const choices = getHouseholdChefChoices();
+  return map[`${dayKey}::${recipeId}`] || choices[0] || "👩‍🍳 Chef";
 }
 
 function setDishAssignee(dayKey, recipeId, who) {
@@ -3966,7 +3985,7 @@ function updateFamilyPref(key, value) {
   saveState();
   renderApp();
   if (state.activeRecipeModal) renderModal();
-  showToast("Updated Dawn's Family & Grace Swap settings! Grocery list synced.");
+  showToast(`Updated ${getActiveProfile().name} settings! Grocery list synced.`);
 }
 
 function getGraceSwapConfig() {
@@ -4040,7 +4059,7 @@ function autoPlanWeek(mode = "balanced") {
       Saturday: pickRandom(regularPool, used)
     };
     showToast(isDawn
-      ? `❤️ Planned week from Dawn's Regulars & Custom (${regularPool.length} favorites)!`
+      ? `❤️ Planned week from ${getActiveProfile().id === "dawn" ? "Dawn's Regulars" : "your Regulars"} (${regularPool.length} favorites)!`
       : `❤️ Planned week from your Household Regulars & Custom!`);
   } else if (mode === "exam-week") {
     state.weeklyPlan = {
@@ -4052,7 +4071,7 @@ function autoPlanWeek(mode = "balanced") {
       Saturday: pickRandom(hse, used),
       Sunday: pickRandom(lowEnergy, used)
     };
-    showToast("⚡ Planned an Ultra-Low-Energy School/Exam Week for Dawn!");
+    showToast("⚡ Planned an Ultra-Low-Energy Busy Week!");
   } else {
     state.weeklyPlan = {
       Monday: pickRandom(pioneer, used),
@@ -5003,7 +5022,8 @@ function copyGroceryListToClipboard() {
   const groups = buildGroceryGroups();
   const activeBoard = getActivePlanBoard();
   const checkedMap = getActiveCheckedGroceriesMap();
-  let lines = [`🛒 ${activeBoard.name.toUpperCase()} GROCERY LIST (Dawn, Husband, Grace & Mom)`, "=================================================================="];
+  const prof = getActiveProfile();
+  let lines = [`🛒 ${activeBoard.name.toUpperCase()} GROCERY LIST (${prof.name})`, "=================================================================="];
   Object.keys(groups).sort().forEach(aisle => {
     lines.push(`\n📍 ${aisle.toUpperCase()}`);
     groups[aisle].forEach(g => {
@@ -5970,7 +5990,7 @@ function renderCalendarViewInsidePlanner() {
               <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
                 <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-[#33415C]">${r.energyLabel}</span>
                 <select onchange="setDishAssignee('${selectedIso}', '${r.id}', this.value)" class="text-[11px] font-extrabold rounded-full border border-slate-300 bg-slate-50 text-[#33415C] px-2 py-0.5 cursor-pointer">
-                  ${HOUSEHOLD_CHEF_CHOICES.map(ch => `<option value="${escapeHtml(ch)}" ${currentChef === ch ? "selected" : ""}>${escapeHtml(ch)}</option>`).join("")}
+                  ${getHouseholdChefChoices().map(ch => `<option value="${escapeHtml(ch)}" ${currentChef === ch ? "selected" : ""}>${escapeHtml(ch)}</option>`).join("")}
                 </select>
               </div>
               <h4 onclick="openRecipeModal('${r.id}')" class="font-extrabold text-sm sm:text-base text-stone-900 hover:text-[#B85028] cursor-pointer">
@@ -6129,7 +6149,7 @@ function renderPlannerView() {
               recipe.isHowSweetEats ? "bg-rose-100 text-rose-900" : "bg-sky-100 text-sky-800"
             }">${recipe.energyLabel}</span>
             <select onchange="setDishAssignee('${escapedKey}', '${recipe.id}', this.value)" title="Who is making or bringing this dish?" class="text-[11px] font-extrabold rounded-full border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[#33415C] px-2.5 py-0.5 cursor-pointer">
-              ${HOUSEHOLD_CHEF_CHOICES.map(ch => `<option value="${escapeHtml(ch)}" ${currentChef === ch ? "selected" : ""}>${escapeHtml(ch)}</option>`).join("")}
+              ${getHouseholdChefChoices().map(ch => `<option value="${escapeHtml(ch)}" ${currentChef === ch ? "selected" : ""}>${escapeHtml(ch)}</option>`).join("")}
             </select>
           </div>
           <div class="flex flex-wrap items-center gap-2 mt-1">
@@ -7141,7 +7161,7 @@ function renderConverterAndLibraryView() {
             r.isHowSweetEats ? "bg-rose-100 border-rose-200 text-rose-900" : "bg-white border-slate-200 text-[#33415C]"
           }">${r.energyLabel}</span>
           <div class="flex flex-wrap items-center gap-1">
-            <button type="button" onclick="toggleFamilyRegular('${r.id}')" title="${r.isFamilyRegular ? "In Dawn's Regular (Click to remove)" : "Click to add to Dawn's Regular"}" class="text-[11px] font-bold px-2 py-0.5 rounded-full border transition ${r.isFamilyRegular ? "bg-red-50 border-red-200 text-red-800 hover:bg-red-100" : "bg-white border-slate-200 text-stone-600 hover:bg-stone-100"}">
+            <button type="button" onclick="toggleFamilyRegular('${r.id}')" title="${r.isFamilyRegular ? `In ${isDawn ? "Dawn's Regular" : "Regulars"} (Click to remove)` : `Click to add to ${isDawn ? "Dawn's Regular" : "Regulars"}`}" class="text-[11px] font-bold px-2 py-0.5 rounded-full border transition ${r.isFamilyRegular ? "bg-red-50 border-red-200 text-red-800 hover:bg-red-100" : "bg-white border-slate-200 text-stone-600 hover:bg-stone-100"}">
               ${r.isFamilyRegular ? "❤️ Regular" : "🤍 + Regular"}
             </button>
             <button type="button" onclick="toggleHolidayTag('${r.id}')" title="${r.isHoliday ? "Tagged for Holiday / Christmas Shortlist (Click to remove)" : "Tag for Christmas / Holiday Shortlist"}" class="text-[11px] font-bold px-2 py-0.5 rounded-full border transition ${r.isHoliday ? "bg-emerald-700 border-emerald-800 text-white hover:bg-emerald-800" : "bg-white border-slate-200 text-emerald-800 hover:bg-emerald-50"}">
@@ -9591,23 +9611,23 @@ function renderModal() {
             <div class="flex flex-wrap gap-4 py-1 text-xs font-semibold text-stone-800">
               <label class="flex items-center gap-2 cursor-pointer">
                 <input id="edit-recipe-regular" type="checkbox" ${r.isFamilyRegular ? "checked" : ""} class="rounded text-[#B85028]" />
-                <span>❤️ Include in Dawn's Regular</span>
+                <span>❤️ Include in ${getActiveProfile().id === "dawn" ? "Dawn's Regular" : "Regulars / Favorites"}</span>
               </label>
               <label class="flex items-center gap-2 cursor-pointer">
                 <input id="edit-recipe-holiday" type="checkbox" ${r.isHoliday ? "checked" : ""} class="rounded text-emerald-700" />
                 <span>🎄 Tag for Holiday / Christmas Shortlist</span>
               </label>
-              <label class="flex items-center gap-2 cursor-pointer">
+              <label class="flex items-center gap-2 cursor-pointer ${getActiveProfile().id === "dawn" ? "" : "hidden"}">
                 <input id="edit-recipe-potato" type="checkbox" ${r.hasPotatoSplit ? "checked" : ""} class="rounded text-[#B85028]" />
                 <span>🍠 Include Sweet Potato Split (Dawn & Mom)</span>
               </label>
-              <label class="flex items-center gap-2 cursor-pointer">
+              <label class="flex items-center gap-2 cursor-pointer ${getActiveProfile().id === "dawn" || getActiveDietary().seafoodSwapBar ? "" : "hidden"}">
                 <input id="edit-recipe-fish" type="checkbox" ${r.hasFishSwap ? "checked" : ""} class="rounded text-[#B85028]" />
-                <span>🍗 Include Grace's No-Seafood Swap</span>
+                <span>🍗 Include No-Seafood Swap</span>
               </label>
             </div>
             <div>
-              <label class="block text-xs font-bold text-stone-700 mb-1">Ingredients (one per line — automatically updates Mom's Shopping List)</label>
+              <label class="block text-xs font-bold text-stone-700 mb-1">Ingredients (one per line — automatically updates your Grocery List)</label>
               <textarea id="edit-recipe-ings" rows="6" class="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-xs font-mono text-stone-800">${ingLines}</textarea>
             </div>
             <div>
@@ -9615,7 +9635,7 @@ function renderModal() {
               <textarea id="edit-recipe-steps" rows="4" class="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-xs text-stone-800">${stepLines}</textarea>
             </div>
             <div>
-              <label class="block text-xs font-bold text-stone-700 mb-1">Mom's Shopping Tip</label>
+              <label class="block text-xs font-bold text-stone-700 mb-1">${getActiveProfile().id === "dawn" ? "Mom's Shopping Tip" : "Shopping Tip"}</label>
               <input id="edit-recipe-tip" type="text" value="${(r.momShoppingTip || '').replace(/"/g, '&quot;')}" class="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-xs text-stone-800" />
             </div>
             <div>
