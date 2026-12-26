@@ -844,6 +844,31 @@ function getDisplayAisleName(aisleName) {
   return aisleName;
 }
 
+function parseCustomDietaryRules(customRulesStr) {
+  const parts = String(customRulesStr || "").split(",").map(s => s.trim()).filter(Boolean);
+  const tags = [];
+  const swaps = [];
+  parts.forEach(p => {
+    const m = p.match(/^(.+?)\s*(?:->|=>|→)\s*(.+)$/);
+    if (m && m[1].trim() && m[2].trim()) {
+      swaps.push({ from: m[1].trim(), to: m[2].trim() });
+      tags.push(`${m[1].trim()} → ${m[2].trim()}`);
+    } else {
+      tags.push(p);
+    }
+  });
+  return { tags, swaps };
+}
+
+function getProfileCustomFoodTypes(profile = getActiveProfile()) {
+  return (profile && Array.isArray(profile.customFoodTypes)) ? profile.customFoodTypes.filter(Boolean) : [];
+}
+
+function getCustomFoodTypeKey(label) {
+  const clean = String(label || "").replace(/^[^\w]+/, "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return `custom:${clean || "other"}`;
+}
+
 function getActiveDietaryBadgeText() {
   const d = getActiveDietary();
   const parts = [];
@@ -856,6 +881,9 @@ function getActiveDietaryBadgeText() {
   if (d.vegetarian) parts.push("Vegetarian");
   if (d.nutFree) parts.push("Nut-Free");
   if (d.lowCarb) parts.push("Low-Carb");
+  if (d.customRules) {
+    parseCustomDietaryRules(d.customRules).tags.slice(0, 3).forEach(t => parts.push(t));
+  }
   return parts.join(" • ");
 }
 
@@ -3004,6 +3032,10 @@ async function saveProfileFromForm(e) {
         .split(",")
         .map(s => s.trim())
         .filter(Boolean),
+      customFoodTypes: (form.profileCustomFoodTypes ? form.profileCustomFoodTypes.value : "")
+        .split(",")
+        .map(s => s.trim())
+        .filter(Boolean),
       enableGraceSwap: form.profileEnableGraceSwap ? Boolean(form.profileEnableGraceSwap.checked) : true,
       enableFamilyHelperPrep: Boolean(form.profileEnableFamilyHelperPrep && form.profileEnableFamilyHelperPrep.checked),
       enableAutoPlanButtons: Boolean(form.profileEnableAutoPlanButtons && form.profileEnableAutoPlanButtons.checked),
@@ -3028,6 +3060,7 @@ async function saveProfileFromForm(e) {
         nutFree: form.dietNutFree.checked,
         lowCarb: form.dietLowCarb.checked,
         seafoodSwapBar: form.dietSeafoodSwapBar.checked,
+        customRules: form.dietCustomRules ? form.dietCustomRules.value.trim() : "",
         dislikes: form.dietDislikes.value.trim()
       }
     }
@@ -3389,6 +3422,18 @@ function applyDietarySwapsToIngredient(ingObj, recipeTitle = "") {
       { regex: /\btortillas?\b/gi, replacement: "Low-Carb Tortillas or Lettuce Wraps", note: "Low-Carb swap" },
       { regex: /\bpotato(es)?\b/gi, replacement: "Roasted Cauliflower or Radishes", note: "Low-Carb swap" }
     );
+  }
+  if (d.customRules) {
+    parseCustomDietaryRules(d.customRules).swaps.forEach(sw => {
+      const escapedFrom = sw.from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (escapedFrom) {
+        swapRules.push({
+          regex: new RegExp(`\\b${escapedFrom}\\b`, "gi"),
+          replacement: sw.to,
+          note: `Custom swap (${sw.from} → ${sw.to})`
+        });
+      }
+    });
   }
 
   swapRules.forEach(rule => {
@@ -7280,6 +7325,20 @@ function matchesCategoryFilter(r, cat) {
   if (cat === "salad") return /\b(salad|bowl|taco|slaw)\b/.test(text);
   if (cat === "dessert") return /\b(dessert|cake|bundt|cookie|brownie|pie|tart|cobbler|crisp|pudding|fudge|frosting|icing|cupcake|muffin|sweet treat|chocolate|cinnamon roll)\b/.test(text);
   if (cat === "vegetarian") return !/\b(chicken|beef|steak|sirloin|chuck|pork|sausage|bacon|ham|turkey|salmon|shrimp|fish|cod|tilapia|tuna|crab|scallop|meatball|meatloaf|pepperoni|salami)\b/.test(text);
+  if (String(cat).startsWith("custom:")) {
+    const slug = String(cat).slice(7);
+    const words = slug.split("-").filter(Boolean);
+    if (/breakfast|brunch/.test(slug)) return /\b(breakfast|brunch|pancake|waffle|egg|omelet|frittata|bacon|hashbrown|oatmeal|muffin|french toast|sausage gravy|biscuit)\b/.test(text);
+    if (/mexican|tex-mex|taco/.test(slug)) return /\b(mexican|taco|enchilada|fajita|quesadilla|burrito|salsa|guacamole|carnitas|cilantro|jalapeno|nachos|tamale)\b/.test(text);
+    if (/pizza|flatbread/.test(slug)) return /\b(pizza|flatbread|calzone|stromboli|margherita|pepperoni)\b/.test(text);
+    if (/burger|sandwich|sub|wrap/.test(slug)) return /\b(burger|sandwich|sub|panini|wrap|slider|hoagie|melt|club|blt)\b/.test(text);
+    if (/appetizer|starter|dip|snack/.test(slug)) return /\b(appetizer|starter|dip|wing|nachos|bruschetta|crostini|meatball|skewer|charcuterie|snack|bite)\b/.test(text);
+    if (/bbq|grill|smok/.test(slug)) return /\b(bbq|barbecue|grill|grilled|smoked|brisket|ribs|pulled pork|kebab|skewer)\b/.test(text);
+    if (/asian|chinese|thai|japanese|stir/.test(slug)) return /\b(asian|stir[- ]fry|teriyaki|sesame|soy|tamari|ginger|fried rice|ramen|lo mein|pad thai|curry|dumpling)\b/.test(text);
+    if (/italian/.test(slug)) return /\b(italian|marinara|parmesan|alfredo|pesto|lasagna|risotto|gnocchi|bolognese|piccata|marsala|caprese)\b/.test(text);
+    if (/side/.test(slug)) return /\b(side|mashed|roasted|potato|asparagus|broccoli|green bean|cornbread|roll|biscuit|rice|mac and cheese|coleslaw)\b/.test(text);
+    return words.some(w => w.length >= 2 && text.includes(w));
+  }
   return true;
 }
 
@@ -7744,7 +7803,8 @@ function renderConverterAndLibraryView() {
               ["salad", "🥗 Salads / Bowls"],
               ["dessert", "🍰 Desserts"],
               ...(isBarEnabled() ? [["drinks", "🍸 Cocktails & Drinks"]] : []),
-              ["vegetarian", "🥬 Vegetarian"]
+              ["vegetarian", "🥬 Vegetarian"],
+              ...getProfileCustomFoodTypes().map(label => [getCustomFoodTypeKey(label), escapeHtml(label)])
             ].map(([key, label]) => `
               <button onclick="state.categoryFilter='${key}'; state.recipeFilter='all'; renderApp();" class="text-xs font-bold px-2.5 py-1 rounded-full transition ${state.categoryFilter === key ? 'bg-stone-900 text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${label}</button>
             `).join("")}
@@ -8916,6 +8976,11 @@ function renderProfileManagerModal() {
           <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietLowCarb" ${editing.dietary?.lowCarb ? "checked" : ""} /> Low-Carb / Keto</label>
           <label class="flex items-center gap-2 bg-white p-2 rounded-xl border border-stone-200 cursor-pointer"><input type="checkbox" name="dietSeafoodSwapBar" ${editing.dietary?.seafoodSwapBar ? "checked" : ""} /> Seafood Swap Bar</label>
         </div>
+        <div class="mt-2.5">
+          <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">➕ Additional Dietary Rules &amp; Custom Auto-Swaps (comma-separated)</label>
+          <input name="dietCustomRules" value="${(editing.dietary?.customRules || "").replace(/"/g, "&quot;")}" placeholder="e.g. Low Sodium, Soy-Free, Egg-Free, mayo -> Greek yogurt, white rice -> brown rice" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
+          <p class="text-[11px] text-stone-500 mt-1">Use <code>item -&gt; swap</code> to auto-replace ingredients on recipes &amp; Grocery Lists (e.g. <code>mayo -&gt; Greek yogurt</code>), or plain labels like <code>Low Sodium</code> for AI &amp; badges.</p>
+        </div>
         <div class="mt-2.5 space-y-2">
           <label class="flex items-center gap-2.5 bg-white p-2.5 rounded-xl border border-stone-200 cursor-pointer text-xs font-bold text-stone-800">
             <input type="checkbox" name="profileEnableFamilyHelperPrep" ${editing.enableFamilyHelperPrep ? "checked" : ""} />
@@ -8944,6 +9009,10 @@ function renderProfileManagerModal() {
           <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">Preferred Grocery Stores (comma-separated)</label>
           <input name="profileStores" value="${((editing.stores && editing.stores.length ? editing.stores : ["Aldi", "Publix", "Walmart", "Food Lion"]).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. Costco, Sam's Club, Trader Joe's, Publix" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
         </div>
+      </div>
+      <div>
+        <label class="block text-[11px] font-bold uppercase text-stone-600 mb-1">🍽️ Additional Food Types (comma-separated — adds extra Type pills on Recipes &amp; Edit modal)</label>
+        <input name="profileCustomFoodTypes" value="${(getProfileCustomFoodTypes(editing).join(", ")).replace(/"/g, "&quot;")}" placeholder="e.g. 🍳 Breakfast, 🌮 Mexican, 🍕 Pizza, 🥐 Appetizers, 🔥 BBQ / Grill, 🥖 Sides" class="w-full text-sm rounded-xl border border-stone-300 px-3 py-2 bg-white" />
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
@@ -9752,6 +9821,9 @@ function renderRecipePickerModal() {
     { id: "dessert", label: "🍰 Dessert" }
   ];
   if (isBarEnabled()) pills.push({ id: "drinks", label: "🍸 Drinks" });
+  getProfileCustomFoodTypes().forEach(label => {
+    pills.push({ id: getCustomFoodTypeKey(label), label });
+  });
   getCustomCollections().forEach(col => {
     pills.push({ id: `col:${col.id}`, label: col.name });
   });
@@ -10029,6 +10101,10 @@ function renderModal() {
                   <option value="dessert" ${r.customType === "dessert" ? "selected" : ""}>🍰 Desserts</option>
                   ${isBarEnabled() ? `<option value="drinks" ${r.customType === "drinks" ? "selected" : ""}>🍸 Cocktails & Drinks</option>` : ""}
                   <option value="vegetarian" ${r.customType === "vegetarian" ? "selected" : ""}>🥬 Vegetarian</option>
+                  ${getProfileCustomFoodTypes().map(label => {
+                    const key = getCustomFoodTypeKey(label);
+                    return `<option value="${escapeHtml(key)}" ${r.customType === key ? "selected" : ""}>${escapeHtml(label)}</option>`;
+                  }).join("")}
                 </select>
               </div>
               <div>

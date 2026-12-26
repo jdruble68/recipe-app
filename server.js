@@ -2086,6 +2086,7 @@ function formatDietaryRulesForPrompt(dietary = {}) {
   if (dietary.vegetarian) rules.push("Vegetarian (no meat, poultry, or fish)");
   if (dietary.nutFree) rules.push("Nut-Free (no tree nuts or peanuts)");
   if (dietary.lowCarb) rules.push("Low-Carb friendly (prefer cauliflower rice, zucchini, greens over heavy starch)");
+  if (dietary.customRules) rules.push(`Additional custom household dietary rules / swaps: ${dietary.customRules}`);
   if (dietary.dislikes) rules.push(`Avoid these disliked ingredients: ${dietary.dislikes}`);
   if (dietary.seafoodSwapBar) {
     rules.push("If any meal uses salmon or shrimp, include a simple chicken/steak swap note for non-seafood eaters.");
@@ -2310,6 +2311,7 @@ async function discoverRecipesWithGemini({
   if (dietary.vegetarian) rules.push("Vegetarian");
   if (dietary.nutFree) rules.push("Nut-Free");
   if (dietary.lowCarb) rules.push("Low-Carb / Keto friendly");
+  if (dietary.customRules) rules.push(`Additional custom household dietary rules / swaps: ${dietary.customRules}`);
   if (dietary.dislikes) rules.push(`Avoid these disliked ingredients: ${dietary.dislikes}`);
   if (dietary.seafoodSwapBar) {
     rules.push(`If suggesting a Salmon or Shrimp dish, season it boldly (never bland!) and note that Grace gets ${graceSwapLabel} cooked in a separate pan with the same seasoning`);
@@ -2988,8 +2990,14 @@ document.getElementById("delForm").addEventListener("submit", async e => {
             nutFree: Boolean(incoming.dietary && incoming.dietary.nutFree),
             lowCarb: Boolean(incoming.dietary && incoming.dietary.lowCarb),
             seafoodSwapBar: Boolean(incoming.dietary && incoming.dietary.seafoodSwapBar),
+            customRules: String((incoming.dietary && incoming.dietary.customRules !== undefined) ? incoming.dietary.customRules : (existingProfile?.dietary?.customRules || "")).trim(),
             dislikes: String((incoming.dietary && incoming.dietary.dislikes) || "").trim()
           },
+          customFoodTypes: Array.isArray(incoming.customFoodTypes)
+            ? incoming.customFoodTypes.map(s => String(s).trim()).filter(Boolean)
+            : (typeof incoming.customFoodTypes === "string"
+                ? incoming.customFoodTypes.split(",").map(s => s.trim()).filter(Boolean)
+                : (Array.isArray(existingProfile?.customFoodTypes) ? existingProfile.customFoodTypes : [])),
           stores: Array.isArray(incoming.stores) && incoming.stores.length
             ? incoming.stores.map(s => String(s).trim()).filter(Boolean)
             : (typeof incoming.stores === "string" && incoming.stores.trim()
